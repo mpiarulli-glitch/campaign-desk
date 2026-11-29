@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { DailyNote } from "@/components/hub/DailyNote";
 import { AssignTodoPanel } from "@/components/AssignTodoPanel";
@@ -94,6 +94,7 @@ type CommandCenter = {
     kind: "create_todo" | "nudge";
     title: string;
     detail: string;
+    clientName: string;
     assigneeLabel: string;
     capacityNote: string;
     atCapacity: boolean;
@@ -103,6 +104,7 @@ type CommandCenter = {
     kind: "create_todo" | "nudge";
     summary: string;
     title: string;
+    clientName: string;
     assignee: string | null;
     dueOn: string | null;
     note: string;
@@ -187,7 +189,14 @@ function hoursLabel(hours: number): string {
     const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
     return `${text}h logged`;
   }
-  return "No time logged";
+  return "No time";
+}
+
+function statusName(status: HubTodo["status"]): string {
+  if (status === "overdue") return "Overdue";
+  if (status === "due_soon") return "Due Soon";
+  if (status === "completed") return "Done";
+  return "On Track";
 }
 
 const WORK_LABEL: Record<WorkType, string> = {
@@ -224,6 +233,7 @@ export function HubHome({
   const [modalOpen, setModalOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [dueDraft, setDueDraft] = useState<Record<string, string>>({});
+  const [dueEditId, setDueEditId] = useState<string | null>(null);
   const [commentFor, setCommentFor] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -525,6 +535,8 @@ export function HubHome({
   const coreRead =
     hoursRead.status === "ready" ? formatTrackedHours(hoursRead.hours) : hoursRead.status === "loading" ? "…" : "—";
 
+  const preview = scoped.slice(0, 6);
+
   const modal =
     modalOpen && mounted
       ? createPortal(
@@ -549,103 +561,138 @@ export function HubHome({
                 {renderFilters()}
               </header>
               <div className="hub-modal-list">
-                {visible.length === 0 ? (
-                  <p className="hub-empty">Nothing in this filter.</p>
-                ) : (
-                  visible.map((todo) => (
-                    <article key={todo.id} className="hub-todo">
-                      <div className="hub-todo-top">
-                        <div>
-                          {todo.appUrl ? (
-                            <a href={todo.appUrl} target="_blank" rel="noreferrer">
-                              {todo.title}
-                            </a>
-                          ) : (
-                            <strong>{todo.title}</strong>
-                          )}
-                          <p>
-                            {todo.clientName || todo.projectName || "No client"}
-                            {todo.listName ? ` · ${todo.listName}` : ""}
-                            {" · "}
-                            {prettyDate(todo.dueOn)}
-                          </p>
-                        </div>
-                        <div className="hub-badges">
-                          <span className={`hub-badge is-${todo.workType}`}>{WORK_LABEL[todo.workType]}</span>
-                          {todo.contracted ? <span className="hub-badge is-contract">Contracted</span> : null}
-                          <span className={todo.needsTime ? "hub-time is-flag" : "hub-time"}>
-                            {hoursLabel(todo.loggedHours)}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="hub-todo-actions">
-                        <label>
-                          Due
-                          <input
-                            type="date"
-                            value={dueDraft[todo.id] ?? todo.dueOn ?? ""}
-                            onChange={(event) =>
-                              setDueDraft((draft) => ({ ...draft, [todo.id]: event.target.value }))
-                            }
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          disabled={busyId === todo.id + "due"}
-                          onClick={() =>
-                            void runTodoAction(todo, "due", { dueOn: dueDraft[todo.id] ?? todo.dueOn ?? "" })
-                          }
-                        >
-                          Save date
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCommentFor((current) => (current === todo.id ? null : todo.id));
-                            setCommentDraft("");
-                          }}
-                        >
-                          Comment
-                        </button>
-                        {todo.completed ? (
-                          <span className="hub-done">Checked off</span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="hub-check"
-                            disabled={busyId === todo.id + "complete"}
-                            onClick={() => void runTodoAction(todo, "complete")}
-                          >
-                            Check off
-                          </button>
-                        )}
-                      </div>
-                      {commentFor === todo.id ? (
-                        <form
-                          className="hub-comment"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            void runTodoAction(todo, "comment", { body: commentDraft });
-                          }}
-                        >
-                          <label>
-                            Comment on this to-do
-                            <textarea
-                              value={commentDraft}
-                              onChange={(event) => setCommentDraft(event.target.value)}
-                              rows={3}
-                              placeholder="Leave a note on the Basecamp to-do"
-                            />
-                          </label>
-                          <button type="submit" disabled={busyId === todo.id + "comment" || !commentDraft.trim()}>
-                            Post comment
-                          </button>
-                        </form>
-                      ) : null}
-                      {rowNote[todo.id] ? <p className="hub-row-note">{rowNote[todo.id]}</p> : null}
-                    </article>
-                  ))
-                )}
+                <table className="hub-table">
+                  <thead>
+                    <tr>
+                      <th className="hub-col-check" aria-label="Done" />
+                      <th>Task</th>
+                      <th>Type</th>
+                      <th>Due date</th>
+                      <th>Time</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="hub-empty">Nothing in this filter.</td>
+                      </tr>
+                    ) : (
+                      visible.map((todo) => (
+                        <Fragment key={todo.id}>
+                          <tr className={todo.completed ? "is-done" : ""}>
+                            <td className="hub-col-check">
+                              <button
+                                type="button"
+                                className={`hub-box${todo.completed ? " is-on" : ""}`}
+                                aria-label={todo.completed ? "Checked off" : "Check off"}
+                                disabled={todo.completed || busyId === todo.id + "complete"}
+                                onClick={() => void runTodoAction(todo, "complete")}
+                              >
+                                {todo.completed ? "✓" : ""}
+                              </button>
+                            </td>
+                            <td>
+                              <div className="hub-task">
+                                {todo.appUrl ? (
+                                  <a href={todo.appUrl} target="_blank" rel="noreferrer">{todo.title}</a>
+                                ) : (
+                                  <strong>{todo.title}</strong>
+                                )}
+                                <button
+                                  type="button"
+                                  className="hub-comment-btn"
+                                  onClick={() => {
+                                    setCommentFor((current) => (current === todo.id ? null : todo.id));
+                                    setCommentDraft("");
+                                  }}
+                                >
+                                  Comment
+                                </button>
+                              </div>
+                              <p className="hub-sub">
+                                {todo.clientName || todo.projectName || "No client"}
+                                {todo.listName ? ` · ${todo.listName}` : ""}
+                              </p>
+                              {rowNote[todo.id] ? <p className="hub-row-note">{rowNote[todo.id]}</p> : null}
+                            </td>
+                            <td>
+                              <span className={`hub-status is-${todo.workType}`}>{WORK_LABEL[todo.workType]}</span>
+                              {todo.contracted ? <span className="hub-status is-contract">Contracted</span> : null}
+                            </td>
+                            <td>
+                              {dueEditId === todo.id ? (
+                                <form
+                                  className="hub-due-edit"
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    void runTodoAction(todo, "due", { dueOn: dueDraft[todo.id] ?? todo.dueOn ?? "" });
+                                    setDueEditId(null);
+                                  }}
+                                >
+                                  <input
+                                    type="date"
+                                    aria-label={`Due date for ${todo.title}`}
+                                    value={dueDraft[todo.id] ?? todo.dueOn ?? ""}
+                                    onChange={(event) =>
+                                      setDueDraft((draft) => ({ ...draft, [todo.id]: event.target.value }))
+                                    }
+                                  />
+                                  <button type="submit" className="hub-text" disabled={busyId === todo.id + "due"}>Save</button>
+                                </form>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="hub-date"
+                                  onClick={() => {
+                                    setDueEditId(todo.id);
+                                    setDueDraft((draft) => ({ ...draft, [todo.id]: draft[todo.id] ?? todo.dueOn ?? "" }));
+                                  }}
+                                >
+                                  {todo.dueOn ? prettyDate(todo.dueOn) : "Set date"}
+                                </button>
+                              )}
+                            </td>
+                            <td>
+                              <span className={todo.loggedHours > 0 ? "hub-status is-time" : todo.needsTime ? "hub-status is-missing" : "hub-status is-quiet"}>
+                                {todo.loggedHours > 0 ? hoursLabel(todo.loggedHours) : todo.needsTime ? "No time" : "—"}
+                              </span>
+                            </td>
+                            <td>
+                              <span className={`hub-status is-${todo.status}`}>{statusName(todo.status)}</span>
+                            </td>
+                          </tr>
+                          {commentFor === todo.id ? (
+                            <tr key={`${todo.id}-comment`} className="hub-comment-row">
+                              <td colSpan={6}>
+                                <form
+                                  className="hub-comment"
+                                  onSubmit={(event) => {
+                                    event.preventDefault();
+                                    void runTodoAction(todo, "comment", { body: commentDraft });
+                                  }}
+                                >
+                                  <label>
+                                    Comment on this to-do
+                                    <textarea
+                                      value={commentDraft}
+                                      onChange={(event) => setCommentDraft(event.target.value)}
+                                      rows={2}
+                                      placeholder="Leave a note on the Basecamp to-do"
+                                    />
+                                  </label>
+                                  <button type="submit" className="hub-text" disabled={busyId === todo.id + "comment" || !commentDraft.trim()}>
+                                    Post comment
+                                  </button>
+                                </form>
+                              </td>
+                            </tr>
+                          ) : null}
+                        </Fragment>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>,
@@ -656,23 +703,25 @@ export function HubHome({
   return (
     <div className="deck hub-home">
       <header className="hub-head">
-        <div>
+        <div className="hub-head-copy">
           <p className="deck-kicker">
             <span className="deck-live" aria-hidden />
-            Marketing Empire · Command
+            Marketing Empire
             {clock ? <span className="deck-clock">{clock} PT</span> : null}
           </p>
-          <h1>
-            {greeting()}
-            {firstName ? `, ${firstName}` : ""}.
-          </h1>
-          <p>{briefing}</p>
+          <div className="hub-head-row">
+            <h1>
+              {greeting()}
+              {firstName ? `, ${firstName}` : ""}.
+            </h1>
+            <p className="hub-hours">
+              <b>{coreRead}</b>
+              <span>tracked</span>
+            </p>
+          </div>
+          <p className="hub-brief">{briefing}</p>
         </div>
-        <div className="hub-head-side">
-          <p className="hub-hours">
-            <b>{coreRead}</b>
-            <span>tracked this week</span>
-          </p>
+        <div className="hub-head-tools">
           <form className="deck-command" onSubmit={(e) => void runCommand(e)}>
             <label htmlFor="deck-command">Open</label>
             <div className="deck-command-row">
@@ -689,11 +738,7 @@ export function HubHome({
               </button>
             </div>
           </form>
-          {reply ? (
-            <p className="deck-reply" role="status">
-              {reply}
-            </p>
-          ) : null}
+          {reply ? <p className="deck-reply" role="status">{reply}</p> : null}
           <div className="deck-quick">
             {QUICK.map((t) => (
               <button key={t.label} type="button" onClick={() => openTarget(t)}>
@@ -704,52 +749,84 @@ export function HubHome({
         </div>
       </header>
 
-      <section className="hub-radar" aria-label="Needs attention">
-        <button type="button" onClick={() => openTodos({ status: "overdue" })}>
+      <section className="hub-kpis" aria-label="Needs attention">
+        <button type="button" className="is-overdue" onClick={() => openTodos({ status: "overdue" })}>
           <b>{home?.radar.overdue ?? "—"}</b>
           <span>Overdue</span>
         </button>
-        <button type="button" onClick={() => openTodos({ status: "due_soon" })}>
+        <button type="button" className="is-soon" onClick={() => openTodos({ status: "due_soon" })}>
           <b>{home?.radar.dueSoon ?? "—"}</b>
           <span>Due in 48h</span>
         </button>
-        <button type="button" onClick={() => openRadar("approval")}>
+        <button type="button" className="is-approval" onClick={() => openRadar("approval")}>
           <b>{home?.radar.staleApprovals ?? "—"}</b>
           <span>Stale approvals</span>
         </button>
-        <button type="button" onClick={() => openRadar("thread")}>
+        <button type="button" className="is-reply" onClick={() => openRadar("thread")}>
           <b>{home?.radar.awaitingReply ?? "—"}</b>
           <span>Waiting on reply</span>
         </button>
-        <ul>
-          {(home?.radar.lines || []).map((line) =>
-            line.todoId ? (
-              <li key={line.id}>
-                <button type="button" onClick={() => openTodos({ clientId: line.clientId || "all", status: line.kind === "overdue" ? "overdue" : "due_soon" })}>
-                  <strong>{line.title}</strong>
-                  <span>{line.meta}</span>
-                </button>
-              </li>
-            ) : (
-              <li key={line.id}>
-                <a href={line.href} {...(line.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>
-                  <strong>{line.title}</strong>
-                  <span>{line.meta}</span>
-                </a>
-              </li>
-            )
-          )}
-        </ul>
+      </section>
+
+      <section className="hub-sheet" aria-label="Priority">
+        <div className="hub-sheet-scroll">
+          <table className="hub-table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>Client</th>
+                <th>Category</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(home?.radar.lines || []).length === 0 ? (
+                <tr><td colSpan={5} className="hub-empty">Nothing needs attention.</td></tr>
+              ) : (
+                home?.radar.lines.map((line) => {
+                  const client = line.meta.split(" · ")[0] || "—";
+                  const category = line.kind === "approval" ? "Approval" : line.kind === "thread" ? "Reply" : "To-do";
+                  const tone = line.kind === "overdue" ? "overdue" : line.kind === "due_soon" ? "due_soon" : line.kind === "approval" ? "approval" : "reply";
+                  const label = line.kind === "overdue" ? "Overdue" : line.kind === "due_soon" ? "Due Soon" : line.kind === "approval" ? "Waiting" : "Reply";
+                  return (
+                    <tr key={line.id}>
+                      <td className="hub-strong">{line.title}</td>
+                      <td>{client}</td>
+                      <td>{category}</td>
+                      <td><span className={`hub-status is-${tone}`}>{label}</span></td>
+                      <td>
+                        {line.todoId ? (
+                          <button type="button" className="hub-text" onClick={() => openTodos({ clientId: line.clientId || "all", status: line.kind === "overdue" ? "overdue" : "due_soon" })}>
+                            Open
+                          </button>
+                        ) : (
+                          <a className="hub-text" href={line.href} {...(line.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>
+                            Open
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className="hub-panel" aria-labelledby="hub-work-title">
-        <div className="hub-panel-head">
+        <div className="hub-toolbar">
           <div>
             <h2 id="hub-work-title">My work</h2>
             <p>Basecamp to-dos, with contracted email and automation called out.</p>
           </div>
+          {renderFilters()}
           <div className="hub-panel-actions">
-            <button type="button" onClick={() => void refreshTodos()} disabled={refreshing}>
+            <button type="button" className="hub-text" onClick={() => openTodos({ status: "all", needsTime: true })}>
+              {counts.needsTime} with no time
+            </button>
+            <button type="button" className="hub-text" onClick={() => void refreshTodos()} disabled={refreshing}>
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
             <button type="button" className="hub-primary" onClick={() => openTodos()}>
@@ -758,80 +835,102 @@ export function HubHome({
           </div>
         </div>
         {homeError ? <p className="hub-row-note">{homeError}</p> : null}
-        {renderFilters()}
-        <div className="hub-stats">
-          <button type="button" onClick={() => openTodos({ status: "open" })}>
-            <b>{counts.open}</b>
-            <span>Open</span>
-          </button>
-          <button type="button" onClick={() => openTodos({ status: "overdue" })}>
-            <b>{counts.overdue}</b>
-            <span>Overdue</span>
-          </button>
-          <button type="button" onClick={() => openTodos({ status: "due_soon" })}>
-            <b>{counts.dueSoon}</b>
-            <span>Due soon</span>
-          </button>
-          <button type="button" onClick={() => openTodos({ status: "completed" })}>
-            <b>{counts.completed}</b>
-            <span>Completed</span>
-          </button>
-          <button type="button" onClick={() => openTodos({ status: "all", needsTime: true })}>
-            <b>{counts.needsTime}</b>
-            <span>No time</span>
-          </button>
+        <div className="hub-sheet">
+          <div className="hub-sheet-scroll">
+            <table className="hub-table">
+              <thead>
+                <tr>
+                  <th>Task</th>
+                  <th>Client</th>
+                  <th>Type</th>
+                  <th>Due</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.length === 0 ? (
+                  <tr><td colSpan={5} className="hub-empty">No to-dos in this view.</td></tr>
+                ) : (
+                  preview.map((todo) => (
+                    <tr key={todo.id} className="is-click" onClick={() => openTodos({ clientId: todo.clientId || "all" })}>
+                      <td className="hub-strong">{todo.title}</td>
+                      <td>{todo.clientName || "—"}</td>
+                      <td><span className={`hub-status is-${todo.workType}`}>{WORK_LABEL[todo.workType]}</span></td>
+                      <td className="hub-nums">{todo.dueOn ? prettyDate(todo.dueOn) : "—"}</td>
+                      <td><span className={`hub-status is-${todo.status}`}>{statusName(todo.status)}</span></td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
-      <section className="hub-panel" aria-labelledby="hub-contract-title">
-        <div className="hub-panel-head">
-          <div>
-            <h2 id="hub-contract-title">Contracted</h2>
-            <p>{home?.contracted.period || "This month"} · email quota and automations against Basecamp.</p>
-          </div>
+      <section className="hub-sheet" aria-labelledby="hub-contract-title">
+        <div className="hub-sheet-head">
+          <h2 id="hub-contract-title">Contracted</h2>
+          <p>{home?.contracted.period || "This month"} · email quota and automations against Basecamp.</p>
         </div>
-        {(home?.contracted.clients || []).length === 0 ? (
-          <p className="hub-empty">No contracted email or automation work on file.</p>
-        ) : (
-          <ul className="hub-contract">
-            {home?.contracted.clients.map((client) => (
-              <li key={client.clientId} className={client.met ? "is-met" : ""}>
-                <button type="button" onClick={() => openTodos({ clientId: client.clientId, status: "all" })}>
-                  <strong>{client.clientName}</strong>
-                  <span>{client.met ? "Met" : "Needs a look"}</span>
-                </button>
-                {client.email ? (
-                  <p>
-                    Email {client.email.todosCheckedOff}/{client.email.quota} checked off
-                    {" · "}
-                    {client.email.campaigns} campaign{client.email.campaigns === 1 ? "" : "s"}
-                    {client.email.missingSlots > 0 ? ` · ${client.email.missingSlots} with no to-do` : ""}
-                    {client.email.nakedCampaigns.length > 0
-                      ? ` · ${client.email.nakedCampaigns.length} campaign${client.email.nakedCampaigns.length === 1 ? "" : "s"} missing a to-do`
-                      : ""}
-                  </p>
-                ) : null}
-                {client.automations.map((item) => (
-                  <p key={item.id}>
-                    {item.name}
-                    {" · "}
-                    {item.todoId ? (item.checkedOff ? "to-do checked off" : "to-do still open") : "no Basecamp to-do"}
-                  </p>
-                ))}
-                {client.deliverables.map((item) => (
-                  <p key={item.id}>
-                    {item.name}
-                    {" · "}
-                    {item.todoId ? (item.checkedOff ? "to-do checked off" : "to-do still open") : "no Basecamp to-do"}
-                  </p>
-                ))}
-                {client.boardSaysMet && !client.met ? (
-                  <p className="hub-row-note">The deliverables board says this month is met, and something still has no to-do.</p>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="hub-sheet-scroll">
+          <table className="hub-table">
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>Email quota</th>
+                <th>Automations</th>
+                <th>Missing to-dos</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(home?.contracted.clients || []).length === 0 ? (
+                <tr><td colSpan={5} className="hub-empty">No contracted email or automation work on file.</td></tr>
+              ) : (
+                home?.contracted.clients.map((client) => {
+                  const quota = client.email?.quota || 0;
+                  const checked = client.email?.todosCheckedOff || 0;
+                  const pct = quota > 0 ? Math.min(100, Math.round((checked / quota) * 100)) : 0;
+                  const autoDone = client.automations.filter((item) => item.checkedOff).length;
+                  const missing =
+                    (client.email?.missingSlots || 0) +
+                    (client.email?.nakedCampaigns.length || 0) +
+                    client.automations.filter((item) => !item.todoId).length +
+                    client.deliverables.filter((item) => !item.todoId).length;
+                  const tone = client.met ? "met" : missing > 0 && checked === 0 ? "behind" : "look";
+                  const label = tone === "met" ? "Met" : tone === "behind" ? "Behind" : "Needs Look";
+                  return (
+                    <tr key={client.clientId}>
+                      <td>
+                        <button type="button" className="hub-linkish" onClick={() => openTodos({ clientId: client.clientId, status: "all" })}>
+                          {client.clientName}
+                        </button>
+                        {client.boardSaysMet && !client.met ? (
+                          <p className="hub-sub">Board says met, a to-do is still missing.</p>
+                        ) : null}
+                      </td>
+                      <td>
+                        {quota > 0 ? (
+                          <div className="hub-quota">
+                            <span className="hub-meter" aria-hidden><span style={{ width: `${pct}%` }} /></span>
+                            <span className="hub-nums">{checked}/{quota} checked off</span>
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="hub-nums">
+                        {client.automations.length ? `${autoDone}/${client.automations.length} checked` : "—"}
+                      </td>
+                      <td className="hub-nums">{missing}</td>
+                      <td><span className={`hub-status is-${tone}`}>{label}</span></td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       {isAdmin ? (
@@ -843,113 +942,103 @@ export function HubHome({
             </div>
           </div>
           {centerNote ? <p className="hub-row-note">{centerNote}</p> : null}
-          <div className="hub-command">
-            <div>
-              <h3>Suggested</h3>
-              {(center?.suggestions || []).length === 0 ? (
-                <p className="hub-empty">Nothing waiting.</p>
-              ) : (
-                <ul>
+          <div className="hub-sheet">
+            <div className="hub-sheet-scroll">
+              <table className="hub-table">
+                <thead>
+                  <tr>
+                    <th>Action</th>
+                    <th>Client</th>
+                    <th>Owner</th>
+                    <th>Reason</th>
+                    <th>Decision</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(center?.suggestions || []).length === 0 && (center?.queue || []).length === 0 ? (
+                    <tr><td colSpan={5} className="hub-empty">Nothing waiting.</td></tr>
+                  ) : null}
                   {center?.suggestions.map((item) => (
-                    <li key={item.id}>
-                      <strong>{item.title}</strong>
-                      <p>{item.detail}</p>
-                      <p className="hub-quiet">
-                        {item.kind === "create_todo"
-                          ? `${item.capacityNote}${item.assigneeLabel ? ` Assign ${item.assigneeLabel}.` : ""}`
-                          : item.capacityNote}
-                      </p>
-                      <button type="button" className="hub-text" onClick={() => void runCenter("enqueue", { suggestionId: item.id })}>
-                        Queue
-                      </button>
-                    </li>
+                    <tr key={item.id}>
+                      <td className="hub-strong">{item.title}</td>
+                      <td>{item.clientName || "—"}</td>
+                      <td>
+                        <span className="hub-owner">{item.assigneeLabel || "—"}</span>
+                        <p className="hub-sub">{item.capacityNote}</p>
+                      </td>
+                      <td className="hub-reason">{item.detail}</td>
+                      <td>
+                        <button type="button" className="hub-text" onClick={() => void runCenter("enqueue", { suggestionId: item.id })}>
+                          Queue
+                        </button>
+                      </td>
+                    </tr>
                   ))}
-                </ul>
-              )}
-            </div>
-            <div>
-              <h3>Queued</h3>
-              {(center?.queue || []).length === 0 ? (
-                <p className="hub-empty">Queue is clear.</p>
-              ) : (
-                <ul>
                   {center?.queue.map((item) => (
-                    <li key={item.id}>
-                      <strong>{item.title || item.summary}</strong>
-                      <p>{item.summary}</p>
-                      <div className="hub-queue-actions">
-                        <button type="button" onClick={() => void runCenter("execute", { id: item.id })}>
-                          Approve
-                        </button>
-                        <button type="button" onClick={() => void runCenter("dismiss", { id: item.id })}>
-                          Dismiss
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingId((current) => (current === item.id ? null : item.id));
-                            setEditDraft({
-                              assignee: item.assignee || "",
-                              dueOn: item.dueOn || "",
-                              note: item.note || "",
-                            });
-                          }}
-                        >
-                          Edit
-                        </button>
-                      </div>
-                      {editingId === item.id ? (
-                        <form
-                          className="hub-edit"
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            void runCenter("edit", {
-                              id: item.id,
-                              patch: {
-                                assignee: editDraft.assignee,
-                                dueOn: editDraft.dueOn,
-                                note: editDraft.note,
-                              },
-                            });
-                          }}
-                        >
-                          <label>
-                            Assignee
-                            <select
-                              value={editDraft.assignee}
-                              onChange={(event) => setEditDraft((draft) => ({ ...draft, assignee: event.target.value }))}
+                    <Fragment key={item.id}>
+                      <tr>
+                        <td className="hub-strong">{item.title || item.summary}</td>
+                        <td>{item.clientName || "—"}</td>
+                        <td>{item.assignee || "—"}</td>
+                        <td className="hub-reason">{item.summary}</td>
+                        <td>
+                          <div className="hub-queue-actions">
+                            <button type="button" className="hub-text" onClick={() => void runCenter("execute", { id: item.id })}>Approve</button>
+                            <button
+                              type="button"
+                              className="hub-text"
+                              onClick={() => {
+                                setEditingId((current) => (current === item.id ? null : item.id));
+                                setEditDraft({ assignee: item.assignee || "", dueOn: item.dueOn || "", note: item.note || "" });
+                              }}
                             >
-                              <option value="">Unassigned</option>
-                              {(center?.capacity || []).map((person) => (
-                                <option key={person.slug} value={person.slug}>
-                                  {person.label} · {person.remaining}h open
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            Due
-                            <input
-                              type="date"
-                              value={editDraft.dueOn}
-                              onChange={(event) => setEditDraft((draft) => ({ ...draft, dueOn: event.target.value }))}
-                            />
-                          </label>
-                          <label>
-                            Note
-                            <textarea
-                              rows={2}
-                              value={editDraft.note}
-                              onChange={(event) => setEditDraft((draft) => ({ ...draft, note: event.target.value }))}
-                            />
-                          </label>
-                          <button type="submit">Save</button>
-                        </form>
+                              Edit
+                            </button>
+                            <button type="button" className="hub-text" onClick={() => void runCenter("dismiss", { id: item.id })}>Dismiss</button>
+                          </div>
+                        </td>
+                      </tr>
+                      {editingId === item.id ? (
+                        <tr>
+                          <td colSpan={5}>
+                            <form
+                              className="hub-edit"
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                void runCenter("edit", {
+                                  id: item.id,
+                                  patch: { assignee: editDraft.assignee, dueOn: editDraft.dueOn, note: editDraft.note },
+                                });
+                              }}
+                            >
+                              <label>
+                                Assignee
+                                <select value={editDraft.assignee} onChange={(event) => setEditDraft((draft) => ({ ...draft, assignee: event.target.value }))}>
+                                  <option value="">Unassigned</option>
+                                  {(center?.capacity || []).map((personRow) => (
+                                    <option key={personRow.slug} value={personRow.slug}>
+                                      {personRow.label} · {personRow.remaining}h open
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label>
+                                Due
+                                <input type="date" value={editDraft.dueOn} onChange={(event) => setEditDraft((draft) => ({ ...draft, dueOn: event.target.value }))} />
+                              </label>
+                              <label>
+                                Note
+                                <textarea rows={2} value={editDraft.note} onChange={(event) => setEditDraft((draft) => ({ ...draft, note: event.target.value }))} />
+                              </label>
+                              <button type="submit" className="hub-text">Save</button>
+                            </form>
+                          </td>
+                        </tr>
                       ) : null}
-                    </li>
+                    </Fragment>
                   ))}
-                </ul>
-              )}
+                </tbody>
+              </table>
             </div>
           </div>
         </section>
