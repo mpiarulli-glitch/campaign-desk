@@ -25,11 +25,19 @@ import {
   updateAssignmentDue,
   type BcTodo,
 } from "./basecamp";
-import { hasConnection, SERVICE, type BcIdentity } from "./basecamp-identity";
+import { getConnection, hasConnection, SERVICE, type BcIdentity } from "./basecamp-identity";
 import { WEEKLY_CAPACITY_HOURS } from "./forecast-capacity";
-import { campaignCountsTowardQuota } from "./email-launch";
+import { rowOmitsArchivedClient } from "./active-clients";
+import {
+  automationPace,
+  campaignCountsTowardQuota,
+  campaignReachedClient,
+  CLIENT_APPROVAL_STATUSES,
+  contractPace,
+  daysInPeriod,
+  type PaceStatus,
+} from "./email-launch";
 import { getDb, nowIso } from "./db";
-import { listAllPendingApprovals } from "./lifecycle-dashboard";
 import { OWNER_SLUG, PEOPLE, personLabel, personTeam } from "./people";
 import { APP_TIME_ZONE, currentPeriod } from "./period";
 import { classifyHubWorkType, type HubWorkType } from "./snapshot-basecamp-suggestions";
@@ -117,6 +125,8 @@ type AutomationRow = {
 
 export type ContractedEmail = {
   quota: number;
+  /** Emails this month that count on the Lifecycle board (sent for approval, scheduled, or sent). */
+  delivered: number;
   campaigns: number;
   campaignsWithTodo: number;
   todos: number;
@@ -129,10 +139,20 @@ export type ContractedEmail = {
 export type ContractedAutomation = {
   id: string;
   name: string;
+  /** lifecycle_automations status: live, draft, or paused. Live is the GHL source of truth. */
+  status: string;
+  live: boolean;
   todoId: string | null;
   todoTitle: string | null;
   checkedOff: boolean;
   met: boolean;
+};
+
+export type ContractedBasecampTodo = {
+  id: string;
+  title: string;
+  appUrl: string;
+  completed: boolean;
 };
 
 export type ContractedClient = {
@@ -142,8 +162,12 @@ export type ContractedClient = {
   email: ContractedEmail | null;
   automations: ContractedAutomation[];
   deliverables: ContractedAutomation[];
+  /** The contracted email to-do in Basecamp, such as "Email Campaigns 2x/mo". */
+  basecampTodo: ContractedBasecampTodo | null;
   boardSaysMet: boolean;
   met: boolean;
+  pace: PaceStatus;
+  paceLabel: string;
 };
 
 export type ContractedReport = {
@@ -223,8 +247,22 @@ export type CommandCenter = {
   queue: CommandQueueItem[];
 };
 
-const STALE_APPROVAL_DAYS = 3;
+/** More than two days sitting with the client. */
+const STALE_APPROVAL_DAYS = 2;
+/** An in_review campaign older than this is leftover noise, not today's work. */
+const STALE_APPROVAL_MAX_DAYS = 60;
+const REPLY_WINDOW_DAYS = 14;
+const PRIORITY_CAP = 8;
+/** Refresh Basecamp on the next Home load once the cache is this old. */
+export const HUB_TODO_STALE_MS = 15 * 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const EMAIL_CADENCE_RE =
+  /\b(?:email\s+campaigns?|monthly\s+emails?|newsletters?|e-?mail\s+campaigns?)\b/i;
+const CADENCE_COUNT_RE = /\b\d+\s*x\s*\/\s*(?:mo|month)\b/i;
+const NOISE_TITLE_RE = /^(?:test|sample|demo|scratch)\b|\btest campaign\b/i;
+
+/** Basecamp writes the owner as "Michael Piarulli" or "Piarulli Michael", not the slug. */
+const OWNER_ASSIGNEE_NAMES = ["Michael", "Michael Piarulli", "Piarulli Michael"];
 
 export function hubToday(now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -293,6 +331,88 @@ function looseMatch(a: string, b: string): boolean {
   const right = norm(b);
   if (left.length < 4 || right.length < 4) return false;
   return left.includes(right) || right.includes(left);
+}
+
+/** Roster slug for a session or a stored assignee. "owner" is the null-person admin session. */
+export function canonicalAssigneeSlug(value: string): string {
+  const slug = value.trim().toLowerCase();
+  if (!slug) return "";
+  if (slug === "owner" || slug === "michael piarulli" || slug === "piarulli michael") return OWNER_SLUG;
+  return slug;
+}
+
+function nameKey(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part.length > 1)
+    .sort()
+    .join(" ");
+}
+
+export type AssigneeProfile = {
+  slug: string;
+  personId: number | null;
+  names: string[];
+  emails: string[];
+};
+
+/**
+ * Which roster slugs a Basecamp assignee is. Ids win. Names match the full
+ * Basecamp display name in either order ("Michael Piarulli" / "Piarulli Michael")
+ * and an exact short name. "Michael Smith" does not match "Michael".
+ */
+export function slugsForAssignees(
+  input: { assigneeIds?: number[]; assigneeNames?: string[] },
+  profiles: AssigneeProfile[]
+): string[] {
+  const slugs = new Set<string>();
+  const ids = new Set((input.assigneeIds || []).filter((id) => Number.isFinite(id) && id > 0));
+  const names = (input.assigneeNames || []).map((name) => name.trim()).filter(Boolean);
+  for (const profile of profiles) {
+    if (profile.personId && ids.has(profile.personId)) {
+      slugs.add(canonicalAssigneeSlug(profile.slug));
+      continue;
+    }
+    const keys = new Set(profile.names.map(nameKey).filter(Boolean));
+    const emails = new Set(profile.emails.map((email) => email.trim().toLowerCase()).filter(Boolean));
+    for (const name of names) {
+      const raw = name.trim().toLowerCase();
+      if (emails.has(raw) || keys.has(nameKey(name))) slugs.add(canonicalAssigneeSlug(profile.slug));
+    }
+  }
+  return [...slugs].filter(Boolean);
+}
+
+function assigneeProfiles(): AssigneeProfile[] {
+  const rows = getDb()
+    .prepare(`SELECT person, bc_person_id, bc_name, bc_email FROM basecamp_connections`)
+    .all() as Array<{ person: string; bc_person_id: number; bc_name: string; bc_email: string }>;
+  const profiles: AssigneeProfile[] = rows.map((row) => ({
+    slug: canonicalAssigneeSlug(row.person) || row.person,
+    personId: row.bc_person_id || null,
+    names: [row.bc_name, personLabel(row.person)].map((name) => name.trim()).filter(Boolean),
+    emails: [row.bc_email].map((email) => email.trim()).filter(Boolean),
+  }));
+  let owner = profiles.find((profile) => profile.slug === OWNER_SLUG);
+  if (!owner) {
+    owner = { slug: OWNER_SLUG, personId: null, names: [], emails: [] };
+    profiles.push(owner);
+  }
+  owner.names = [...new Set([...owner.names, ...OWNER_ASSIGNEE_NAMES, personLabel(OWNER_SLUG)])];
+  // A stored connection is the id we match. getConnection also sees a row whose
+  // token can no longer be decrypted, which hasConnection would reject.
+  const stored = getConnection(OWNER_SLUG);
+  if (stored?.bc_person_id && !owner.personId) owner.personId = stored.bc_person_id;
+  return profiles;
+}
+
+function assignedToViewer(todo: HubTodo, viewer: HubViewer): boolean {
+  if (!viewer.person) return false;
+  const want = canonicalAssigneeSlug(viewer.person);
+  return todo.assigneeSlugs.some((slug) => canonicalAssigneeSlug(slug) === want);
 }
 
 function formatHours(hours: number): string {
@@ -570,9 +690,7 @@ function decorate(
 }
 
 function visibleTo(todo: HubTodo, viewer: HubViewer): boolean {
-  if (isLeadViewer(viewer)) return true;
-  if (!viewer.person) return false;
-  return todo.assigneeSlugs.includes(viewer.person);
+  return assignedToViewer(todo, viewer);
 }
 
 export function listHubTodos(viewer: HubViewer, now = new Date()): HubTodo[] {
@@ -665,6 +783,7 @@ export function buildContractedCheckIn(now = new Date()): ContractedReport {
       .map((row) => row.client_id)
   );
   const byId = new Map(todos.map((todo) => [todo.id, todo]));
+  const deliveredByClient = deskDeliveredByClient(period);
   const out: ContractedClient[] = [];
 
   for (const client of clients) {
@@ -681,6 +800,7 @@ export function buildContractedCheckIn(now = new Date()): ContractedReport {
         (todoInPeriod(todo, period) || linkedIds.has(todo.id))
     );
     const quota = client.monthly_email_quota || 0;
+    const delivered = deliveredByClient.get(client.id) || 0;
     let email: ContractedEmail | null = null;
     if (quota > 0) {
       const nakedCampaigns = clientCampaigns
@@ -691,19 +811,20 @@ export function buildContractedCheckIn(now = new Date()): ContractedReport {
       const missingSlots = Math.max(0, quota - emailTodos.length);
       email = {
         quota,
+        delivered,
         campaigns: clientCampaigns.length,
         campaignsWithTodo,
         todos: emailTodos.length,
         todosCheckedOff,
         missingSlots,
         nakedCampaigns,
-        met: missingSlots === 0 && nakedCampaigns.length === 0 && todosCheckedOff >= quota,
+        met: delivered >= quota,
       };
     }
 
     const clientAutomations = automations
       .filter((row) => row.client_id === client.id)
-      .map((row) => automationLine(row.id, row.name, client.id, todos));
+      .map((row) => automationLine(row, client.id, todos));
     const clientDeliverables = deliverables
       .filter((row) => row.client_id === client.id)
       .map((row) => {
@@ -717,13 +838,22 @@ export function buildContractedCheckIn(now = new Date()): ContractedReport {
       })
       .filter((row): row is ContractedAutomation => Boolean(row));
 
-    const hasWork = Boolean(email) || clientAutomations.length > 0 || clientDeliverables.length > 0;
-    if (!hasWork) continue;
+    // A client with no email quota and no automations has nothing contracted to show.
+    if (quota <= 0 && clientAutomations.length === 0) continue;
     const emailMet = !email || email.met;
-    const met =
-      emailMet &&
-      clientAutomations.every((row) => row.met) &&
-      clientDeliverables.every((row) => row.met);
+    const autoMet = clientAutomations.every((row) => row.live);
+    const met = emailMet && autoMet;
+    const today = hubToday(now);
+    const day = Number(today.slice(8, 10)) || 1;
+    const emailPace = quota > 0 ? contractPace(quota, delivered, day, daysInPeriod(period)) : null;
+    const liveCount = clientAutomations.filter((row) => row.live).length;
+    const autoPace = clientAutomations.length ? automationPace(clientAutomations.length, liveCount) : null;
+    const pace = worsePace(emailPace, autoPace);
+    const names = deliverables.filter((row) => row.client_id === client.id).map((row) => row.name);
+    const basecamp = matchContractedEmailTodo(
+      todos.filter((todo) => todo.clientId === client.id),
+      names
+    );
     out.push({
       clientId: client.id,
       clientName: client.name,
@@ -731,8 +861,13 @@ export function buildContractedCheckIn(now = new Date()): ContractedReport {
       email,
       automations: clientAutomations,
       deliverables: clientDeliverables,
+      basecampTodo: basecamp
+        ? { id: basecamp.id, title: basecamp.title, appUrl: basecamp.appUrl, completed: basecamp.completed }
+        : null,
       boardSaysMet: boardMet.has(client.id),
       met,
+      pace: pace.status,
+      paceLabel: pace.label,
     });
   }
 
@@ -747,52 +882,107 @@ function campaignTodoId(campaign: CampaignRow, emailTodos: HubTodo[]): string | 
   return match?.id || null;
 }
 
-function automationLine(id: string, name: string, clientId: string, todos: HubTodo[]): ContractedAutomation {
-  return lineFromTodo(id, name, findTodoForName(todos, clientId, name));
+function automationLine(row: AutomationRow, clientId: string, todos: HubTodo[]): ContractedAutomation {
+  return lineFromTodo(row.id, row.name, findTodoForName(todos, clientId, row.name), row.status);
 }
 
-function lineFromTodo(id: string, name: string, todo: HubTodo | null): ContractedAutomation {
+function lineFromTodo(id: string, name: string, todo: HubTodo | null, status = ""): ContractedAutomation {
+  const live = status === "live";
   return {
     id,
     name,
+    status,
+    live,
     todoId: todo?.id || null,
     todoTitle: todo?.title || null,
     checkedOff: Boolean(todo?.completed),
-    met: Boolean(todo?.completed),
+    met: status ? live : Boolean(todo?.completed),
   };
 }
 
+function worsePace(
+  email: { status: PaceStatus; label: string } | null,
+  automation: { status: PaceStatus; label: string } | null
+): { status: PaceStatus; label: string } {
+  if (!email) return automation || { status: "no_quota", label: "No quota set" };
+  if (!automation) return email;
+  const rank: Record<PaceStatus, number> = { behind: 0, on_track: 1, met: 2, no_quota: 3 };
+  return rank[email.status] <= rank[automation.status] ? email : automation;
+}
+
+/** Same email count the Lifecycle board uses: client-reached emails this month, not Basecamp checkoffs. */
+function deskDeliveredByClient(period: string): Map<string, number> {
+  const rows = getDb()
+    .prepare(
+      `SELECT c.id, c.title, c.client_id, c.status, c.approved_channel, c.presentation,
+              SUM(CASE WHEN e.kind = 'email' THEN 1 ELSE 0 END) AS email_count
+         FROM campaigns c
+         JOIN campaign_emails e
+           ON e.campaign_id = c.id AND e.kind IN ('email', 'sms')
+        WHERE c.archived_at IS NULL
+          AND ${rowOmitsArchivedClient("c.client_id", "c.client_name")}
+          AND c.status IN (${CLIENT_APPROVAL_STATUSES.map(() => "?").join(",")})
+          AND NOT (c.status = 'approved' AND ifnull(c.approved_channel, '') = 'internal')
+          AND (
+            c.board_period = ?
+            OR (c.board_period IS NULL AND strftime('%Y-%m', c.created_at) = ?)
+          )
+        GROUP BY c.id
+       HAVING COUNT(e.id) > 0`
+    )
+    .all(...CLIENT_APPROVAL_STATUSES, period, period) as Array<{
+    id: string;
+    title: string;
+    client_id: string | null;
+    status: string;
+    approved_channel: string | null;
+    presentation: string | null;
+    email_count: number;
+  }>;
+  const out = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.client_id) continue;
+    if (!campaignCountsTowardQuota(row.presentation, row.title)) continue;
+    if (!campaignReachedClient(row.status, row.approved_channel)) continue;
+    out.set(row.client_id, (out.get(row.client_id) || 0) + (Number(row.email_count) || 0));
+  }
+  return out;
+}
+
+export function matchContractedEmailTodo(todos: HubTodo[], deliverableNames: string[]): HubTodo | null {
+  let best: { todo: HubTodo; score: number } | null = null;
+  for (const todo of todos) {
+    const score = emailDeliverableScore(todo.title, deliverableNames);
+    if (score <= 0) continue;
+    const total = score + (todo.completed ? 0 : 5);
+    if (!best || total > best.score) best = { todo, score: total };
+  }
+  return best?.todo || null;
+}
+
+function emailDeliverableScore(title: string, names: string[]): number {
+  const normalized = norm(title);
+  if (!normalized) return 0;
+  if (names.some((name) => norm(name) === normalized)) return 100;
+  if (EMAIL_CADENCE_RE.test(title) && CADENCE_COUNT_RE.test(title)) return 90;
+  if (names.some((name) => looseMatch(title, name))) return 80;
+  if (EMAIL_CADENCE_RE.test(title) || CADENCE_COUNT_RE.test(title)) return 60;
+  return 0;
+}
+
 export function buildHubRadar(viewer: HubViewer, now = new Date()): HubRadar {
-  const todos = listHubTodos(viewer, now);
-  const lead = isLeadViewer(viewer);
-  const watched = todos.filter((todo) => {
-    if (todo.completed) return false;
-    if (lead && (todo.workType === "email" || todo.workType === "automation")) return true;
-    if (viewer.person && todo.assigneeSlugs.includes(viewer.person)) return true;
-    return !lead && todo.assigneeSlugs.includes(viewer.person || "");
-  });
+  const watched = listHubTodos(viewer, now).filter((todo) => !todo.completed);
   const overdue = watched.filter((todo) => todo.status === "overdue");
   const dueSoon = watched.filter((todo) => todo.status === "due_soon");
-  const approvals = listAllPendingApprovals().filter((row) => row.waitingDays >= STALE_APPROVAL_DAYS);
-  const threads = getDb()
-    .prepare(
-      `SELECT id, client_id, client_name, title, app_url, last_client_at
-         FROM basecamp_client_messages
-        WHERE awaiting_reply = 1
-        ORDER BY last_client_at DESC
-        LIMIT 8`
-    )
-    .all() as Array<{
-    id: string;
-    client_id: string | null;
-    client_name: string;
-    title: string;
-    app_url: string;
-    last_client_at: string;
-  }>;
+  const approvals = listRelevantApprovals(now);
+  const threads = listRelevantThreads(now);
   const lines: RadarLine[] = [];
-  for (const todo of overdue.slice(0, 3)) {
-    lines.push({
+  const push = (line: RadarLine) => {
+    if (lines.length >= PRIORITY_CAP) return;
+    lines.push(line);
+  };
+  for (const todo of overdue) {
+    push({
       id: `overdue:${todo.id}`,
       kind: "overdue",
       title: todo.title,
@@ -802,8 +992,8 @@ export function buildHubRadar(viewer: HubViewer, now = new Date()): HubRadar {
       clientId: todo.clientId,
     });
   }
-  for (const todo of dueSoon.slice(0, 3)) {
-    lines.push({
+  for (const todo of dueSoon) {
+    push({
       id: `due:${todo.id}`,
       kind: "due_soon",
       title: todo.title,
@@ -813,8 +1003,8 @@ export function buildHubRadar(viewer: HubViewer, now = new Date()): HubRadar {
       clientId: todo.clientId,
     });
   }
-  for (const approval of approvals.slice(0, 3)) {
-    lines.push({
+  for (const approval of approvals) {
+    push({
       id: `approval:${approval.id}`,
       kind: "approval",
       title: approval.title,
@@ -824,8 +1014,8 @@ export function buildHubRadar(viewer: HubViewer, now = new Date()): HubRadar {
       clientId: approval.clientId,
     });
   }
-  for (const thread of threads.slice(0, 3)) {
-    lines.push({
+  for (const thread of threads) {
+    push({
       id: `thread:${thread.id}`,
       kind: "thread",
       title: thread.title,
@@ -842,6 +1032,75 @@ export function buildHubRadar(viewer: HubViewer, now = new Date()): HubRadar {
     awaitingReply: threads.length,
     lines,
   };
+}
+
+type RelevantApproval = {
+  id: string;
+  title: string;
+  clientId: string | null;
+  clientName: string;
+  waitingDays: number;
+};
+
+function listRelevantApprovals(now: Date): RelevantApproval[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT c.id, c.title, c.client_id, c.client_name, c.updated_at
+         FROM campaigns c
+        WHERE c.archived_at IS NULL
+          AND c.status = 'in_review'
+          AND ${rowOmitsArchivedClient("c.client_id", "c.client_name")}
+        ORDER BY c.updated_at ASC`
+    )
+    .all() as Array<{
+    id: string;
+    title: string;
+    client_id: string | null;
+    client_name: string;
+    updated_at: string;
+  }>;
+  const nowMs = now.getTime();
+  return rows.flatMap((row) => {
+    if (NOISE_TITLE_RE.test(row.title) || NOISE_TITLE_RE.test(row.client_name || "")) return [];
+    const waitingDays = Math.max(0, Math.floor((nowMs - Date.parse(row.updated_at)) / 86_400_000));
+    if (waitingDays <= STALE_APPROVAL_DAYS || waitingDays > STALE_APPROVAL_MAX_DAYS) return [];
+    return [{
+      id: row.id,
+      title: row.title,
+      clientId: row.client_id,
+      clientName: row.client_name,
+      waitingDays,
+    }];
+  });
+}
+
+type RelevantThread = {
+  id: string;
+  client_id: string | null;
+  client_name: string;
+  title: string;
+  app_url: string;
+};
+
+function listRelevantThreads(now: Date): RelevantThread[] {
+  const since = new Date(now.getTime() - REPLY_WINDOW_DAYS * 86_400_000).toISOString();
+  const rows = getDb()
+    .prepare(
+      `SELECT m.id, m.client_id, m.client_name, m.title, m.app_url
+         FROM basecamp_client_messages m
+        WHERE m.awaiting_reply = 1
+          AND m.last_client_at >= ?
+          AND ${rowOmitsArchivedClient("m.client_id", "m.client_name")}
+        ORDER BY m.last_client_at DESC`
+    )
+    .all(since) as Array<{
+    id: string;
+    client_id: string | null;
+    client_name: string;
+    title: string;
+    app_url: string;
+  }>;
+  return rows.filter((row) => !NOISE_TITLE_RE.test(row.title) && !NOISE_TITLE_RE.test(row.client_name || ""));
 }
 
 export function capacityForWeek(weekStart: string): CapacityRow[] {
@@ -1519,6 +1778,7 @@ export type HubSyncTodo = {
   completed?: boolean;
   completedAt?: string | null;
   assigneeIds?: number[];
+  assigneeNames?: string[];
   kind?: string;
 };
 
@@ -1557,8 +1817,11 @@ export function collectSyncDrafts(input: {
   clients: Array<{ id: string; name: string; projectId: string }>;
   assignments: HubSyncAssignment[];
   projects: Array<{ projectId: string; todos: HubSyncTodo[] }>;
+  profiles?: AssigneeProfile[];
 }): { drafts: Draft[]; sweptProjectIds: string[] } {
   const byProject = new Map(input.clients.map((client) => [client.projectId, client]));
+  const profiles = input.profiles || assigneeProfiles();
+  const personSlug = input.person ? canonicalAssigneeSlug(input.person) : "";
   const merged = new Map<string, Draft>();
 
   const put = (draft: Draft) => {
@@ -1610,7 +1873,7 @@ export function collectSyncDrafts(input: {
       completed: false,
       completedAt: "",
       assigneeIds: [],
-      assigneeSlugs: input.person ? [input.person] : [],
+      assigneeSlugs: personSlug ? [personSlug] : [],
       kind: assignment.kind || "todo",
       source: "assignment",
     });
@@ -1639,7 +1902,10 @@ export function collectSyncDrafts(input: {
         completed,
         completedAt: (todo.completedAt || "").trim(),
         assigneeIds: (todo.assigneeIds || []).map(String),
-        assigneeSlugs: [],
+        assigneeSlugs: slugsForAssignees(
+          { assigneeIds: todo.assigneeIds, assigneeNames: todo.assigneeNames },
+          profiles
+        ),
         kind: todo.kind || "todo",
         source: "project",
       });
@@ -1791,7 +2057,13 @@ export async function syncHubTodos(input?: {
       // A failed project is left as it was. An empty error must not wipe it.
     }
   }
-  const collected = collectSyncDrafts({ person, clients, assignments, projects });
+  const collected = collectSyncDrafts({
+    person,
+    clients,
+    assignments,
+    projects,
+    profiles: assigneeProfiles(),
+  });
   const saved = persistHubSync(collected);
   return { ok: true, ...saved };
 }
@@ -1820,8 +2092,40 @@ function projectTodoToSync(todo: BcTodo, completed = false): HubSyncTodo {
     completed: completed || Boolean(todo.completedAt),
     completedAt: todo.completedAt,
     assigneeIds: todo.assigneeIds,
+    assigneeNames: todo.assigneeNames,
     kind: todo.kind || "todo",
   };
+}
+
+export function hubTodoCacheStale(now = new Date()): boolean {
+  const synced = latestTodoSyncAt();
+  if (!synced) return true;
+  const then = Date.parse(synced);
+  if (!Number.isFinite(then)) return true;
+  return now.getTime() - then >= HUB_TODO_STALE_MS;
+}
+
+/**
+ * Home's first paint. An empty or stale cache syncs Basecamp before the
+ * counts are read, so the owner does not land on zero to-dos until someone
+ * presses Refresh.
+ */
+export async function loadHubHome(
+  viewer: HubViewer,
+  opts?: {
+    now?: Date;
+    sync?: (input: { person: string | null }) => Promise<{ ok: boolean; error?: string; stored: number; removed: number }>;
+  }
+) {
+  const now = opts?.now || new Date();
+  let error = "";
+  if (hubTodoCacheStale(now)) {
+    const synced = opts?.sync
+      ? await opts.sync({ person: viewer.person })
+      : await syncHubTodos({ person: viewer.person });
+    if (!synced.ok) error = synced.error || "Couldn't refresh Basecamp.";
+  }
+  return { ...readHubHome(viewer, now), ...(error ? { error } : {}) };
 }
 
 export function readHubHome(viewer: HubViewer, now = new Date()) {

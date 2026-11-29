@@ -29836,6 +29836,11 @@ summary:focus-visible,
 }
 .hub-sheet-head, .hub-panel > .hub-toolbar, .hub-modal-head { }
 .hub-sheet-head { padding: 12px 14px 0; }
+.hub-sheet-head-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 8px; }
+.hub-bc-todo { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hub-bc-todo a, .hub-bc-todo span { color: var(--text); font-weight: 650; text-decoration: none; }
+.hub-bc-todo a:hover { text-decoration: underline; }
+.hub-quiet-dash { color: var(--text-muted); }
 .hub-sheet-head p, .hub-toolbar p { margin: 2px 0 0; color: var(--text-muted); font-size: 12px; }
 .hub-sheet-scroll { overflow: auto; }
 .hub-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }

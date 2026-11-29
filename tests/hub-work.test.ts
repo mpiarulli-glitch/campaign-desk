@@ -56,9 +56,11 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
   const swing = createRevClient({ name: "Swing Inn", businessModel: "home_service" });
   const harbor = createRevClient({ name: "Harbor Dental", businessModel: "home_service" });
   const north = createRevClient({ name: "Northwind", businessModel: "home_service" });
+  const quiet = createRevClient({ name: "12 Volt Power", businessModel: "home_service" });
   updateRevClient(swing.id, { monthlyEmailQuota: 4, basecampProjectId: "proj-swing" });
   updateRevClient(harbor.id, { monthlyEmailQuota: 1, basecampProjectId: "proj-harbor" });
   updateRevClient(north.id, { monthlyEmailQuota: 2, basecampProjectId: "proj-north" });
+  updateRevClient(quiet.id, { monthlyEmailQuota: 0, basecampProjectId: "proj-quiet" });
 
   const db = getDb();
   db.prepare(
@@ -129,8 +131,8 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
     htmlContent: "<p>B</p>",
     boardPeriod: "2026-11",
   });
-  db.prepare(`UPDATE campaigns SET internal_review_todo_id = 'nw-1' WHERE id = ?`).run(northA.id);
-  db.prepare(`UPDATE campaigns SET internal_review_todo_id = 'nw-2' WHERE id = ?`).run(northB.id);
+  db.prepare(`UPDATE campaigns SET internal_review_todo_id = 'nw-1', status = 'sent' WHERE id = ?`).run(northA.id);
+  db.prepare(`UPDATE campaigns SET internal_review_todo_id = 'nw-2', status = 'scheduled' WHERE id = ?`).run(northB.id);
   const stale = createCampaign({
     title: "Waiting on Swing Inn",
     clientName: swing.name,
@@ -166,7 +168,8 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
         todos: [
           { id: "news", title: "November newsletter", listName: "Emails", dueOn: "2026-11-30", appUrl: "https://3.basecamp.com/news" },
           { id: "send-04", title: "Send 04", listName: "General", dueOn: "2026-12-15", appUrl: "https://3.basecamp.com/send-04" },
-          { id: "flow", title: "Abandoned cart flow", listName: "Workflows", dueOn: "2026-11-28", appUrl: "https://3.basecamp.com/flow" },
+          { id: "flow", title: "Abandoned cart flow", listName: "Workflows", dueOn: "2026-11-28", appUrl: "https://3.basecamp.com/flow", assigneeNames: ["Piarulli Michael"] },
+          { id: "cadence", title: "Email Campaigns 2x/mo", listName: "Emails", dueOn: "2026-11-30", appUrl: "https://3.basecamp.com/cadence" },
           { id: "qa-pass", title: "QA pass", listName: "General", completed: true, completedAt: "2026-11-20T00:00:00Z", appUrl: "https://3.basecamp.com/qa" },
           { id: "film", title: "Film the testimonial", listName: "Video", completed: true, completedAt: "2026-11-20T00:00:00Z", appUrl: "https://3.basecamp.com/film" },
         ],
@@ -174,14 +177,15 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
       {
         projectId: "proj-north",
         todos: [
-          { id: "nw-1", title: "Northwind broadcast", completed: true, completedAt: "2026-11-20T00:00:00Z", appUrl: "https://3.basecamp.com/nw-1" },
-          { id: "nw-2", title: "December newsletter", completed: true, completedAt: "2026-11-21T00:00:00Z", appUrl: "https://3.basecamp.com/nw-2" },
+          { id: "nw-1", title: "Northwind broadcast", completed: false, appUrl: "https://3.basecamp.com/nw-1" },
+          { id: "nw-2", title: "December newsletter", completed: false, appUrl: "https://3.basecamp.com/nw-2" },
+          { id: "cass-over", title: "Cut the radio spot", dueOn: "2026-11-01", assigneeNames: ["Cassidy Merideth"], appUrl: "https://3.basecamp.com/cass" },
         ],
       },
     ],
   });
   const saved = hub.persistHubSync(collected);
-  assert.equal(saved.stored, 7);
+  assert.equal(saved.stored, 9);
   assert.equal(saved.removed, 0);
 
   const again = hub.collectSyncDrafts({
@@ -194,7 +198,8 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
         todos: [
           { id: "news", title: "November newsletter", listName: "Emails", dueOn: "2026-11-30", appUrl: "https://3.basecamp.com/news" },
           { id: "send-04", title: "Send 04", listName: "General", dueOn: "2026-12-15" },
-          { id: "flow", title: "Abandoned cart flow", listName: "Workflows", dueOn: "2026-11-28" },
+          { id: "flow", title: "Abandoned cart flow", listName: "Workflows", dueOn: "2026-11-28", assigneeNames: ["Michael Piarulli"] },
+          { id: "cadence", title: "Email Campaigns 2x/mo", listName: "Emails", dueOn: "2026-11-30", appUrl: "https://3.basecamp.com/cadence" },
           { id: "qa-pass", title: "QA pass", completed: true, completedAt: "2026-11-20T00:00:00Z" },
           { id: "film", title: "Film the testimonial", completed: true, completedAt: "2026-11-20T00:00:00Z" },
         ],
@@ -249,7 +254,12 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
   ).run(nwTask2.id, stamp);
 
   const lead = { person: "michael", isAdmin: true };
-  const todos = hub.listHubTodos(lead, NOW);
+  const todos = hub.allHubTodos(NOW);
+  const mine = hub.listHubTodos(lead, NOW);
+  assert.ok(mine.some((todo) => todo.id === "news"));
+  assert.ok(mine.some((todo) => todo.id === "flow"));
+  assert.equal(mine.some((todo) => todo.id === "film"), false);
+  assert.equal(mine.some((todo) => todo.id === "cass-over"), false);
   const byId = new Map(todos.map((todo) => [todo.id, todo]));
   assert.equal(byId.get("news")?.workType, "email");
   assert.equal(byId.get("news")?.status, "due_soon");
@@ -277,19 +287,64 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
   assert.equal(swingRow?.met, false);
   assert.equal(swingRow?.boardSaysMet, true);
   assert.equal(swingRow?.email?.quota, 4);
+  assert.equal(swingRow?.email?.delivered, 1);
   assert.equal(swingRow?.email?.nakedCampaigns.length, 2);
   assert.ok(swingRow?.email?.nakedCampaigns.some((campaign) => campaign.id === naked.id));
-  assert.ok((swingRow?.email?.missingSlots || 0) > 0);
+  assert.ok((swingRow?.email?.delivered || 0) < (swingRow?.email?.quota || 0));
+  assert.equal(swingRow?.basecampTodo?.title, "Email Campaigns 2x/mo");
+  assert.equal(swingRow?.basecampTodo?.completed, false);
   assert.equal(harborRow?.automations[0]?.todoId, null);
+  assert.equal(harborRow?.automations[0]?.live, true);
   assert.equal(harborRow?.met, false);
   assert.equal(northRow?.met, true);
-  assert.equal(northRow?.email?.todosCheckedOff, 2);
+  assert.equal(northRow?.email?.delivered, 2);
+  assert.equal(northRow?.email?.todosCheckedOff, 0);
+  assert.equal(contracted.clients.some((client) => client.clientId === quiet.id), false);
+
+  const ancient = new Date(NOW.getTime() - 90 * 86400000).toISOString();
+  const noise = createCampaign({
+    title: "Test campaign",
+    clientName: swing.name,
+    clientId: swing.id,
+    htmlContent: "<p>Test</p>",
+    boardPeriod: "2026-11",
+  });
+  db.prepare(`UPDATE campaigns SET status = 'in_review', updated_at = ? WHERE id = ?`).run(staleAt, noise.id);
+  const ancientCampaign = createCampaign({
+    title: "Old approval",
+    clientName: swing.name,
+    clientId: swing.id,
+    htmlContent: "<p>Old</p>",
+    boardPeriod: "2026-11",
+  });
+  db.prepare(`UPDATE campaigns SET status = 'in_review', updated_at = ? WHERE id = ?`).run(ancient, ancientCampaign.id);
+  const draft = createCampaign({
+    title: "Still a draft",
+    clientName: swing.name,
+    clientId: swing.id,
+    htmlContent: "<p>Draft</p>",
+    boardPeriod: "2026-11",
+  });
+  db.prepare(
+    `INSERT INTO basecamp_client_messages
+      (id, project_id, client_id, client_name, title, app_url, created_at, last_client_at, awaiting_reply, synced_at)
+     VALUES ('msg-old', 'proj-harbor', ?, 'Harbor Dental', 'Ancient thread', 'https://3.basecamp.com/msg-old', ?, ?, 1, ?)`
+  ).run(harbor.id, ancient, ancient, stamp);
+  db.prepare(
+    `INSERT INTO basecamp_client_messages
+      (id, project_id, client_id, client_name, title, app_url, created_at, last_client_at, awaiting_reply, synced_at)
+     VALUES ('msg-test', 'proj-harbor', ?, 'Harbor Dental', 'Test thread', 'https://3.basecamp.com/msg-test', ?, ?, 1, ?)`
+  ).run(harbor.id, stamp, stamp, stamp);
+  void draft;
 
   const radar = hub.buildHubRadar(lead, NOW);
-  assert.ok(radar.overdue >= 1);
-  assert.ok(radar.dueSoon >= 1);
+  assert.equal(radar.overdue, 1);
+  assert.equal(radar.dueSoon, 1);
   assert.equal(radar.staleApprovals, 1);
   assert.equal(radar.awaitingReply, 1);
+  assert.ok(radar.lines.length <= 8);
+  assert.equal(radar.lines.some((line) => line.title === "Cut the radio spot"), false);
+  assert.equal(radar.lines.some((line) => line.title === "Test campaign"), false);
   assert.ok(radar.lines.some((line) => line.kind === "approval" && line.href.includes(stale.id)));
   assert.ok(radar.lines.some((line) => line.kind === "thread"));
 
@@ -481,6 +536,85 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
   assert.equal(gone.ok, true);
   assert.equal(hub.listCommandQueue().some((item) => item.id === flowItem!.id), false);
   assert.equal(hub.commandSuggestions(NOW, WEEK).some((item) => item.id === "nudge:flow"), false);
+
+  const checkedOff = await hub.applyHubTodoAction({
+    op: "complete",
+    todoId: "cadence",
+    person: "michael",
+    now: NOW,
+    deps: {
+      completeTodo: async () => ({ ok: true }),
+      updateDue: async () => ({ ok: true }),
+      comment: async () => ({ ok: true }),
+    },
+  });
+  assert.equal(checkedOff.ok, true);
+  if (checkedOff.ok) assert.equal(checkedOff.todo.completed, true);
+  const afterCheck = hub.buildContractedCheckIn(NOW).clients.find((client) => client.clientId === swing.id);
+  assert.equal(afterCheck?.basecampTodo?.completed, true);
+  assert.equal(afterCheck?.basecampTodo?.title, "Email Campaigns 2x/mo");
+
+  db.prepare(`DELETE FROM basecamp_todos`).run();
+  db.prepare(
+    `INSERT INTO basecamp_connections
+      (person, bc_person_id, bc_name, bc_email, access_token, refresh_token, expires_at, connected_at)
+     VALUES ('michael', 5150, 'Piarulli Michael', 'michael@example.com', 'token', 'refresh', 0, ?)`
+  ).run(stamp);
+  const owner = hub.viewerFromSession({ role: "admin", person: null });
+  assert.deepEqual(owner, { person: "michael", isAdmin: true });
+  let syncs = 0;
+  const open = [
+    { id: "mine-name", title: "Send the Friday recap", dueOn: "2026-11-28", assigneeNames: ["Michael Piarulli"], appUrl: "https://3.basecamp.com/mine-name" },
+    { id: "mine-id", title: "Review the offer", dueOn: "2026-11-30", assigneeIds: [5150], assigneeNames: ["Michael"], appUrl: "https://3.basecamp.com/mine-id" },
+    { id: "not-mine", title: "Client homework", dueOn: "2026-11-28", assigneeNames: ["Michael Smith"], appUrl: "https://3.basecamp.com/not" },
+  ];
+  for (let index = 0; index < 8; index += 1) {
+    open.push({
+      id: `extra-${index}`,
+      title: `Extra overdue ${index}`,
+      dueOn: "2026-11-20",
+      assigneeNames: ["Michael Piarulli"],
+      appUrl: `https://3.basecamp.com/extra-${index}`,
+    });
+  }
+  const loaded = await hub.loadHubHome(owner, {
+    now: NOW,
+    sync: async (input) => {
+      syncs += 1;
+      assert.equal(input.person, "michael");
+      return hub.syncHubTodos({
+        person: input.person,
+        clients: [{ id: swing.id, name: swing.name, projectId: "proj-swing" }],
+        loadAssignments: async () => [],
+        loadProjectTodos: async () => ({ open, completed: [] }),
+      });
+    },
+  });
+  assert.equal(syncs, 1);
+  const loadedIds = new Set(loaded.todos.map((todo) => todo.id));
+  assert.equal(loadedIds.has("mine-name"), true);
+  assert.equal(loadedIds.has("mine-id"), true);
+  assert.equal(loadedIds.has("not-mine"), false);
+  assert.ok(loaded.todos.length >= 2);
+  assert.equal(loaded.radar.overdue, 9);
+  assert.equal(loaded.radar.lines.length, 8);
+  await hub.loadHubHome(owner, {
+    now: NOW,
+    sync: async () => {
+      syncs += 1;
+      return { ok: true, stored: 0, removed: 0 };
+    },
+  });
+  assert.equal(syncs, 1);
+  db.prepare(`UPDATE basecamp_todos SET synced_at = '2026-11-01T00:00:00.000Z'`).run();
+  await hub.loadHubHome(owner, {
+    now: NOW,
+    sync: async () => {
+      syncs += 1;
+      return { ok: true, stored: 0, removed: 0 };
+    },
+  });
+  assert.equal(syncs, 2);
 });
 
 test("hub routes stay on Basecamp and do not send mail", () => {
@@ -488,6 +622,7 @@ test("hub routes stay on Basecamp and do not send mail", () => {
   const route = fs.readFileSync(path.join("src/app/api/hub/command-center/route.ts"), "utf8");
   const actions = fs.readFileSync(path.join("src/app/api/hub/work/actions/route.ts"), "utf8");
   const home = fs.readFileSync(path.join("src/components/hub/HubHome.tsx"), "utf8");
+  const work = fs.readFileSync(path.join("src/app/api/hub/work/route.ts"), "utf8");
   assert.match(route, /export async function GET/);
   assert.match(route, /export async function POST/);
   assert.match(actions, /applyHubTodoAction/);
@@ -496,6 +631,13 @@ test("hub routes stay on Basecamp and do not send mail", () => {
   assert.match(home, /View To-Dos/);
   assert.match(home, /Email Deliverables/);
   assert.match(home, /Check off/);
+  assert.match(home, /Basecamp to-do/);
+  assert.match(home, /this month/);
+  assert.match(home, /View all/);
   assert.match(home, /<select/);
   assert.doesNotMatch(home, /hub-pill/);
+  assert.doesNotMatch(home, /Missing to-dos/i);
+  assert.doesNotMatch(home, /suggestions\.map/);
+  assert.match(work, /loadHubHome/);
+  assert.match(lib, /deskDeliveredByClient/);
 });

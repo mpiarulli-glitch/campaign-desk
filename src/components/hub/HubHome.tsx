@@ -72,6 +72,7 @@ type HomePayload = {
       clientName: string;
       email: {
         quota: number;
+        delivered: number;
         campaigns: number;
         todos: number;
         todosCheckedOff: number;
@@ -79,10 +80,14 @@ type HomePayload = {
         missingSlots: number;
         nakedCampaigns: Array<{ id: string; title: string }>;
       } | null;
-      automations: Array<{ id: string; name: string; todoId: string | null; checkedOff: boolean; met: boolean }>;
+      automations: Array<{ id: string; name: string; status?: string; live?: boolean; todoId: string | null; checkedOff: boolean; met: boolean }>;
       deliverables: Array<{ id: string; name: string; todoId: string | null; checkedOff: boolean; met: boolean }>;
+      basecampTodo: { id: string; title: string; appUrl: string; completed: boolean } | null;
+      projectId?: string;
       boardSaysMet: boolean;
       met: boolean;
+      pace?: "met" | "on_track" | "behind" | "no_quota";
+      paceLabel?: string;
     }>;
   };
   error?: string;
@@ -192,6 +197,12 @@ function hoursLabel(hours: number): string {
   return "No time";
 }
 
+function truncateTitle(value: string, max = 28): string {
+  const text = value.trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
 function statusName(status: HubTodo["status"]): string {
   if (status === "overdue") return "Overdue";
   if (status === "due_soon") return "Due Soon";
@@ -293,7 +304,7 @@ export function HubHome({
   useEffect(() => {
     void loadHome();
     void loadCenter();
-    // The first paint loads the cache. Refresh is explicit.
+    // GET /api/hub/work syncs Basecamp when the cache is empty or stale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin]);
 
@@ -484,7 +495,18 @@ export function HubHome({
   function replaceTodo(next: HubTodo) {
     setHome((current) => {
       if (!current) return current;
-      return { ...current, todos: current.todos.map((todo) => (todo.id === next.id ? next : todo)) };
+      return {
+        ...current,
+        todos: current.todos.map((todo) => (todo.id === next.id ? next : todo)),
+        contracted: {
+          ...current.contracted,
+          clients: current.contracted.clients.map((client) =>
+            client.basecampTodo?.id === next.id
+              ? { ...client, basecampTodo: { ...client.basecampTodo, completed: next.completed } }
+              : client
+          ),
+        },
+      };
     });
   }
 
@@ -769,6 +791,13 @@ export function HubHome({
       </section>
 
       <section className="hub-sheet" aria-label="Priority">
+        <div className="hub-sheet-head hub-sheet-head-row">
+          <div>
+            <h2>Priority</h2>
+            <p>Your overdue and due-soon to-dos, stale client approvals, and replies from the last two weeks.</p>
+          </div>
+          <button type="button" className="hub-text" onClick={() => openTodos()}>View all</button>
+        </div>
         <div className="hub-sheet-scroll">
           <table className="hub-table">
             <thead>
@@ -870,7 +899,7 @@ export function HubHome({
       <section className="hub-sheet" aria-labelledby="hub-contract-title">
         <div className="hub-sheet-head">
           <h2 id="hub-contract-title">Contracted</h2>
-          <p>{home?.contracted.period || "This month"} · email quota and automations against Basecamp.</p>
+          <p>{home?.contracted.period || "This month"} · email quota from Campaign Desk, automations from live status.</p>
         </div>
         <div className="hub-sheet-scroll">
           <table className="hub-table">
@@ -879,7 +908,7 @@ export function HubHome({
                 <th>Client</th>
                 <th>Email quota</th>
                 <th>Automations</th>
-                <th>Missing to-dos</th>
+                <th>Basecamp to-do</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -889,40 +918,82 @@ export function HubHome({
               ) : (
                 home?.contracted.clients.map((client) => {
                   const quota = client.email?.quota || 0;
-                  const checked = client.email?.todosCheckedOff || 0;
-                  const pct = quota > 0 ? Math.min(100, Math.round((checked / quota) * 100)) : 0;
-                  const autoDone = client.automations.filter((item) => item.checkedOff).length;
-                  const missing =
-                    (client.email?.missingSlots || 0) +
-                    (client.email?.nakedCampaigns.length || 0) +
-                    client.automations.filter((item) => !item.todoId).length +
-                    client.deliverables.filter((item) => !item.todoId).length;
-                  const tone = client.met ? "met" : missing > 0 && checked === 0 ? "behind" : "look";
-                  const label = tone === "met" ? "Met" : tone === "behind" ? "Behind" : "Needs Look";
+                  const delivered = client.email?.delivered || 0;
+                  const pct = quota > 0 ? Math.min(100, Math.round((delivered / quota) * 100)) : 0;
+                  const live = client.automations.filter((item) => item.live || item.status === "live").length;
+                  const pace = client.pace || (client.met ? "met" : "on_track");
+                  const label = client.paceLabel || (pace === "met" ? "Met" : pace === "behind" ? "Behind" : "On track");
+                  const tone = pace === "met" ? "met" : pace === "behind" ? "behind" : "look";
+                  const bc = client.basecampTodo;
                   return (
                     <tr key={client.clientId}>
                       <td>
                         <button type="button" className="hub-linkish" onClick={() => openTodos({ clientId: client.clientId, status: "all" })}>
                           {client.clientName}
                         </button>
-                        {client.boardSaysMet && !client.met ? (
-                          <p className="hub-sub">Board says met, a to-do is still missing.</p>
-                        ) : null}
                       </td>
                       <td>
                         {quota > 0 ? (
                           <div className="hub-quota">
                             <span className="hub-meter" aria-hidden><span style={{ width: `${pct}%` }} /></span>
-                            <span className="hub-nums">{checked}/{quota} checked off</span>
+                            <span className="hub-nums">{delivered}/{quota} this month</span>
                           </div>
                         ) : (
                           "—"
                         )}
                       </td>
                       <td className="hub-nums">
-                        {client.automations.length ? `${autoDone}/${client.automations.length} checked` : "—"}
+                        {client.automations.length ? `${live}/${client.automations.length} live` : "—"}
                       </td>
-                      <td className="hub-nums">{missing}</td>
+                      <td>
+                        {bc ? (
+                          <div className="hub-bc-todo">
+                            {bc.appUrl ? (
+                              <a href={bc.appUrl} target="_blank" rel="noreferrer" title={bc.title}>
+                                {truncateTitle(bc.title)}
+                              </a>
+                            ) : (
+                              <span title={bc.title}>{truncateTitle(bc.title)}</span>
+                            )}
+                            {bc.completed ? (
+                              <span className="hub-status is-completed">Checked off</span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="hub-text"
+                                disabled={busyId === bc.id + "complete"}
+                                onClick={() =>
+                                  void runTodoAction(
+                                    {
+                                      id: bc.id,
+                                      projectId: client.projectId || "",
+                                      projectName: client.clientName,
+                                      clientId: client.clientId,
+                                      clientName: client.clientName,
+                                      title: bc.title,
+                                      listName: "",
+                                      appUrl: bc.appUrl,
+                                      dueOn: null,
+                                      completed: false,
+                                      workType: "email",
+                                      contracted: true,
+                                      status: "open",
+                                      loggedHours: 0,
+                                      needsTime: false,
+                                      assigneeSlugs: [],
+                                    },
+                                    "complete"
+                                  )
+                                }
+                              >
+                                Check off
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="hub-quiet-dash">—</span>
+                        )}
+                      </td>
                       <td><span className={`hub-status is-${tone}`}>{label}</span></td>
                     </tr>
                   );
@@ -933,12 +1004,12 @@ export function HubHome({
         </div>
       </section>
 
-      {isAdmin ? (
+      {isAdmin && (center?.queue.length || 0) > 0 ? (
         <section className="hub-panel" aria-labelledby="hub-command-title">
           <div className="hub-panel-head">
             <div>
               <h2 id="hub-command-title">Command center</h2>
-              <p>Suggestions for Campaign Desk Manager. Approve a nudge or a to-do here. Nothing emails the team.</p>
+              <p>Queued actions waiting for a decision. Nothing emails the team.</p>
             </div>
           </div>
           {centerNote ? <p className="hub-row-note">{centerNote}</p> : null}
@@ -955,25 +1026,6 @@ export function HubHome({
                   </tr>
                 </thead>
                 <tbody>
-                  {(center?.suggestions || []).length === 0 && (center?.queue || []).length === 0 ? (
-                    <tr><td colSpan={5} className="hub-empty">Nothing waiting.</td></tr>
-                  ) : null}
-                  {center?.suggestions.map((item) => (
-                    <tr key={item.id}>
-                      <td className="hub-strong">{item.title}</td>
-                      <td>{item.clientName || "—"}</td>
-                      <td>
-                        <span className="hub-owner">{item.assigneeLabel || "—"}</span>
-                        <p className="hub-sub">{item.capacityNote}</p>
-                      </td>
-                      <td className="hub-reason">{item.detail}</td>
-                      <td>
-                        <button type="button" className="hub-text" onClick={() => void runCenter("enqueue", { suggestionId: item.id })}>
-                          Queue
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
                   {center?.queue.map((item) => (
                     <Fragment key={item.id}>
                       <tr>
