@@ -248,3 +248,36 @@ export function matchSnapshotDepartment(input: {
   if (fromTitle.length) return fromTitle[0];
   return "unsorted";
 }
+
+export type HubWorkType = "email" | "automation" | "other";
+
+// Split out of the lifecycle keyword list above. A to-do can name both
+// ("email automation"); the title decides, and automation wins a tie because
+// a flow is not an email deliverable.
+const HUB_AUTOMATION_RE =
+  /\b(?:automations?|workflows?|flows?|zaps?|sequences?|drips?|welcome series)\b/i;
+const HUB_EMAIL_RE =
+  /\b(?:e-?mails?|newsletters?|broadcasts?|subject lines?)\b/i;
+
+/**
+ * Email deliverable vs automation/workflow vs everything else.
+ * The list (place) is only used when the title itself doesn't say.
+ */
+export function classifyHubWorkType(input: {
+  title?: string | null;
+  place?: string | null;
+}): HubWorkType {
+  const title = input.title || "";
+  const place = input.place || "";
+  const titleAuto = HUB_AUTOMATION_RE.test(title);
+  const titleEmail = HUB_EMAIL_RE.test(title);
+  if (titleAuto && titleEmail) return "automation";
+  if (titleAuto) return "automation";
+  if (titleEmail) return "email";
+  const placeAuto = HUB_AUTOMATION_RE.test(place);
+  const placeEmail = HUB_EMAIL_RE.test(place);
+  if (placeAuto && placeEmail) return "automation";
+  if (placeAuto) return "automation";
+  if (placeEmail) return "email";
+  return "other";
+}
