@@ -29833,9 +29833,13 @@ summary:focus-visible,
 .hub-library-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .hub-modal { position: fixed; inset: 0; z-index: 80; background: rgba(8, 10, 14, 0.46); display: flex; justify-content: center; align-items: flex-start; padding: 6vh 20px 24px; }
 .hub-modal-card { width: min(860px, 100%); max-height: min(84vh, 900px); display: flex; flex-direction: column; background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.18); }
-.hub-modal-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; padding: 18px 18px 8px; }
+.hub-modal-card { color-scheme: light; }
+:root[data-theme="dark"] .hub-modal-card { color-scheme: dark; }
+.hub-modal-head { display: flex; flex-direction: column; gap: 14px; padding: 18px 18px 12px; border-bottom: 1px solid var(--border); }
+.hub-modal-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .hub-modal-head h2 { margin: 2px 0; font-size: 22px; }
 .hub-modal-head p { margin: 0; color: var(--text-muted); }
+.hub-modal-head .hub-filters select { background: var(--bg); min-width: 140px; }
 .hub-modal-list { overflow: auto; padding: 8px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
 .hub-todo { border-top: 1px solid var(--border); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
 .hub-todo-top { display: flex; justify-content: space-between; gap: 16px; }

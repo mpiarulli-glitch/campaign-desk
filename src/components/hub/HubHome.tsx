@@ -110,8 +110,15 @@ type CommandCenter = {
   capacity: Array<{ slug: string; label: string; remaining: number }>;
 };
 
-function greeting(): string {
-  const h = new Date().getHours();
+function greeting(now = new Date()): string {
+  const hour = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    hour: "2-digit",
+    hourCycle: "h23",
+  })
+    .formatToParts(now)
+    .find((part) => part.type === "hour")?.value;
+  const h = Number(hour || "0");
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
@@ -391,6 +398,61 @@ export function HubHome({
     setModalOpen(true);
   }
 
+  function changeWorkType(value: "all" | WorkType) {
+    setWorkType(value);
+    setOnlyNeedsTime(false);
+    setModalOpen(true);
+  }
+
+  function changeClient(value: string) {
+    setClientId(value);
+    setOnlyNeedsTime(false);
+    setModalOpen(true);
+  }
+
+  function changeStatus(value: StatusFilter) {
+    setStatus(value);
+    setOnlyNeedsTime(false);
+    setModalOpen(true);
+  }
+
+  function renderFilters() {
+    return (
+    <div className="hub-filters">
+      <label>
+        Work type
+        <select value={workType} onChange={(event) => changeWorkType(event.target.value as "all" | WorkType)}>
+          <option value="all">All</option>
+          <option value="email">Email Deliverables</option>
+          <option value="automation">Automations</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label>
+        Client
+        <select value={clientId} onChange={(event) => changeClient(event.target.value)}>
+          <option value="all">All</option>
+          {clients.map((client) => (
+            <option key={client.id} value={client.id}>
+              {client.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Status
+        <select value={status} onChange={(event) => changeStatus(event.target.value as StatusFilter)}>
+          <option value="all">All</option>
+          <option value="overdue">Overdue</option>
+          <option value="due_soon">Due Soon</option>
+          <option value="open">Open</option>
+          <option value="completed">Completed</option>
+        </select>
+      </label>
+    </div>
+    );
+  }
+
   async function refreshTodos() {
     setRefreshing(true);
     setHomeError("");
@@ -471,18 +533,20 @@ export function HubHome({
           }}>
             <div className="hub-modal-card" role="dialog" aria-modal="true" aria-labelledby="hub-todo-title">
               <header className="hub-modal-head">
-                <div>
-                  <p className="hub-kicker">Basecamp</p>
-                  <h2 id="hub-todo-title">To-dos</h2>
-                  <p>
-                    {visible.length} showing
-                    {onlyNeedsTime ? " · no time logged" : ""}
-                    {status !== "all" ? ` · ${status.replace("_", " ")}` : ""}
-                  </p>
+                <div className="hub-modal-top">
+                  <div>
+                    <p className="hub-kicker">Basecamp</p>
+                    <h2 id="hub-todo-title">To-dos</h2>
+                    <p>
+                      {visible.length} showing
+                      {onlyNeedsTime ? " · no time logged" : ""}
+                    </p>
+                  </div>
+                  <button type="button" className="hub-text" onClick={() => setModalOpen(false)}>
+                    Close
+                  </button>
                 </div>
-                <button type="button" className="hub-text" onClick={() => setModalOpen(false)}>
-                  Close
-                </button>
+                {renderFilters()}
               </header>
               <div className="hub-modal-list">
                 {visible.length === 0 ? (
@@ -694,44 +758,7 @@ export function HubHome({
           </div>
         </div>
         {homeError ? <p className="hub-row-note">{homeError}</p> : null}
-        <div className="hub-filters">
-          <label>
-            Work type
-            <select value={workType} onChange={(event) => setWorkType(event.target.value as "all" | WorkType)}>
-              <option value="all">All</option>
-              <option value="email">Email Deliverables</option>
-              <option value="automation">Automations</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
-          <label>
-            Client
-            <select value={clientId} onChange={(event) => setClientId(event.target.value)}>
-              <option value="all">All</option>
-              {clients.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {client.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Status
-            <select
-              value={status}
-              onChange={(event) => {
-                setStatus(event.target.value as StatusFilter);
-                setOnlyNeedsTime(false);
-              }}
-            >
-              <option value="all">All</option>
-              <option value="overdue">Overdue</option>
-              <option value="due_soon">Due Soon</option>
-              <option value="open">Open</option>
-              <option value="completed">Completed</option>
-            </select>
-          </label>
-        </div>
+        {renderFilters()}
         <div className="hub-stats">
           <button type="button" onClick={() => openTodos({ status: "open" })}>
             <b>{counts.open}</b>
@@ -832,7 +859,7 @@ export function HubHome({
                           ? `${item.capacityNote}${item.assigneeLabel ? ` Assign ${item.assigneeLabel}.` : ""}`
                           : item.capacityNote}
                       </p>
-                      <button type="button" onClick={() => void runCenter("enqueue", { suggestionId: item.id })}>
+                      <button type="button" className="hub-text" onClick={() => void runCenter("enqueue", { suggestionId: item.id })}>
                         Queue
                       </button>
                     </li>
