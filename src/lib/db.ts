@@ -14,6 +14,7 @@ import { SNAPSHOT_MET_STATUSES } from "./snapshot-status";
 import { inferDeliverableCadenceLabel, isExplicitlyRecurring } from "./snapshot-kind";
 import { addWeeks, mondayOf } from "./week";
 import { ensureBotActivitySchema } from "./bot-activity-schema";
+import { ensureHubWorkSchema } from "./hub-work-schema";
 import { ensureWebsiteOpsSchema } from "./website-ops-schema";
 import { ensureWhiteboardSharingSchema } from "./whiteboard-migrate";
 import {
@@ -4467,6 +4468,8 @@ function migrate(database: Database.Database) {
   ensureBotActivitySchema(database);
   // Empty website-ops tables on existing databases. Does not import rows.
   ensureWebsiteOpsSchema(database);
+  // Cached Basecamp to-dos and the Home command queue. Additive only.
+  ensureHubWorkSchema(database);
 }
 
 // Insert a login row for every person in the code roster who does not have one
