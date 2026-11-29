@@ -123,9 +123,8 @@ export const PAGES: Capability[] = [
     key: "page.klaviyo",
     label: "Klaviyo",
     group: "page",
-    href: "/admin/klaviyo",
-    icon: "bars",
-    blurb: "Bookings, forms, and email revenue across every Klaviyo account.",
+    blurb:
+      "Bookings, forms, and email revenue across every Klaviyo account. Off the sidebar: the address still opens the desk.",
   },
   {
     key: "page.calendar",
@@ -155,10 +154,8 @@ export const PAGES: Capability[] = [
     key: "page.website",
     label: "Website Ops",
     group: "page",
-    href: "/admin/website",
-    icon: "globe",
     blurb:
-      "Websites and landing pages: what's overdue, due this week, and waiting. On for the web team. Grant it here for anyone else.",
+      "Websites and landing pages. Off the sidebar: the address still opens the desk for the web team, and for anyone granted it here.",
   },
   {
     key: "page.onboarding",
@@ -210,9 +207,7 @@ export const PAGES: Capability[] = [
     key: "page.bot_activity",
     label: "Bot Activity",
     group: "page",
-    href: "/admin/bot-activity",
-    icon: "bot",
-    blurb: "Where the bots are. Owner only, and not grantable.",
+    blurb: "Where the bots are. Owner only, off the sidebar, and not grantable.",
     fixed: true,
   },
   {
