@@ -24,7 +24,10 @@ type HoursRead =
   | { status: "unavailable" };
 
 type WorkType = "email" | "automation" | "other";
-type StatusFilter = "all" | "overdue" | "due_soon" | "open" | "completed";
+type StatusFilter = "all" | "open" | "overdue" | "due_soon" | "due_week" | "no_due" | "completed";
+type ContractedFilter = "all" | "yes" | "no";
+type TimeFilter = "all" | "none" | "some";
+type SortKey = "due" | "client" | "status" | "updated";
 
 type HubTodo = {
   id: string;
@@ -43,78 +46,16 @@ type HubTodo = {
   loggedHours: number;
   needsTime: boolean;
   assigneeSlugs: string[];
-};
-
-type RadarLine = {
-  id: string;
-  kind: "overdue" | "due_soon" | "approval" | "thread";
-  title: string;
-  meta: string;
-  href: string;
-  todoId: string | null;
-  clientId: string | null;
+  updatedAt?: string;
 };
 
 type HomePayload = {
   syncedAt: string | null;
+  lead?: boolean;
+  viewer?: string | null;
+  people?: Array<{ slug: string; label: string }>;
   todos: HubTodo[];
-  radar: {
-    overdue: number;
-    dueSoon: number;
-    staleApprovals: number;
-    awaitingReply: number;
-    lines: RadarLine[];
-  };
-  contracted: {
-    period: string;
-    clients: Array<{
-      clientId: string;
-      clientName: string;
-      email: {
-        quota: number;
-        delivered: number;
-        campaigns: number;
-        todos: number;
-        todosCheckedOff: number;
-        met: boolean;
-        missingSlots: number;
-        nakedCampaigns: Array<{ id: string; title: string }>;
-      } | null;
-      automations: Array<{ id: string; name: string; status?: string; live?: boolean; todoId: string | null; checkedOff: boolean; met: boolean }>;
-      deliverables: Array<{ id: string; name: string; todoId: string | null; checkedOff: boolean; met: boolean }>;
-      basecampTodo: { id: string; title: string; appUrl: string; completed: boolean } | null;
-      projectId?: string;
-      boardSaysMet: boolean;
-      met: boolean;
-      pace?: "met" | "on_track" | "behind" | "no_quota";
-      paceLabel?: string;
-    }>;
-  };
   error?: string;
-};
-
-type CommandCenter = {
-  suggestions: Array<{
-    id: string;
-    kind: "create_todo" | "nudge";
-    title: string;
-    detail: string;
-    clientName: string;
-    assigneeLabel: string;
-    capacityNote: string;
-    atCapacity: boolean;
-  }>;
-  queue: Array<{
-    id: string;
-    kind: "create_todo" | "nudge";
-    summary: string;
-    title: string;
-    clientName: string;
-    assignee: string | null;
-    dueOn: string | null;
-    note: string;
-  }>;
-  capacity: Array<{ slug: string; label: string; remaining: number }>;
 };
 
 function greeting(now = new Date()): string {
@@ -177,6 +118,31 @@ function usePacificClock(): string {
   return label;
 }
 
+function pacificYmd(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+function addDays(ymd: string, days: number): string {
+  const [year, month, day] = ymd.split("-").map(Number);
+  const date = new Date(Date.UTC(year, (month || 1) - 1, day || 1));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function pacificWeek(now = new Date()): { start: string; end: string } {
+  const ymd = pacificYmd(now);
+  const [year, month, day] = ymd.split("-").map(Number);
+  const weekday = new Date(Date.UTC(year, (month || 1) - 1, day || 1)).getUTCDay();
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  const start = addDays(ymd, mondayOffset);
+  return { start, end: addDays(start, 6) };
+}
+
 function prettyDate(value: string | null): string {
   if (!value) return "No due date";
   const [year, month, day] = value.split("-").map(Number);
@@ -197,12 +163,6 @@ function hoursLabel(hours: number): string {
   return "No time";
 }
 
-function truncateTitle(value: string, max = 28): string {
-  const text = value.trim();
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
-}
-
 function statusName(status: HubTodo["status"]): string {
   if (status === "overdue") return "Overdue";
   if (status === "due_soon") return "Due Soon";
@@ -210,10 +170,34 @@ function statusName(status: HubTodo["status"]): string {
   return "On Track";
 }
 
+function rosterSlug(slug: string): string {
+  const value = slug.trim().toLowerCase();
+  if (value === "owner" || value === "michael piarulli" || value === "piarulli michael") return "michael";
+  return value;
+}
+
+function assignedTo(todo: HubTodo, slug: string): boolean {
+  const want = rosterSlug(slug);
+  return todo.assigneeSlugs.some((item) => rosterSlug(item) === want);
+}
+
+function clientKey(todo: HubTodo): string {
+  if (todo.clientId) return todo.clientId;
+  if (todo.clientName) return `name:${todo.clientName}`;
+  return "";
+}
+
 const WORK_LABEL: Record<WorkType, string> = {
   email: "Email",
   automation: "Automation",
   other: "Other",
+};
+
+const STATUS_RANK: Record<HubTodo["status"], number> = {
+  overdue: 0,
+  due_soon: 1,
+  open: 2,
+  completed: 3,
 };
 
 export function HubHome({
@@ -237,10 +221,14 @@ export function HubHome({
   const [home, setHome] = useState<HomePayload | null>(null);
   const [homeError, setHomeError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [query, setQuery] = useState("");
   const [workType, setWorkType] = useState<"all" | WorkType>("all");
   const [clientId, setClientId] = useState("all");
   const [status, setStatus] = useState<StatusFilter>("all");
-  const [onlyNeedsTime, setOnlyNeedsTime] = useState(false);
+  const [contracted, setContracted] = useState<ContractedFilter>("all");
+  const [time, setTime] = useState<TimeFilter>("all");
+  const [assignee, setAssignee] = useState("mine");
+  const [sort, setSort] = useState<SortKey>("due");
   const [modalOpen, setModalOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [dueDraft, setDueDraft] = useState<Record<string, string>>({});
@@ -249,11 +237,9 @@ export function HubHome({
   const [commentDraft, setCommentDraft] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowNote, setRowNote] = useState<Record<string, string>>({});
-  const [center, setCenter] = useState<CommandCenter | null>(null);
-  const [centerNote, setCenterNote] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState({ assignee: "", dueOn: "", note: "" });
   const hoursSlug = person || OWNER_SLUG;
+  const viewerSlug = home?.viewer || person || (isAdmin ? OWNER_SLUG : "");
+  const lead = Boolean(home?.lead || isAdmin);
 
   useEffect(() => {
     setMounted(true);
@@ -291,22 +277,12 @@ export function HubHome({
     }
     const data = (await res.json()) as HomePayload;
     setHome(data);
-    setHomeError(data.error || "");
-  }
-
-  async function loadCenter() {
-    if (!isAdmin) return;
-    const res = await fetch("/api/hub/command-center");
-    if (!res.ok) return;
-    setCenter(await res.json());
+    setHomeError(data.todos?.length ? "" : data.error || "");
   }
 
   useEffect(() => {
     void loadHome();
-    void loadCenter();
-    // GET /api/hub/work syncs Basecamp when the cache is empty or stale.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin]);
+  }, []);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -369,108 +345,227 @@ export function HubHome({
   const clients = useMemo(() => {
     const map = new Map<string, string>();
     for (const todo of todos) {
-      if (todo.clientId) map.set(todo.clientId, todo.clientName || "Client");
-    }
-    for (const client of home?.contracted.clients || []) {
-      map.set(client.clientId, client.clientName);
+      const key = clientKey(todo);
+      if (key) map.set(key, todo.clientName || todo.projectName || "Client");
     }
     return [...map.entries()]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [todos, home]);
+  }, [todos]);
 
-  const scoped = useMemo(() => {
-    return todos.filter((todo) => {
-      if (workType !== "all" && todo.workType !== workType) return false;
-      if (clientId !== "all" && todo.clientId !== clientId) return false;
-      return true;
-    });
-  }, [todos, workType, clientId]);
+  const teammates = useMemo(() => {
+    const rows = home?.people || [];
+    return [...rows].sort((a, b) => a.label.localeCompare(b.label));
+  }, [home]);
 
-  const counts = useMemo(() => {
-    return {
-      open: scoped.filter((todo) => todo.status === "open").length,
-      overdue: scoped.filter((todo) => todo.status === "overdue").length,
-      dueSoon: scoped.filter((todo) => todo.status === "due_soon").length,
-      completed: scoped.filter((todo) => todo.status === "completed").length,
-      needsTime: scoped.filter((todo) => todo.needsTime).length,
-    };
-  }, [scoped]);
+  const week = useMemo(() => pacificWeek(), []);
+
+  const filtersActive =
+    query.trim() !== "" ||
+    workType !== "all" ||
+    clientId !== "all" ||
+    status !== "all" ||
+    contracted !== "all" ||
+    time !== "all" ||
+    sort !== "due" ||
+    (lead && assignee !== "mine");
 
   const visible = useMemo(() => {
-    return scoped.filter((todo) => {
-      if (status !== "all" && todo.status !== status) return false;
-      if (onlyNeedsTime && !todo.needsTime) return false;
+    const needle = query.trim().toLowerCase();
+    const rows = todos.filter((todo) => {
+      if (lead) {
+        if (assignee === "mine" && viewerSlug && !assignedTo(todo, viewerSlug)) return false;
+        if (assignee !== "mine" && assignee !== "all" && !assignedTo(todo, assignee)) return false;
+      }
+      if (workType !== "all" && todo.workType !== workType) return false;
+      if (clientId !== "all" && clientKey(todo) !== clientId) return false;
+      if (contracted === "yes" && !todo.contracted) return false;
+      if (contracted === "no" && todo.contracted) return false;
+      if (time === "none" && todo.loggedHours > 0) return false;
+      if (time === "some" && todo.loggedHours <= 0) return false;
+      if (status === "open" && todo.completed) return false;
+      if (status === "overdue" && todo.status !== "overdue") return false;
+      if (status === "due_soon" && todo.status !== "due_soon") return false;
+      if (status === "completed" && !todo.completed) return false;
+      if (status === "no_due" && (todo.completed || todo.dueOn)) return false;
+      if (status === "due_week") {
+        if (!todo.dueOn || todo.dueOn < week.start || todo.dueOn > week.end) return false;
+      }
+      if (needle) {
+        const hay = `${todo.title} ${todo.clientName} ${todo.projectName} ${todo.listName}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
       return true;
     });
-  }, [scoped, status, onlyNeedsTime]);
+    rows.sort((a, b) => {
+      if (sort === "client") {
+        return (a.clientName || a.projectName).localeCompare(b.clientName || b.projectName) || a.title.localeCompare(b.title);
+      }
+      if (sort === "status") {
+        return STATUS_RANK[a.status] - STATUS_RANK[b.status] || a.title.localeCompare(b.title);
+      }
+      if (sort === "updated") {
+        return (b.updatedAt || "").localeCompare(a.updatedAt || "") || a.title.localeCompare(b.title);
+      }
+      if (a.completed !== b.completed) return a.completed ? 1 : -1;
+      if (!a.dueOn && !b.dueOn) return a.title.localeCompare(b.title);
+      if (!a.dueOn) return 1;
+      if (!b.dueOn) return -1;
+      return a.dueOn.localeCompare(b.dueOn) || a.title.localeCompare(b.title);
+    });
+    return rows;
+  }, [todos, lead, assignee, viewerSlug, workType, clientId, contracted, time, status, query, sort, week]);
 
-  function openRadar(kind: "approval" | "thread") {
-    const line = home?.radar.lines.find((item) => item.kind === kind);
-    if (!line?.href) return;
-    if (line.href.startsWith("http")) window.open(line.href, "_blank", "noopener,noreferrer");
-    else router.push(line.href);
+  function touch(open: boolean) {
+    if (open) setModalOpen(true);
   }
 
-  function openTodos(next?: { status?: StatusFilter; clientId?: string; needsTime?: boolean }) {
-    if (next?.status) setStatus(next.status);
-    if (next?.clientId) setClientId(next.clientId);
-    setOnlyNeedsTime(Boolean(next?.needsTime));
-    setModalOpen(true);
+  function resetFilters() {
+    setQuery("");
+    setWorkType("all");
+    setClientId("all");
+    setStatus("all");
+    setContracted("all");
+    setTime("all");
+    setAssignee("mine");
+    setSort("due");
   }
 
-  function changeWorkType(value: "all" | WorkType) {
-    setWorkType(value);
-    setOnlyNeedsTime(false);
-    setModalOpen(true);
-  }
-
-  function changeClient(value: string) {
-    setClientId(value);
-    setOnlyNeedsTime(false);
-    setModalOpen(true);
-  }
-
-  function changeStatus(value: StatusFilter) {
-    setStatus(value);
-    setOnlyNeedsTime(false);
-    setModalOpen(true);
-  }
-
-  function renderFilters() {
+  function renderFilters(openOnChange: boolean) {
     return (
-    <div className="hub-filters">
-      <label>
-        Work type
-        <select value={workType} onChange={(event) => changeWorkType(event.target.value as "all" | WorkType)}>
-          <option value="all">All</option>
-          <option value="email">Email Deliverables</option>
-          <option value="automation">Automations</option>
-          <option value="other">Other</option>
-        </select>
-      </label>
-      <label>
-        Client
-        <select value={clientId} onChange={(event) => changeClient(event.target.value)}>
-          <option value="all">All</option>
-          {clients.map((client) => (
-            <option key={client.id} value={client.id}>
-              {client.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Status
-        <select value={status} onChange={(event) => changeStatus(event.target.value as StatusFilter)}>
-          <option value="all">All</option>
-          <option value="overdue">Overdue</option>
-          <option value="due_soon">Due Soon</option>
-          <option value="open">Open</option>
-          <option value="completed">Completed</option>
-        </select>
-      </label>
-    </div>
+      <div className="hub-filters">
+        <label className="hub-search">
+          Search
+          <input
+            type="search"
+            value={query}
+            placeholder="Task, client, or list"
+            aria-label="Search to-dos"
+            onChange={(event) => {
+              setQuery(event.target.value);
+              touch(openOnChange);
+            }}
+          />
+        </label>
+        <label>
+          Work type
+          <select
+            value={workType}
+            onChange={(event) => {
+              setWorkType(event.target.value as "all" | WorkType);
+              touch(openOnChange);
+            }}
+          >
+            <option value="all">All</option>
+            <option value="email">Email Deliverables</option>
+            <option value="automation">Automations</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label>
+          Client
+          <select
+            value={clientId}
+            onChange={(event) => {
+              setClientId(event.target.value);
+              touch(openOnChange);
+            }}
+          >
+            <option value="all">All</option>
+            {clients.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Status
+          <select
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value as StatusFilter);
+              touch(openOnChange);
+            }}
+          >
+            <option value="all">All</option>
+            <option value="open">Open</option>
+            <option value="overdue">Overdue</option>
+            <option value="due_soon">Due in 48h</option>
+            <option value="due_week">Due This Week</option>
+            <option value="no_due">No Due Date</option>
+            <option value="completed">Completed</option>
+          </select>
+        </label>
+        <label>
+          Contracted
+          <select
+            value={contracted}
+            onChange={(event) => {
+              setContracted(event.target.value as ContractedFilter);
+              touch(openOnChange);
+            }}
+          >
+            <option value="all">All</option>
+            <option value="yes">Contracted Only</option>
+            <option value="no">Non-Contracted</option>
+          </select>
+        </label>
+        <label>
+          Time logged
+          <select
+            value={time}
+            onChange={(event) => {
+              setTime(event.target.value as TimeFilter);
+              touch(openOnChange);
+            }}
+          >
+            <option value="all">All</option>
+            <option value="none">No Time Logged</option>
+            <option value="some">Has Time Logged</option>
+          </select>
+        </label>
+        {lead ? (
+          <label>
+            Assignee
+            <select
+              value={assignee}
+              onChange={(event) => {
+                setAssignee(event.target.value);
+                touch(openOnChange);
+              }}
+            >
+              <option value="mine">My To-Dos</option>
+              <option value="all">All Team</option>
+              {teammates.map((member) => (
+                <option key={member.slug} value={member.slug}>
+                  {member.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <label>
+          Sort
+          <select
+            value={sort}
+            onChange={(event) => {
+              setSort(event.target.value as SortKey);
+              touch(openOnChange);
+            }}
+          >
+            <option value="due">Due Date (Soonest)</option>
+            <option value="client">Client (A–Z)</option>
+            <option value="status">Status</option>
+            <option value="updated">Recently Updated</option>
+          </select>
+        </label>
+        {filtersActive ? (
+          <button type="button" className="hub-reset" onClick={resetFilters}>
+            Reset filters
+          </button>
+        ) : null}
+      </div>
     );
   }
 
@@ -483,7 +578,7 @@ export function HubHome({
       if (!data) setHomeError("Couldn't refresh Basecamp.");
       else {
         setHome(data);
-        setHomeError(data.error || "");
+        setHomeError(data.todos?.length ? "" : data.error || "");
       }
     } catch {
       setHomeError("Couldn't refresh Basecamp.");
@@ -495,18 +590,7 @@ export function HubHome({
   function replaceTodo(next: HubTodo) {
     setHome((current) => {
       if (!current) return current;
-      return {
-        ...current,
-        todos: current.todos.map((todo) => (todo.id === next.id ? next : todo)),
-        contracted: {
-          ...current.contracted,
-          clients: current.contracted.clients.map((client) =>
-            client.basecampTodo?.id === next.id
-              ? { ...client, basecampTodo: { ...client.basecampTodo, completed: next.completed } }
-              : client
-          ),
-        },
-      };
+      return { ...current, todos: current.todos.map((todo) => (todo.id === next.id ? { ...todo, ...next } : todo)) };
     });
   }
 
@@ -537,50 +621,32 @@ export function HubHome({
     }
   }
 
-  async function runCenter(op: "enqueue" | "execute" | "dismiss" | "edit", body: Record<string, unknown>) {
-    setCenterNote("");
-    const res = await fetch("/api/hub/command-center", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ op, ...body }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      setCenterNote(data.error || "That action didn't go through.");
-      return;
-    }
-    if (data.center) setCenter(data.center);
-    else void loadCenter();
-    setEditingId(null);
-  }
-
   const coreRead =
     hoursRead.status === "ready" ? formatTrackedHours(hoursRead.hours) : hoursRead.status === "loading" ? "…" : "—";
-
-  const preview = scoped.slice(0, 6);
 
   const modal =
     modalOpen && mounted
       ? createPortal(
-          <div className="hub-modal" role="presentation" onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setModalOpen(false);
-          }}>
+          <div
+            className="hub-modal"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setModalOpen(false);
+            }}
+          >
             <div className="hub-modal-card" role="dialog" aria-modal="true" aria-labelledby="hub-todo-title">
               <header className="hub-modal-head">
                 <div className="hub-modal-top">
                   <div>
                     <p className="hub-kicker">Basecamp</p>
                     <h2 id="hub-todo-title">To-dos</h2>
-                    <p>
-                      {visible.length} showing
-                      {onlyNeedsTime ? " · no time logged" : ""}
-                    </p>
+                    <p>{visible.length} showing</p>
                   </div>
                   <button type="button" className="hub-text" onClick={() => setModalOpen(false)}>
                     Close
                   </button>
                 </div>
-                {renderFilters()}
+                {renderFilters(false)}
               </header>
               <div className="hub-modal-list">
                 <table className="hub-table">
@@ -685,7 +751,7 @@ export function HubHome({
                             </td>
                           </tr>
                           {commentFor === todo.id ? (
-                            <tr key={`${todo.id}-comment`} className="hub-comment-row">
+                            <tr className="hub-comment-row">
                               <td colSpan={6}>
                                 <form
                                   className="hub-comment"
@@ -771,330 +837,24 @@ export function HubHome({
         </div>
       </header>
 
-      <section className="hub-kpis" aria-label="Needs attention">
-        <button type="button" className="is-overdue" onClick={() => openTodos({ status: "overdue" })}>
-          <b>{home?.radar.overdue ?? "—"}</b>
-          <span>Overdue</span>
-        </button>
-        <button type="button" className="is-soon" onClick={() => openTodos({ status: "due_soon" })}>
-          <b>{home?.radar.dueSoon ?? "—"}</b>
-          <span>Due in 48h</span>
-        </button>
-        <button type="button" className="is-approval" onClick={() => openRadar("approval")}>
-          <b>{home?.radar.staleApprovals ?? "—"}</b>
-          <span>Stale approvals</span>
-        </button>
-        <button type="button" className="is-reply" onClick={() => openRadar("thread")}>
-          <b>{home?.radar.awaitingReply ?? "—"}</b>
-          <span>Waiting on reply</span>
-        </button>
-      </section>
-
-      <section className="hub-sheet" aria-label="Priority">
-        <div className="hub-sheet-head hub-sheet-head-row">
+      <section className="hub-launcher" aria-labelledby="hub-todo-launch">
+        <div className="hub-launcher-top">
           <div>
-            <h2>Priority</h2>
-            <p>Your overdue and due-soon to-dos, stale client approvals, and replies from the last two weeks.</p>
+            <h2 id="hub-todo-launch">Basecamp To-Dos</h2>
+            <p>{visible.length} in this view. Filters open the list.</p>
           </div>
-          <button type="button" className="hub-text" onClick={() => openTodos()}>View all</button>
-        </div>
-        <div className="hub-sheet-scroll">
-          <table className="hub-table">
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Client</th>
-                <th>Category</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(home?.radar.lines || []).length === 0 ? (
-                <tr><td colSpan={5} className="hub-empty">Nothing needs attention.</td></tr>
-              ) : (
-                home?.radar.lines.map((line) => {
-                  const client = line.meta.split(" · ")[0] || "—";
-                  const category = line.kind === "approval" ? "Approval" : line.kind === "thread" ? "Reply" : "To-do";
-                  const tone = line.kind === "overdue" ? "overdue" : line.kind === "due_soon" ? "due_soon" : line.kind === "approval" ? "approval" : "reply";
-                  const label = line.kind === "overdue" ? "Overdue" : line.kind === "due_soon" ? "Due Soon" : line.kind === "approval" ? "Waiting" : "Reply";
-                  return (
-                    <tr key={line.id}>
-                      <td className="hub-strong">{line.title}</td>
-                      <td>{client}</td>
-                      <td>{category}</td>
-                      <td><span className={`hub-status is-${tone}`}>{label}</span></td>
-                      <td>
-                        {line.todoId ? (
-                          <button type="button" className="hub-text" onClick={() => openTodos({ clientId: line.clientId || "all", status: line.kind === "overdue" ? "overdue" : "due_soon" })}>
-                            Open
-                          </button>
-                        ) : (
-                          <a className="hub-text" href={line.href} {...(line.href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>
-                            Open
-                          </a>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="hub-panel" aria-labelledby="hub-work-title">
-        <div className="hub-toolbar">
-          <div>
-            <h2 id="hub-work-title">My work</h2>
-            <p>Basecamp to-dos, with contracted email and automation called out.</p>
-          </div>
-          {renderFilters()}
-          <div className="hub-panel-actions">
-            <button type="button" className="hub-text" onClick={() => openTodos({ status: "all", needsTime: true })}>
-              {counts.needsTime} with no time
-            </button>
+          <div className="hub-launcher-actions">
             <button type="button" className="hub-text" onClick={() => void refreshTodos()} disabled={refreshing}>
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
-            <button type="button" className="hub-primary" onClick={() => openTodos()}>
-              View To-Dos
+            <button type="button" className="hub-primary" onClick={() => setModalOpen(true)}>
+              Open To-Dos
             </button>
           </div>
         </div>
         {homeError ? <p className="hub-row-note">{homeError}</p> : null}
-        <div className="hub-sheet">
-          <div className="hub-sheet-scroll">
-            <table className="hub-table">
-              <thead>
-                <tr>
-                  <th>Task</th>
-                  <th>Client</th>
-                  <th>Type</th>
-                  <th>Due</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.length === 0 ? (
-                  <tr><td colSpan={5} className="hub-empty">No to-dos in this view.</td></tr>
-                ) : (
-                  preview.map((todo) => (
-                    <tr key={todo.id} className="is-click" onClick={() => openTodos({ clientId: todo.clientId || "all" })}>
-                      <td className="hub-strong">{todo.title}</td>
-                      <td>{todo.clientName || "—"}</td>
-                      <td><span className={`hub-status is-${todo.workType}`}>{WORK_LABEL[todo.workType]}</span></td>
-                      <td className="hub-nums">{todo.dueOn ? prettyDate(todo.dueOn) : "—"}</td>
-                      <td><span className={`hub-status is-${todo.status}`}>{statusName(todo.status)}</span></td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        {renderFilters(true)}
       </section>
-
-      <section className="hub-sheet" aria-labelledby="hub-contract-title">
-        <div className="hub-sheet-head">
-          <h2 id="hub-contract-title">Contracted</h2>
-          <p>{home?.contracted.period || "This month"} · email quota from Campaign Desk, automations from live status.</p>
-        </div>
-        <div className="hub-sheet-scroll">
-          <table className="hub-table">
-            <thead>
-              <tr>
-                <th>Client</th>
-                <th>Email quota</th>
-                <th>Automations</th>
-                <th>Basecamp to-do</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(home?.contracted.clients || []).length === 0 ? (
-                <tr><td colSpan={5} className="hub-empty">No contracted email or automation work on file.</td></tr>
-              ) : (
-                home?.contracted.clients.map((client) => {
-                  const quota = client.email?.quota || 0;
-                  const delivered = client.email?.delivered || 0;
-                  const pct = quota > 0 ? Math.min(100, Math.round((delivered / quota) * 100)) : 0;
-                  const live = client.automations.filter((item) => item.live || item.status === "live").length;
-                  const pace = client.pace || (client.met ? "met" : "on_track");
-                  const label = client.paceLabel || (pace === "met" ? "Met" : pace === "behind" ? "Behind" : "On track");
-                  const tone = pace === "met" ? "met" : pace === "behind" ? "behind" : "look";
-                  const bc = client.basecampTodo;
-                  return (
-                    <tr key={client.clientId}>
-                      <td>
-                        <button type="button" className="hub-linkish" onClick={() => openTodos({ clientId: client.clientId, status: "all" })}>
-                          {client.clientName}
-                        </button>
-                      </td>
-                      <td>
-                        {quota > 0 ? (
-                          <div className="hub-quota">
-                            <span className="hub-meter" aria-hidden><span style={{ width: `${pct}%` }} /></span>
-                            <span className="hub-nums">{delivered}/{quota} this month</span>
-                          </div>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td className="hub-nums">
-                        {client.automations.length ? `${live}/${client.automations.length} live` : "—"}
-                      </td>
-                      <td>
-                        {bc ? (
-                          <div className="hub-bc-todo">
-                            {bc.appUrl ? (
-                              <a href={bc.appUrl} target="_blank" rel="noreferrer" title={bc.title}>
-                                {truncateTitle(bc.title)}
-                              </a>
-                            ) : (
-                              <span title={bc.title}>{truncateTitle(bc.title)}</span>
-                            )}
-                            {bc.completed ? (
-                              <span className="hub-status is-completed">Checked off</span>
-                            ) : (
-                              <button
-                                type="button"
-                                className="hub-text"
-                                disabled={busyId === bc.id + "complete"}
-                                onClick={() =>
-                                  void runTodoAction(
-                                    {
-                                      id: bc.id,
-                                      projectId: client.projectId || "",
-                                      projectName: client.clientName,
-                                      clientId: client.clientId,
-                                      clientName: client.clientName,
-                                      title: bc.title,
-                                      listName: "",
-                                      appUrl: bc.appUrl,
-                                      dueOn: null,
-                                      completed: false,
-                                      workType: "email",
-                                      contracted: true,
-                                      status: "open",
-                                      loggedHours: 0,
-                                      needsTime: false,
-                                      assigneeSlugs: [],
-                                    },
-                                    "complete"
-                                  )
-                                }
-                              >
-                                Check off
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="hub-quiet-dash">—</span>
-                        )}
-                      </td>
-                      <td><span className={`hub-status is-${tone}`}>{label}</span></td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {isAdmin && (center?.queue.length || 0) > 0 ? (
-        <section className="hub-panel" aria-labelledby="hub-command-title">
-          <div className="hub-panel-head">
-            <div>
-              <h2 id="hub-command-title">Command center</h2>
-              <p>Queued actions waiting for a decision. Nothing emails the team.</p>
-            </div>
-          </div>
-          {centerNote ? <p className="hub-row-note">{centerNote}</p> : null}
-          <div className="hub-sheet">
-            <div className="hub-sheet-scroll">
-              <table className="hub-table">
-                <thead>
-                  <tr>
-                    <th>Action</th>
-                    <th>Client</th>
-                    <th>Owner</th>
-                    <th>Reason</th>
-                    <th>Decision</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {center?.queue.map((item) => (
-                    <Fragment key={item.id}>
-                      <tr>
-                        <td className="hub-strong">{item.title || item.summary}</td>
-                        <td>{item.clientName || "—"}</td>
-                        <td>{item.assignee || "—"}</td>
-                        <td className="hub-reason">{item.summary}</td>
-                        <td>
-                          <div className="hub-queue-actions">
-                            <button type="button" className="hub-text" onClick={() => void runCenter("execute", { id: item.id })}>Approve</button>
-                            <button
-                              type="button"
-                              className="hub-text"
-                              onClick={() => {
-                                setEditingId((current) => (current === item.id ? null : item.id));
-                                setEditDraft({ assignee: item.assignee || "", dueOn: item.dueOn || "", note: item.note || "" });
-                              }}
-                            >
-                              Edit
-                            </button>
-                            <button type="button" className="hub-text" onClick={() => void runCenter("dismiss", { id: item.id })}>Dismiss</button>
-                          </div>
-                        </td>
-                      </tr>
-                      {editingId === item.id ? (
-                        <tr>
-                          <td colSpan={5}>
-                            <form
-                              className="hub-edit"
-                              onSubmit={(event) => {
-                                event.preventDefault();
-                                void runCenter("edit", {
-                                  id: item.id,
-                                  patch: { assignee: editDraft.assignee, dueOn: editDraft.dueOn, note: editDraft.note },
-                                });
-                              }}
-                            >
-                              <label>
-                                Assignee
-                                <select value={editDraft.assignee} onChange={(event) => setEditDraft((draft) => ({ ...draft, assignee: event.target.value }))}>
-                                  <option value="">Unassigned</option>
-                                  {(center?.capacity || []).map((personRow) => (
-                                    <option key={personRow.slug} value={personRow.slug}>
-                                      {personRow.label} · {personRow.remaining}h open
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                              <label>
-                                Due
-                                <input type="date" value={editDraft.dueOn} onChange={(event) => setEditDraft((draft) => ({ ...draft, dueOn: event.target.value }))} />
-                              </label>
-                              <label>
-                                Note
-                                <textarea rows={2} value={editDraft.note} onChange={(event) => setEditDraft((draft) => ({ ...draft, note: event.target.value }))} />
-                              </label>
-                              <button type="submit" className="hub-text">Save</button>
-                            </form>
-                          </td>
-                        </tr>
-                      ) : null}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-      ) : null}
 
       {isAdmin ? (
         <details className="hub-fold">

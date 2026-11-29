@@ -65,6 +65,8 @@ export type HubTodo = {
   loggedHours: number;
   needsTime: boolean;
   assigneeSlugs: string[];
+  /** When this cached row was last written. Used to sort recently touched to-dos. */
+  updatedAt: string;
   kind: HubTodoKind;
 };
 
@@ -685,6 +687,7 @@ function decorate(
     loggedHours,
     needsTime,
     assigneeSlugs: splitList(row.assignee_slugs),
+    updatedAt: row.synced_at || row.completed_at || "",
     kind: asKind(row.kind),
   };
 }
@@ -2129,9 +2132,14 @@ export async function loadHubHome(
 }
 
 export function readHubHome(viewer: HubViewer, now = new Date()) {
+  const lead = isLeadViewer(viewer);
   return {
     syncedAt: latestTodoSyncAt(),
-    todos: listHubTodos(viewer, now),
+    lead,
+    viewer: viewer.person,
+    people: PEOPLE.map((person) => ({ slug: person.slug, label: person.label })),
+    // Leads can filter the pop-up by teammate. Everyone else only receives their own.
+    todos: lead ? allHubTodos(now) : listHubTodos(viewer, now),
     radar: buildHubRadar(viewer, now),
     contracted: buildContractedCheckIn(now),
   };

@@ -29905,7 +29905,7 @@ summary:focus-visible,
   text-transform: uppercase;
   color: var(--text-muted);
 }
-.hub-filters select, .hub-edit select, .hub-edit input, .hub-comment textarea, .hub-edit textarea, .hub-due-edit input {
+.hub-filters select, .hub-filters input, .hub-edit select, .hub-edit input, .hub-comment textarea, .hub-edit textarea, .hub-due-edit input {
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
@@ -29917,7 +29917,7 @@ summary:focus-visible,
   letter-spacing: 0;
   min-width: 0;
 }
-.hub-filters select { min-width: 148px; }
+.hub-filters select { min-width: 132px; }
 .hub-linkish {
   background: none;
   border: 0;
@@ -30029,8 +30029,33 @@ summary:focus-visible,
   align-items: flex-start;
   padding: 5vh 20px 24px;
 }
+.hub-launcher {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.hub-launcher-top, .hub-launcher-actions { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hub-launcher p { margin: 2px 0 0; color: var(--text-muted); font-size: 12px; }
+.hub-launcher-actions { justify-content: flex-end; }
+.hub-reset {
+  align-self: flex-end;
+  background: none;
+  border: 0;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  padding: 6px 2px;
+}
+.hub-search input { min-width: 180px; }
 .hub-modal-card {
-  width: min(1040px, 100%);
+  width: min(1240px, 100%);
   max-height: min(86vh, 920px);
   display: flex;
   flex-direction: column;
