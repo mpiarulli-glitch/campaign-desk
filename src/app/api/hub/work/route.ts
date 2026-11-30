@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { can, getSession } from "@/lib/auth";
-import { readHubHome, syncHubTodos, viewerFromSession } from "@/lib/hub-work";
+import { loadHubHome, readHubHome, syncHubTodos, viewerFromSession } from "@/lib/hub-work";
 
 export async function GET() {
   if (!(await can("page.home"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const viewer = viewerFromSession(await getSession());
-  return NextResponse.json(readHubHome(viewer));
+  return NextResponse.json(await loadHubHome(viewer));
 }
 
 export async function POST() {

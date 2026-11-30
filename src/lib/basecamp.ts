@@ -813,6 +813,8 @@ export interface BcTodo {
   // Todo list the item lives on, shown as a group heading in the picker.
   list: string;
   assigneeIds: number[];
+  /** Display names from the Basecamp assignees array, when the API sent them. */
+  assigneeNames?: string[];
   dueOn: string | null;
   // Whether this todo is assigned to the person viewing the picker. Set by
   // listPersonProjectTodos, which knows who's asking.
@@ -840,7 +842,7 @@ interface BcTodoRaw {
   starts_on?: string | null;
   completed_at?: string | null;
   app_url?: string;
-  assignees?: Array<{ id: number }>;
+  assignees?: Array<{ id: number; name?: string }>;
 }
 
 // How many todo lists (across every todoset) one project will be walked for.
@@ -963,6 +965,11 @@ async function walkProjectTodos(
             list: target.title,
             assigneeIds: Array.isArray(t.assignees)
               ? t.assignees.flatMap((a) => (a && typeof a.id === "number" ? [a.id] : []))
+              : [],
+            assigneeNames: Array.isArray(t.assignees)
+              ? t.assignees.flatMap((a) =>
+                  a && typeof a.name === "string" && a.name.trim() ? [a.name.trim()] : []
+                )
               : [],
             dueOn: t.due_on || null,
             completedAt: t.completed_at || null,
