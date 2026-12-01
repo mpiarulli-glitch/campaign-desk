@@ -5,6 +5,7 @@ import type { SnapshotDepartmentSlug } from "./snapshot-department-list";
  *
  *   jack        Jack              Jack Butler       Video
  *   paula       Paula             Paula Loomis      Video
+ *   nathan      Nathan Box        Nathan Box        Video
  *   abel        Abel              Abel              Video and SEO
  *   carlos      Carlos            Carlos            Video and SEO
  *   randi       Randi             Randi             Social Media
@@ -21,9 +22,13 @@ import type { SnapshotDepartmentSlug } from "./snapshot-department-list";
  * Cassidy, Jerald, Kyle Morris, and Luis Romero are Strategy, and they also
  * send the Friday snapshot, so the desk still shows every department.
  *
- * Nathan Box, JC Zipagan, Samar Naeem, and Maroof Rahman are not on the
- * login roster, so they are not seeded. An account added for them later
- * stays unassigned until Michael sets a department on Access.
+ * Nathan Box is on the login roster and seeded to Video, the same department
+ * as the other production teammates. The schedule also calls him Nate Box;
+ * that alias lives on the roster, not as a second login.
+ *
+ * JC Zipagan, Samar Naeem, and Maroof Rahman are not on the login roster, so
+ * they are not seeded. An account added for them later stays unassigned
+ * until Michael sets a department on Access.
  *
  * Each slug+department is applied once. Clearing it on Access stays cleared.
  * A row added here later is applied on the next boot when that user exists.
@@ -34,6 +39,7 @@ export const SNAPSHOT_DEPARTMENT_SEED: ReadonlyArray<{
 }> = [
   { slug: "jack", department: "video" },
   { slug: "paula", department: "video" },
+  { slug: "nathan", department: "video" },
   { slug: "abel", department: "video" },
   { slug: "abel", department: "seo" },
   { slug: "carlos", department: "video" },

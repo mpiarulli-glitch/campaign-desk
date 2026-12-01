@@ -38,7 +38,14 @@ import {
   type PaceStatus,
 } from "./email-launch";
 import { getDb, nowIso } from "./db";
-import { OWNER_SLUG, PEOPLE, personLabel, personTeam } from "./people";
+import {
+  BASECAMP_NAME_ALIASES,
+  OWNER_SLUG,
+  PEOPLE,
+  basecampNamesFor,
+  personLabel,
+  personTeam,
+} from "./people";
 import { APP_TIME_ZONE, currentPeriod } from "./period";
 import { classifyHubWorkType, type HubWorkType } from "./snapshot-basecamp-suggestions";
 import { addWeeks, currentWeek } from "./week";
@@ -408,6 +415,16 @@ function assigneeProfiles(): AssigneeProfile[] {
   // token can no longer be decrypted, which hasConnection would reject.
   const stored = getConnection(OWNER_SLUG);
   if (stored?.bc_person_id && !owner.personId) owner.personId = stored.bc_person_id;
+  // Roster aliases apply before someone connects Basecamp. Nathan Box and
+  // Nate Box both land on his slug, so the Home assignee filter can find him.
+  for (const slug of Object.keys(BASECAMP_NAME_ALIASES)) {
+    let profile = profiles.find((row) => canonicalAssigneeSlug(row.slug) === slug);
+    if (!profile) {
+      profile = { slug, personId: null, names: [], emails: [] };
+      profiles.push(profile);
+    }
+    profile.names = [...new Set([...profile.names, ...basecampNamesFor(slug)])];
+  }
   return profiles;
 }
 

@@ -1,5 +1,5 @@
 import { ADMIN_PEOPLE } from "./admin-people";
-import { PEOPLE } from "./people";
+import { PEOPLE, slugForBasecampName } from "./people";
 
 // Unified roster of assignable/taggable people across both account systems
 // (full admins + entry-level forecast members), de-duplicated by slug. Used by
@@ -32,6 +32,8 @@ export function isTeamMember(slug: string): boolean {
 export function slugForName(value: string): string | null {
   const v = (value || "").trim().toLowerCase();
   if (!v) return null;
+  const aliased = slugForBasecampName(value);
+  if (aliased) return aliased;
   const local = v.includes("@") ? v.split("@")[0] : v;
   const norm = local.replace(/[._]+/g, " ").trim();
   for (const p of TEAM) {

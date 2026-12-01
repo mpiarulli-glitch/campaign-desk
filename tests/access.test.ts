@@ -33,6 +33,7 @@ const EXPECTED_PRODUCTION = [
   "michael",
   "jack",
   "paula",
+  "nathan",
   "cassidy",
   "luis_romero",
   "sylvia",
@@ -251,6 +252,21 @@ test("Jerald is a named full-access admin", () => {
   assert.equal(hasProductionAccess("jerald"), false);
   assert.equal(teamFocus("jerald"), null);
   assert.equal(personTeam("jerald"), null);
+});
+
+test("Nathan Box is a production user, same defaults as Jack and Paula", () => {
+  assert.equal(isValidPerson("nathan"), true);
+  const person = PEOPLE.find((p) => p.slug === "nathan");
+  assert.equal(person?.label, "Nathan Box");
+  assert.equal(person?.entryLevel, true, "nathan should show in view-as");
+  assert.equal(person?.productionAccess, true);
+  assert.equal(hasProductionAccess("nathan"), true);
+  assert.equal(teamFocus("nathan"), null);
+  assert.equal(personTeam("nathan"), null);
+  assert.equal(usesLeadershipHome("nathan"), false);
+  assert.equal(isSeoOnly("nathan"), false);
+  const adminSlugs = ADMIN_PEOPLE.map((p) => p.slug as string);
+  assert.equal(adminSlugs.includes("nathan"), false);
 });
 
 test("Sylvia is on the forecast roster", () => {

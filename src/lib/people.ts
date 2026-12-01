@@ -19,6 +19,7 @@ export const PEOPLE = [
   { slug: "michael", label: "Michael", productionAccess: false, entryLevel: false },
   { slug: "jack", label: "Jack", productionAccess: true, entryLevel: true },
   { slug: "paula", label: "Paula", productionAccess: true, entryLevel: true },
+  { slug: "nathan", label: "Nathan Box", productionAccess: true, entryLevel: true },
   { slug: "randi", label: "Randi", productionAccess: true, entryLevel: true },
   { slug: "abel", label: "Abel", productionAccess: false, entryLevel: true },
   { slug: "mike_hines", label: "Mike Hines", productionAccess: false, entryLevel: false },
@@ -327,6 +328,7 @@ export const PRODUCTION_ACCESS: readonly string[] = [
   OWNER_SLUG, // michael
   "jack",
   "paula",
+  "nathan",
   "randi",
   "lana",
   "cassidy",
@@ -461,6 +463,41 @@ export function entryLevelPeople() {
 // Mapped explicitly, because a notification that pings the wrong colleague is
 // worse than one that pings nobody. An unmapped value resolves to nothing rather
 // than the nearest name.
+/**
+ * Extra Basecamp display names for a roster slug.
+ *
+ * Nathan Box is the name on the Video Editing roster. The production schedule
+ * also writes him as Nate Box. Both are this login. A bare "Nate" is not
+ * included: other people in the account use that first name.
+ *
+ * His Marketing Empire Group address is not stored. Basecamp masks other
+ * people's emails, and the known-mailbox list only has addresses that were
+ * already confirmed (Carlos and Abel). A blank email is how every other
+ * roster row without a confirmed address is stored.
+ */
+export const BASECAMP_NAME_ALIASES: Record<string, readonly string[]> = {
+  nathan: ["Nathan Box", "Nate Box"],
+};
+
+/** Label plus any extra Basecamp names, without duplicates. */
+export function basecampNamesFor(slug: string): string[] {
+  const label = PEOPLE.find((p) => p.slug === slug)?.label || "";
+  const extra = BASECAMP_NAME_ALIASES[slug] || [];
+  return [...new Set([label, ...extra].map((name) => name.trim()).filter(Boolean))];
+}
+
+/** Roster slug when this string is exactly someone's label or Basecamp alias. */
+export function slugForBasecampName(name: string): string | null {
+  const key = (name || "").trim().toLowerCase();
+  if (!key) return null;
+  for (const person of PEOPLE) {
+    if (basecampNamesFor(person.slug).some((candidate) => candidate.toLowerCase() === key)) {
+      return person.slug;
+    }
+  }
+  return null;
+}
+
 export const ACCOUNT_MANAGER_BASECAMP_NAME: Record<string, string> = {
   kyle: "Morris Kyle",
   cassidy: "Cassidy Merideth",

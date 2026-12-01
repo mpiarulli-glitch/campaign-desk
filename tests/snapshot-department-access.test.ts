@@ -48,6 +48,7 @@ test("weekly snapshot department assignments", async (t) => {
       [
         "jack:video",
         "paula:video",
+        "nathan:video",
         "abel:video",
         "abel:seo",
         "carlos:video",
@@ -68,6 +69,7 @@ test("weekly snapshot department assignments", async (t) => {
   await t.test("known people land on the departments Michael named", () => {
     assert.deepEqual(access.assignedSnapshotDepartments("jack"), ["video"]);
     assert.deepEqual(access.assignedSnapshotDepartments("paula"), ["video"]);
+    assert.deepEqual(access.assignedSnapshotDepartments("nathan"), ["video"]);
     assert.deepEqual(access.assignedSnapshotDepartments("abel"), ["video", "seo"]);
     assert.deepEqual(access.assignedSnapshotDepartments("carlos"), ["video", "seo"]);
     assert.deepEqual(access.assignedSnapshotDepartments("randi"), ["social"]);
@@ -96,7 +98,9 @@ test("weekly snapshot department assignments", async (t) => {
       .prepare(`SELECT slug, label FROM users`)
       .all() as Array<{ slug: string; label: string }>;
     const haystack = rows.map((row) => `${row.slug} ${row.label}`.toLowerCase()).join("\n");
-    for (const name of ["nathan", "zipagan", "samar", "naeem", "maroof"]) {
+    const nathan = rows.find((row) => row.slug === "nathan");
+    assert.equal(nathan?.label, "Nathan Box");
+    for (const name of ["zipagan", "samar", "naeem", "maroof"]) {
       assert.equal(haystack.includes(name), false, name);
     }
   });

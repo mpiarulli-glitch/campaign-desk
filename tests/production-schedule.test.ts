@@ -10,6 +10,7 @@ import {
   buildProductionScheduleContent,
   handMadeClientShoot,
   isTimeOffTitle,
+  namesMatch,
   parseScheduleEntry,
   scheduleTitleNamesClient,
   type ProductionScheduleEntry,
@@ -114,6 +115,31 @@ test("all-day time off blocks that day only", () => {
   assert.deepEqual(halfSlots(blocks, DATE), ["09:00", "10:00", "11:00", "12:00", "13:00"]);
   assert.deepEqual(blocks.blockedFullDays, [DATE]);
   assert.deepEqual(halfSlots(blocks, WEDNESDAY), []);
+});
+
+test("Nathan Box and Nate Box are the same person on the production schedule", () => {
+  assert.equal(namesMatch("Nathan Box", "Nate Box"), true);
+  assert.equal(namesMatch("Nate Box", "Nathan Box"), true);
+  assert.equal(namesMatch("Nathan Box", "Nathan Cook"), false);
+  assert.equal(namesMatch("Nate Box", "Nate Meeker"), false);
+  assert.equal(namesMatch("Nate", "Nathan Box"), false);
+
+  const names = ["Nathan Box", "Paula Loomis", "Jack Butler"];
+  const on = (summary: string, name: string) =>
+    blocked(allDay(summary), name, [DATE], { allNames: names }).blockedFullDays.includes(DATE);
+
+  assert.equal(on("Nate Box OOO", "Nathan Box"), true);
+  assert.equal(on("Nathan Box PTO", "Nathan Box"), true);
+  assert.equal(on("Nate OOO", "Nathan Box"), false);
+  assert.equal(on("Nate Box OOO", "Paula Loomis"), false);
+
+  const shoot = entry({
+    id: "nate-shoot",
+    summary: "Shaw Studio Shoot",
+    participantNames: ["Nate Box"],
+  });
+  const blocks = blocked(shoot, "Nathan Box", [DATE], { allNames: names });
+  assert.deepEqual(halfSlots(blocks, DATE), ["09:00", "10:00", "11:00"]);
 });
 
 test("time-off titles name the videographer and ignore off-site shoots", () => {

@@ -12,6 +12,7 @@
 
 import { BOOKING_SLOTS } from "./scheduling-rules";
 import { scheduleEntryTimes, zonedLocalToUtc } from "./forecast-time";
+import { basecampNamesFor, slugForBasecampName } from "./people";
 
 export const SCHEDULE_TIME_ZONE = "America/Los_Angeles";
 export const VIDEO_EDITING_PROJECT_ID =
@@ -60,8 +61,7 @@ export function nameTokens(value: string): string[] {
     .filter((token) => token.length > 1);
 }
 
-/** True when two people-names are the same person, including a bare first name. */
-export function namesMatch(a: string, b: string): boolean {
+function tokenNamesMatch(a: string, b: string): boolean {
   const left = nameTokens(a);
   const right = nameTokens(b);
   if (!left.length || !right.length) return false;
@@ -69,6 +69,19 @@ export function namesMatch(a: string, b: string): boolean {
   const [shorter, longer] = left.length <= right.length ? [left, right] : [right, left];
   if (shorter.length === 1) return longer[0] === shorter[0];
   return shorter.every((token) => longer.includes(token));
+}
+
+/**
+ * True when two people-names are the same person, including a bare first name.
+ *
+ * A roster alias is an exact full name only. "Nate Box" is Nathan Box.
+ * "Nate" is not, because that first name is shared.
+ */
+export function namesMatch(a: string, b: string): boolean {
+  if (tokenNamesMatch(a, b)) return true;
+  const left = slugForBasecampName(a);
+  const right = slugForBasecampName(b);
+  return Boolean(left && left === right);
 }
 
 /**
@@ -289,7 +302,7 @@ export function handMadeClientShoot(
  * share it, both match — booking either of them on "Chris OOO" would be a
  * guess. A different person's last name in the same summary does not.
  */
-export function titleNamesVideographer(
+function titleNamesOneName(
   title: string,
   videographerName: string,
   allVideographerNames: string[]
@@ -312,6 +325,25 @@ export function titleNamesVideographer(
     if (others.some((token) => words.has(token))) return false;
   }
   return true;
+}
+
+export function titleNamesVideographer(
+  title: string,
+  videographerName: string,
+  allVideographerNames: string[]
+): boolean {
+  if (titleNamesOneName(title, videographerName, allVideographerNames)) return true;
+  // A full alias in the title counts ("Nate Box OOO"). A bare nickname does
+  // not, so "Nate OOO" is not assumed to be Nathan Box.
+  const slug = slugForBasecampName(videographerName);
+  if (!slug) return false;
+  const words = new Set(nameTokens(title));
+  const self = videographerName.trim().toLowerCase();
+  return basecampNamesFor(slug).some((alias) => {
+    if (alias.trim().toLowerCase() === self) return false;
+    const parts = nameTokens(alias);
+    return parts.length > 1 && parts.every((part) => words.has(part));
+  });
 }
 
 export function entryAppliesToVideographer(

@@ -30,7 +30,7 @@ const TODAY = "2026-11-09";
 
 test("website ops is the web team by default, and grantable to everyone else", () => {
   const on = ["roy", "saqib", "luis_romero", "carlos", "jerald", "sylvia", "kyle_morris"];
-  const off = ["cassidy", "jack", "abel", "randi", "lana", "paula", "mike_hines", "kyle_onstott"];
+  const off = ["cassidy", "jack", "abel", "randi", "lana", "paula", "nathan", "mike_hines", "kyle_onstott"];
   for (const slug of on) {
     assert.equal(hasWebsiteOpsAccess(slug), true, slug);
     assert.equal(defaultAllowed("page.website", subjectFor(slug)), true, slug);
