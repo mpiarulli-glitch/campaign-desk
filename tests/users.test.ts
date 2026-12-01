@@ -41,6 +41,9 @@ test("login accounts", async (t) => {
     assert.equal(users.getUser("jerald")?.role, "admin");
     // A forecast-only person stays forecast.
     assert.equal(users.getUser("jack")?.role, "forecast");
+    assert.equal(users.getUser("nathan")?.role, "forecast");
+    assert.equal(users.getUser("nathan")?.label, "Nathan Box");
+    assert.equal(users.getUser("nathan")?.email, null);
     assert.equal(users.getUser("saqib")?.role, "forecast");
     assert.equal(users.getUser("saqib")?.label, "Saqib");
     assert.equal(users.getUser("jerald")?.label, "Jerald");
@@ -134,6 +137,18 @@ test("login accounts", async (t) => {
     const result = users.authenticate("jack", "brand-new-tractor-8");
     assert.equal(result.ok, false);
     assert.equal(result.ok === false && result.reason, "no_password");
+  });
+
+  await t.test("Nathan's invite sets his password once and then the link is dead", () => {
+    assert.equal(users.hasOwnPassword("nathan"), false);
+    const token = users.createInvite("nathan");
+    assert.ok(token);
+    assert.equal(users.getUserByInvite(token!)?.label, "Nathan Box");
+    assert.equal(users.acceptInvite(token!, GOOD).ok, true);
+    assert.equal(users.getUserByInvite(token!), null);
+    assert.equal(users.acceptInvite(token!, GOOD).ok, false);
+    assert.equal(users.authenticate("nathan", GOOD).ok, true);
+    users.clearPassword("nathan");
   });
 
   await t.test("an expired invite is refused", () => {
