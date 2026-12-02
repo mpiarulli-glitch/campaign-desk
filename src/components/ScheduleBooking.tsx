@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { slotHasPassed } from "@/lib/scheduling-rules";
+import { isWeekdayYmd, slotHasPassed, WEEKDAY_ONLY_ERROR } from "@/lib/scheduling-rules";
 
 type CycleStatus =
   | "not_configured"
@@ -144,10 +144,11 @@ export function ScheduleBooking({ apiPath }: { apiPath: string }) {
   const extraDays = useMemo(
     () =>
       data?.extraWindow
-        ? daysBetween(data.extraWindow.start, data.extraWindow.end)
+        ? daysBetween(data.extraWindow.start, data.extraWindow.end).filter(isWeekdayYmd)
         : [],
     [data]
   );
+  const extraDateWeekend = extraDate !== "" && !isWeekdayYmd(extraDate);
   const blackout = useMemo(
     () =>
       new Set([
@@ -190,6 +191,10 @@ export function ScheduleBooking({ apiPath }: { apiPath: string }) {
   async function submit() {
     const chosen = mode === "extra" ? { date: extraDate, time: extraTime } : pick;
     if (!chosen?.date || !chosen?.time) return;
+    if (mode === "extra" && !isWeekdayYmd(chosen.date)) {
+      setError(WEEKDAY_ONLY_ERROR);
+      return;
+    }
     if (data?.scheduleMessage) {
       setError(data.scheduleMessage);
       return;
@@ -403,8 +408,17 @@ export function ScheduleBooking({ apiPath }: { apiPath: string }) {
                     type="date"
                     min={data.today}
                     value={extraDate}
-                    onChange={(e) => setExtraDate(e.target.value)}
+                    aria-invalid={extraDateWeekend || undefined}
+                    onChange={(e) => {
+                      setExtraDate(e.target.value);
+                      setError("");
+                    }}
                   />
+                  {extraDateWeekend ? (
+                    <p className="error" role="alert">
+                      {WEEKDAY_ONLY_ERROR}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="field">
                   <label htmlFor="sched-extra-time">Start time</label>
@@ -485,7 +499,7 @@ export function ScheduleBooking({ apiPath }: { apiPath: string }) {
               <button
                 type="button"
                 className="btn"
-                disabled={saving || !extraDate || !extraTime}
+                disabled={saving || !extraDate || !extraTime || extraDateWeekend}
                 onClick={submit}
               >
                 {saving ? "Requesting..." : "Send request"}

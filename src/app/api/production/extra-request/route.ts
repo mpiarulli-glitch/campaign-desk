@@ -7,7 +7,7 @@ import {
   listExtraRequestsForClient,
   sendExtraRequestOutreach,
 } from "@/lib/extra-requests";
-import { isRealDate } from "@/lib/scheduling-rules";
+import { isRealDate, isWeekdayYmd, WEEKDAY_ONLY_ERROR } from "@/lib/scheduling-rules";
 import { teamLabel } from "@/lib/team";
 
 // One client's history of ad hoc scheduling invitations (open, fulfilled, and
@@ -51,6 +51,13 @@ export async function POST(request: Request) {
       { error: "The window's end date is before its start date." },
       { status: 400 }
     );
+  }
+  // Reject rather than slide the dates. A Saturday–Sunday range has no weekday
+  // to clamp onto, and moving a chosen Saturday to Monday would book a different
+  // week than the one the operator picked. Days in the middle of a longer
+  // weekday-bounded range are dropped by the booking page and refused on save.
+  if (!isWeekdayYmd(windowStart) || !isWeekdayYmd(windowEnd)) {
+    return NextResponse.json({ error: WEEKDAY_ONLY_ERROR }, { status: 400 });
   }
   if (note.length > 2000) {
     return NextResponse.json(

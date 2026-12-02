@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession, isAdminAuthenticated, scheduleUrl } from "@/lib/auth";
 import { teamLabel } from "@/lib/team";
 import { COLORS, CADENCE_LABEL, getOrCreateScheduleToken, todayYmd } from "@/lib/cadence";
-import { isRealDate } from "@/lib/scheduling-rules";
+import { isRealDate, isWeekdayYmd, WEEKDAY_ONLY_ERROR } from "@/lib/scheduling-rules";
 import { getRevClient, updateRevClient } from "@/lib/revenue";
 import {
   createExtraRequest,
@@ -49,6 +49,9 @@ export async function POST(request: Request) {
       { error: "The window's end date is before its start date." },
       { status: 400 }
     );
+  }
+  if (!isWeekdayYmd(windowStart) || !isWeekdayYmd(windowEnd)) {
+    return NextResponse.json({ error: WEEKDAY_ONLY_ERROR }, { status: 400 });
   }
   if (note.length > 2000) {
     return NextResponse.json(

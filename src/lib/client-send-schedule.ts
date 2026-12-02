@@ -21,6 +21,8 @@ import {
 } from "./campaign-schedule";
 import { getDb, type Campaign, type CampaignEmail, type ScheduledSend } from "./db";
 import { parseTimeInput } from "./forecast-time";
+import { isProductionRow } from "./production-schedule-sync";
+import { isWeekdayYmd, WEEKDAY_ONLY_ERROR } from "./scheduling-rules";
 
 export type PlannedSendSource = "email" | "calendar";
 
@@ -196,6 +198,16 @@ export function setClientSendSchedule(
       return { error: "Pick a date and a time, or leave both blank." };
     }
     parsed.push({ id: item.emailId, iso, sendDate, sendTime });
+  }
+
+  for (const row of parsed) {
+    if (!row.sendDate || isWeekdayYmd(row.sendDate)) continue;
+    const email = byId.get(row.id);
+    if (!email) continue;
+    const send = calendarSendForEmail(campaign, email, emails);
+    if (send && isProductionRow(send)) {
+      return { error: WEEKDAY_ONLY_ERROR };
+    }
   }
 
   const db = getDb();

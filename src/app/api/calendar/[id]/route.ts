@@ -10,7 +10,7 @@ import {
   videographerScheduleConflict,
 } from "@/lib/production-schedule-sync";
 import { BRIEF_FIELDS, MAX_FIELD_LENGTH } from "@/lib/scheduling";
-import { isRealDate } from "@/lib/scheduling-rules";
+import { isRealDate, isWeekdayYmd, WEEKDAY_ONLY_ERROR } from "@/lib/scheduling-rules";
 import { listVideographers } from "@/lib/videographers";
 
 type Params = { params: Promise<{ id: string }> };
@@ -102,6 +102,15 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const nextDate = typeof body.sendDate === "string" ? body.sendDate : before.send_date;
+  // A shoot already on a weekend can still be edited. Moving one onto a
+  // weekend, or from one weekend day to the other, is refused.
+  if (
+    isProductionRow(before) &&
+    nextDate !== before.send_date &&
+    !isWeekdayYmd(nextDate)
+  ) {
+    return NextResponse.json({ error: WEEKDAY_ONLY_ERROR }, { status: 400 });
+  }
   const nextTime = typeof body.sendTime === "string" ? body.sendTime : before.send_time;
   const nextDuration =
     body.duration === "full" || body.duration === "half"
