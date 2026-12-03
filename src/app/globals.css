@@ -28927,6 +28927,15 @@ form.webops-modal .webops-modal-head { padding: 16px 20px 8px; }
   line-height: 1.35;
 }
 
+.snap-week-item-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.snap-week-item-title strong { display: inline; }
+
 .snap-week-item-copy p {
   margin: 4px 0 8px;
   color: var(--text-body);
@@ -28980,13 +28989,39 @@ form.webops-modal .webops-modal-head { padding: 16px 20px 8px; }
   box-shadow: var(--shadow-lift);
 }
 
-.snap-week-more-menu button {
+.snap-week-desk .snap-week-pin {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-tint);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  vertical-align: 1px;
+}
+
+.snap-week-desk .snap-week-missing {
+  margin: 0 0 8px;
+  color: var(--warning);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.snap-week-desk .snap-week-more-menu button {
+  min-height: 44px;
   border: 0;
   background: transparent;
   text-align: left;
   padding: 8px 10px;
   border-radius: 6px;
   font: inherit;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
   color: var(--text);
 }

@@ -63,7 +63,7 @@ export function clientSnapshotWeeks(
         WHERE client_id = ? AND week_start != ''
        UNION
        SELECT week_start FROM snapshot_department_items
-        WHERE client_id = ? AND week_start != ''
+        WHERE client_id = ? AND week_start != '' AND hidden = 0
        UNION
        SELECT week_start FROM snapshot_wins
         WHERE client_id = ? AND week_start != ''

@@ -14,6 +14,9 @@ import {
   departmentNotesForWeek,
   isSnapshotDepartment,
   moveDepartmentItem,
+  pinDepartmentItem,
+  revealDepartmentSource,
+  unpinDepartmentItem,
   updateDepartmentItem,
   type SnapshotDepartmentNote,
 } from "@/lib/snapshot-departments";
@@ -90,6 +93,7 @@ export async function POST(request: Request) {
   if (denied) return denied;
   const sourceKey = typeof body.sourceKey === "string" ? body.sourceKey : "";
   if (sourceKey && departmentHasSourceKey(clientId, weekStart, sourceKey)) {
+    revealDepartmentSource(clientId, weekStart, sourceKey);
     return NextResponse.json({
       ok: true,
       already: true,
@@ -129,7 +133,9 @@ export async function PATCH(request: Request) {
   const status = typeof body.status === "string" && isSnapshotItemStatus(body.status) ? body.status : undefined;
   const moveTo = typeof body.department === "string" ? body.department : "";
   const moving = isSnapshotDepartment(moveTo);
-  if (!itemId || (!hasBody && !hasCompleted && !status && !moving)) {
+  const pinning = body.pin === true;
+  const unpinning = body.pin === false;
+  if (!itemId || (!hasBody && !hasCompleted && !status && !moving && !pinning && !unpinning)) {
     return NextResponse.json({ error: "itemId is required" }, { status: 400 });
   }
   const located = departmentItemLocation(itemId);
@@ -138,6 +144,16 @@ export async function PATCH(request: Request) {
   }
   const denied = await rejectForeignDepartment(located.department);
   if (denied) return denied;
+  if (pinning || unpinning) {
+    const changed = pinning ? pinDepartmentItem(itemId) : unpinDepartmentItem(itemId);
+    if (!changed) {
+      return NextResponse.json({ error: "Could not update that pin." }, { status: 400 });
+    }
+    return NextResponse.json({
+      ok: true,
+      departments: await editorNotes(located.clientId, located.weekStart),
+    });
+  }
   if (moving) {
     const moveDenied = await rejectForeignDepartment(moveTo);
     if (moveDenied) return moveDenied;
@@ -178,6 +194,9 @@ export async function DELETE(request: Request) {
   }
   const denied = await rejectForeignDepartment(located.department);
   if (denied) return denied;
+  if (new URL(request.url).searchParams.get("unpin") === "1") {
+    unpinDepartmentItem(itemId);
+  }
   deleteDepartmentItem(itemId);
   return NextResponse.json({ ok: true });
 }

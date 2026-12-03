@@ -19,6 +19,8 @@ type Item = {
   status?: SnapshotItemStatus;
   sourceKey?: string;
   mark?: "" | "sent";
+  pinned?: boolean;
+  sourceMissing?: boolean;
 };
 
 type Note = {
@@ -54,7 +56,8 @@ function scrollParent(node: HTMLElement): Element | null {
  *
  * Items already stored for the week stay here, including ones picked from
  * Basecamp earlier. Opening the week does not pull new Basecamp to-dos in.
- * Someone adds the next line from the picker, or types it.
+ * Someone adds the next line from the picker, or types it. An active pin is
+ * the exception: that line is copied into a week that does not already have it.
  */
 export function SnapshotWeekDepartments({
   clientId,
@@ -79,6 +82,7 @@ export function SnapshotWeekDepartments({
       items: [],
     }))
   );
+  const [removeAsk, setRemoveAsk] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
@@ -88,17 +92,20 @@ export function SnapshotWeekDepartments({
   const [inView, setInView] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const todoGen = useRef(0);
+  const loadGen = useRef(0);
   const dragRef = useRef<string | null>(null);
   const [dropAt, setDropAt] = useState<{ list: SnapshotDepartmentSlug; beforeId: string | null } | null>(
     null
   );
 
   const load = useCallback(async () => {
+    const gen = ++loadGen.current;
     setError("");
     try {
       const res = await fetch(
         `/api/snapshot/departments?clientId=${encodeURIComponent(clientId)}&week=${weekStart}`
       );
+      if (gen !== loadGen.current) return;
       if (!res.ok) {
         setError("Could not load this week's departments.");
         return;
@@ -107,6 +114,7 @@ export function SnapshotWeekDepartments({
       const next = (data.departments || []) as Note[];
       if (next.length) setNotes(next);
     } catch {
+      if (gen !== loadGen.current) return;
       setError("Network error. Try again.");
     }
   }, [clientId, weekStart]);
@@ -116,7 +124,9 @@ export function SnapshotWeekDepartments({
     setTodoLoading(true);
     try {
       const res = await fetch(
-        `/api/snapshot/departments/todos?clientId=${encodeURIComponent(clientId)}`
+        `/api/snapshot/departments/todos?clientId=${encodeURIComponent(clientId)}${
+          variant === "week" ? `&week=${encodeURIComponent(weekStart)}` : ""
+        }`
       );
       if (todoGen.current !== gen) return;
       if (!res.ok) {
@@ -130,6 +140,9 @@ export function SnapshotWeekDepartments({
       setTodoStatus(
         status === "no_project" || status === "error" || status === "ok" ? status : "ok"
       );
+      if (variant === "week" && status === "ok" && (data.todos || []).length > 0) {
+        void load();
+      }
     } catch {
       if (todoGen.current !== gen) return;
       setTodos([]);
@@ -137,7 +150,7 @@ export function SnapshotWeekDepartments({
     } finally {
       if (todoGen.current === gen) setTodoLoading(false);
     }
-  }, [clientId]);
+  }, [clientId, weekStart, variant, load]);
 
   async function refreshBasecamp() {
     setRefreshing(true);
@@ -255,11 +268,11 @@ export function SnapshotWeekDepartments({
     }
   }
 
-  async function removeItem(itemId: string) {
+  async function removeItem(itemId: string, unpin = false) {
     setError("");
     try {
       const res = await fetch(
-        `/api/snapshot/departments?itemId=${encodeURIComponent(itemId)}`,
+        `/api/snapshot/departments?itemId=${encodeURIComponent(itemId)}${unpin ? "&unpin=1" : ""}`,
         { method: "DELETE" }
       );
       if (!res.ok) {
@@ -273,6 +286,34 @@ export function SnapshotWeekDepartments({
         }))
       );
       if (editing?.id === itemId) setEditing(null);
+      if (removeAsk === itemId) setRemoveAsk(null);
+    } catch {
+      setError("Network error. Try again.");
+    }
+  }
+
+  async function setPinned(item: Item, pinned: boolean) {
+    setError("");
+    try {
+      const res = await fetch("/api/snapshot/departments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId: item.id, pin: pinned }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError("Could not update that pin.");
+        return;
+      }
+      if (data.departments) setNotes(data.departments);
+      else {
+        setNotes((cur) =>
+          cur.map((note) => ({
+            ...note,
+            items: note.items.map((row) => (row.id === item.id ? { ...row, pinned } : row)),
+          }))
+        );
+      }
     } catch {
       setError("Network error. Try again.");
     }
@@ -500,8 +541,14 @@ export function SnapshotWeekDepartments({
                             Sent for approval
                           </span>
                         ) : null}
-                        <strong>{copy.title}</strong>
+                        <span className="snap-week-item-title">
+                          <strong>{copy.title}</strong>
+                          {item.pinned ? <span className="snap-week-pin">Pinned</span> : null}
+                        </span>
                         {copy.description ? <p>{copy.description}</p> : null}
+                        {item.sourceMissing ? (
+                          <p className="snap-week-missing">No longer in Basecamp</p>
+                        ) : null}
                         <label className="snap-status-wrap">
                           <select
                             className={`snap-status is-${item.status || (item.completed ? "completed" : "in_progress")}`}
@@ -530,9 +577,38 @@ export function SnapshotWeekDepartments({
                             ···
                           </summary>
                           <div className="snap-week-more-menu" role="menu">
-                            <button type="button" role="menuitem" onClick={() => void removeItem(item.id)}>
-                              Remove
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => void setPinned(item, !item.pinned)}
+                            >
+                              {item.pinned ? "Unpin" : "Pin"}
                             </button>
+                            {item.pinned && removeAsk === item.id ? (
+                              <>
+                                <p className="snap-week-more-label">Remove</p>
+                                <button type="button" role="menuitem" onClick={() => void removeItem(item.id)}>
+                                  This week only
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  onClick={() => void removeItem(item.id, true)}
+                                >
+                                  Stop pinning
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() =>
+                                  item.pinned ? setRemoveAsk(item.id) : void removeItem(item.id)
+                                }
+                              >
+                                Remove
+                              </button>
+                            )}
                             {otherDepartments(note.department, allowed).length > 0 ? (
                               <p className="snap-week-more-label">Move to</p>
                             ) : null}
