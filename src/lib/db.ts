@@ -4448,6 +4448,47 @@ function migrate(database: Database.Database) {
        WHERE completed = 0 AND mark = 'sent'`
     );
   }
+  if (deptItemCols.length && !deptItemCols.includes("pin_id")) {
+    database.exec(
+      `ALTER TABLE snapshot_department_items ADD COLUMN pin_id TEXT NOT NULL DEFAULT ''`
+    );
+  }
+  if (deptItemCols.length && !deptItemCols.includes("source_missing")) {
+    database.exec(
+      `ALTER TABLE snapshot_department_items ADD COLUMN source_missing INTEGER NOT NULL DEFAULT 0`
+    );
+  }
+  if (deptItemCols.length && !deptItemCols.includes("hidden")) {
+    database.exec(
+      `ALTER TABLE snapshot_department_items ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`
+    );
+  }
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS snapshot_department_pins (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      department TEXT NOT NULL,
+      body TEXT NOT NULL,
+      source_key TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'in_progress',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_snapdept_pins_client
+      ON snapshot_department_pins(client_id, active, department);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_snapdept_pin_source
+      ON snapshot_department_pins(client_id, department, source_key)
+      WHERE active = 1 AND source_key != '';
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_snapdept_pin_text
+      ON snapshot_department_pins(client_id, department, body)
+      WHERE active = 1 AND source_key = '';
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_snapdept_item_pin
+      ON snapshot_department_items(client_id, week_start, pin_id)
+      WHERE pin_id != '';
+  `);
 
   // Which weekly-snapshot departments a person fills. Empty means the desk
   // still shows every section. The owner sets these on /admin/access.

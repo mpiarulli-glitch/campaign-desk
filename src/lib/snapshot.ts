@@ -178,7 +178,7 @@ export function snapshotWeekActivity(
     .prepare(
       `SELECT client_id, COUNT(*) AS n
        FROM snapshot_department_items
-       WHERE week_start = ? AND TRIM(body) != ''
+       WHERE week_start = ? AND TRIM(body) != '' AND hidden = 0
        GROUP BY client_id`
     )
     .all(weekStart) as Array<{ client_id: string; n: number }>;

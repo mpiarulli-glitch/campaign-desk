@@ -14,6 +14,7 @@ import { nanoid } from "nanoid";
 import { getDb, nowIso } from "./db";
 import {
   SNAPSHOT_DEPARTMENTS,
+  isSnapshotDepartment,
   snapshotItemStatusFrom,
   type SnapshotDepartmentSlug,
   type SnapshotItemStatus,
@@ -35,6 +36,10 @@ export type SnapshotDepartmentItem = {
   sourceKey: string;
   /** "sent" keeps the Sent for approval badge. Empty for a normal line. */
   mark: "" | "sent";
+  /** Set when this line is carried by an active pin. */
+  pinned: boolean;
+  /** The pinned Basecamp to-do is gone, so this week keeps one marked line. */
+  sourceMissing: boolean;
 };
 
 export type SnapshotDepartmentNote = {
@@ -52,6 +57,8 @@ type ItemRow = {
   source_key: string;
   mark: string;
   status?: string;
+  pin_id?: string;
+  source_missing?: number;
 };
 
 /** Copy each unmigrated single-note blob into one list item. Idempotent. */
@@ -103,17 +110,270 @@ export function migrateLegacyDepartmentNotes(): void {
   run();
 }
 
+type PinRow = {
+  id: string;
+  client_id: string;
+  department: string;
+  body: string;
+  source_key: string;
+  source_url: string;
+  status: string;
+};
+
+function isUniqueConstraint(err: unknown): boolean {
+  const code = (err as { code?: string })?.code || "";
+  return code === "SQLITE_CONSTRAINT_UNIQUE" || code === "SQLITE_CONSTRAINT";
+}
+
+/**
+ * Copy each active pin into this week once. A row already tied to the pin,
+ * or the same Basecamp id / custom text, is reused. Safe to call on every read.
+ */
+export function ensureDepartmentPins(clientId: string, weekStart: string): void {
+  const db = getDb();
+  const pins = db
+    .prepare(
+      `SELECT id, client_id, department, body, source_key, source_url, status
+       FROM snapshot_department_pins
+       WHERE client_id = ? AND active = 1`
+    )
+    .all(clientId) as PinRow[];
+  if (!pins.length) return;
+  const now = nowIso();
+  const byPin = db.prepare(
+    `SELECT id FROM snapshot_department_items
+     WHERE client_id = ? AND week_start = ? AND pin_id = ?`
+  );
+  const byKey = db.prepare(
+    `SELECT id FROM snapshot_department_items
+     WHERE client_id = ? AND week_start = ? AND source_key = ? AND source_key != ''`
+  );
+  const byText = db.prepare(
+    `SELECT id FROM snapshot_department_items
+     WHERE client_id = ? AND week_start = ? AND department = ?
+       AND source_key = '' AND body = ?`
+  );
+  const claim = db.prepare(
+    `UPDATE snapshot_department_items
+       SET pin_id = ?, updated_at = ?
+     WHERE id = ? AND pin_id = ''`
+  );
+  const nextOrder = db.prepare(
+    `SELECT COALESCE(MAX(sort_order), -1) AS n
+     FROM snapshot_department_items
+     WHERE client_id = ? AND week_start = ? AND department = ?`
+  );
+  const insert = db.prepare(
+    `INSERT INTO snapshot_department_items
+       (id, client_id, week_start, department, body, sort_order, logged_by,
+        created_at, updated_at, completed, source_key, mark, status, pin_id, source_missing)
+     VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, '', ?, ?, 0)`
+  );
+  const run = db.transaction(() => {
+    for (const pin of pins) {
+      if (!isSnapshotDepartment(pin.department)) continue;
+      const body = (pin.body || "").trim();
+      if (!body) continue;
+      if (byPin.get(clientId, weekStart, pin.id)) continue;
+      const sourceKey = (pin.source_key || "").trim();
+      const existing = sourceKey
+        ? (byKey.get(clientId, weekStart, sourceKey) as { id: string } | undefined)
+        : (byText.get(clientId, weekStart, pin.department, body) as { id: string } | undefined);
+      if (existing) {
+        claim.run(pin.id, now, existing.id);
+        continue;
+      }
+      const order = (nextOrder.get(clientId, weekStart, pin.department) as { n: number }).n + 1;
+      const status = snapshotItemStatusFrom({ status: pin.status });
+      try {
+        insert.run(
+          nanoid(12),
+          clientId,
+          weekStart,
+          pin.department,
+          body,
+          order,
+          now,
+          now,
+          status === "completed" ? 1 : 0,
+          sourceKey,
+          status,
+          pin.id
+        );
+      } catch (err) {
+        if (!isUniqueConstraint(err)) throw err;
+      }
+    }
+  });
+  run();
+}
+
+export type PinnedLiveTodo = {
+  sourceKey: string;
+  title: string;
+  status: SnapshotItemStatus;
+};
+
+/**
+ * Refresh pinned Basecamp lines from a successful to-do read.
+ * An empty list is ignored so a failed or blank read is not treated as deletion.
+ * A missing id is marked on the one existing line. It does not insert another.
+ * A to-do is marked missing only when the read included to-dos, and a card
+ * only when the read included cards, so a partial walk is not a deletion.
+ */
+export function refreshPinnedBasecampItems(
+  clientId: string,
+  weekStart: string,
+  live: PinnedLiveTodo[]
+): void {
+  if (!live.length) return;
+  const db = getDb();
+  const pins = db
+    .prepare(
+      `SELECT id, body, source_key, status
+       FROM snapshot_department_pins
+       WHERE client_id = ? AND active = 1 AND source_key != ''`
+    )
+    .all(clientId) as Array<{ id: string; body: string; source_key: string; status: string }>;
+  if (!pins.length) return;
+  const byKey = new Map(live.map((row) => [row.sourceKey, row]));
+  const sawTodo = live.some((row) => row.sourceKey.startsWith("todo:"));
+  const sawCard = live.some((row) => row.sourceKey.startsWith("card:"));
+  const now = nowIso();
+  const run = db.transaction(() => {
+    const itemStmt = db.prepare(
+      `SELECT id, body FROM snapshot_department_items
+       WHERE client_id = ? AND week_start = ? AND pin_id = ?`
+    );
+    const markMissing = db.prepare(
+      `UPDATE snapshot_department_items
+         SET source_missing = 1, updated_at = ?
+       WHERE id = ?`
+    );
+    const markFound = db.prepare(
+      `UPDATE snapshot_department_items
+         SET source_missing = 0, body = ?, status = ?, completed = ?, updated_at = ?
+       WHERE id = ?`
+    );
+    const touchPin = db.prepare(
+      `UPDATE snapshot_department_pins
+         SET body = ?, status = ?, updated_at = ?
+       WHERE id = ?`
+    );
+    for (const pin of pins) {
+      const item = itemStmt.get(clientId, weekStart, pin.id) as
+        | { id: string; body: string }
+        | undefined;
+      if (!item) continue;
+      const hit = byKey.get(pin.source_key);
+      if (!hit) {
+        const card = pin.source_key.startsWith("card:");
+        if (card ? sawCard : sawTodo) markMissing.run(now, item.id);
+        continue;
+      }
+      const status = snapshotItemStatusFrom({ status: hit.status });
+      const nextBody = item.body === pin.body && hit.title.trim() ? hit.title.trim() : item.body;
+      markFound.run(nextBody, status, status === "completed" ? 1 : 0, now, item.id);
+      touchPin.run(hit.title.trim() || pin.body, status, now, pin.id);
+    }
+  });
+  run();
+}
+
+export function pinDepartmentItem(itemId: string): boolean {
+  const db = getDb();
+  const item = db
+    .prepare(
+      `SELECT id, client_id, week_start, department, body, source_key, status, pin_id
+       FROM snapshot_department_items WHERE id = ?`
+    )
+    .get(itemId) as
+    | {
+        id: string;
+        client_id: string;
+        week_start: string;
+        department: string;
+        body: string;
+        source_key: string;
+        status: string;
+        pin_id: string;
+      }
+    | undefined;
+  if (!item || !isSnapshotDepartment(item.department)) return false;
+  if ((item.pin_id || "").trim()) return true;
+  const body = item.body.trim();
+  if (!body) return false;
+  const sourceKey = (item.source_key || "").trim();
+  const now = nowIso();
+  const existing = sourceKey
+    ? (db
+        .prepare(
+          `SELECT id FROM snapshot_department_pins
+           WHERE client_id = ? AND department = ? AND source_key = ? AND active = 1`
+        )
+        .get(item.client_id, item.department, sourceKey) as { id: string } | undefined)
+    : (db
+        .prepare(
+          `SELECT id FROM snapshot_department_pins
+           WHERE client_id = ? AND department = ? AND source_key = '' AND body = ? AND active = 1`
+        )
+        .get(item.client_id, item.department, body) as { id: string } | undefined);
+  const pinId = existing?.id || nanoid(12);
+  const run = db.transaction(() => {
+    if (!existing) {
+      db.prepare(
+        `INSERT INTO snapshot_department_pins
+           (id, client_id, department, body, source_key, source_url, status, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, '', ?, 1, ?, ?)`
+      ).run(pinId, item.client_id, item.department, body, sourceKey, item.status || "in_progress", now, now);
+    }
+    db.prepare(
+      `UPDATE snapshot_department_items SET pin_id = ?, updated_at = ? WHERE id = ?`
+    ).run(pinId, now, item.id);
+  });
+  try {
+    run();
+  } catch (err) {
+    if (!isUniqueConstraint(err)) throw err;
+    return false;
+  }
+  return true;
+}
+
+export function unpinDepartmentItem(itemId: string): boolean {
+  const db = getDb();
+  const item = db
+    .prepare(`SELECT id, pin_id FROM snapshot_department_items WHERE id = ?`)
+    .get(itemId) as { id: string; pin_id: string } | undefined;
+  if (!item) return false;
+  const pinId = (item.pin_id || "").trim();
+  if (!pinId) return true;
+  const now = nowIso();
+  const run = db.transaction(() => {
+    db.prepare(
+      `UPDATE snapshot_department_pins SET active = 0, updated_at = ? WHERE id = ?`
+    ).run(now, pinId);
+    db.prepare(
+      `UPDATE snapshot_department_items SET pin_id = '', updated_at = ? WHERE pin_id = ?`
+    ).run(now, pinId);
+  });
+  run();
+  return true;
+}
+
 /** Every section, in display order. A department with no items has []. */
 export function departmentNotesForWeek(
   clientId: string,
   weekStart: string
 ): SnapshotDepartmentNote[] {
   migrateLegacyDepartmentNotes();
+  ensureDepartmentPins(clientId, weekStart);
   const rows = getDb()
     .prepare(
-      `SELECT id, department, body, sort_order, completed, source_key, mark, status
+      `SELECT id, department, body, sort_order, completed, source_key, mark, status,
+              pin_id, source_missing
        FROM snapshot_department_items
-       WHERE client_id = ? AND week_start = ?
+       WHERE client_id = ? AND week_start = ? AND hidden = 0
        ORDER BY sort_order ASC, created_at ASC, id ASC`
     )
     .all(clientId, weekStart) as ItemRow[];
@@ -135,6 +395,8 @@ export function departmentNotesForWeek(
       status,
       sourceKey: row.source_key || "",
       mark,
+      pinned: Boolean((row.pin_id || "").trim()),
+      sourceMissing: row.source_missing === 1,
     });
     bySlug.set(row.department, list);
   }
@@ -207,7 +469,16 @@ export function addDepartmentItem(input: {
     mark,
     status
   );
-  return { id, body, completed: Boolean(completed), status, sourceKey, mark };
+  return {
+    id,
+    body,
+    completed: Boolean(completed),
+    status,
+    sourceKey,
+    mark,
+    pinned: false,
+    sourceMissing: false,
+  };
 }
 
 export function updateDepartmentItem(input: {
@@ -220,7 +491,7 @@ export function updateDepartmentItem(input: {
   const db = getDb();
   const existing = db
     .prepare(
-      `SELECT id, body, completed, source_key, mark, status
+      `SELECT id, body, completed, source_key, mark, status, pin_id, source_missing
        FROM snapshot_department_items WHERE id = ?`
     )
     .get(input.itemId) as
@@ -231,6 +502,8 @@ export function updateDepartmentItem(input: {
         source_key: string;
         mark: string;
         status: string;
+        pin_id: string;
+        source_missing: number;
       }
     | undefined;
   if (!existing) return null;
@@ -246,11 +519,24 @@ export function updateDepartmentItem(input: {
   else if (input.completed === true) status = "completed";
   else if (input.completed === false && status === "completed") status = "in_progress";
   const completed = status === "completed" ? 1 : 0;
+  const now = nowIso();
   db.prepare(
     `UPDATE snapshot_department_items
        SET body = ?, completed = ?, status = ?, logged_by = ?, updated_at = ?
      WHERE id = ?`
-  ).run(body, completed, status, input.loggedBy || "", nowIso(), input.itemId);
+  ).run(body, completed, status, input.loggedBy || "", now, input.itemId);
+  const pinId = (existing.pin_id || "").trim();
+  if (pinId && body !== existing.body.trim()) {
+    try {
+      db.prepare(
+        `UPDATE snapshot_department_pins
+           SET body = ?, updated_at = ?
+         WHERE id = ? AND active = 1`
+      ).run(body, now, pinId);
+    } catch (err) {
+      if (!isUniqueConstraint(err)) throw err;
+    }
+  }
   return {
     id: existing.id,
     body,
@@ -258,6 +544,8 @@ export function updateDepartmentItem(input: {
     status,
     sourceKey: existing.source_key || "",
     mark,
+    pinned: Boolean((existing.pin_id || "").trim()),
+    sourceMissing: existing.source_missing === 1,
   };
 }
 
@@ -273,16 +561,24 @@ export function moveDepartmentItem(input: {
   const db = getDb();
   const existing = db
     .prepare(
-      `SELECT id, client_id, week_start FROM snapshot_department_items WHERE id = ?`
+      `SELECT id, client_id, week_start, pin_id, source_key, body
+       FROM snapshot_department_items WHERE id = ?`
     )
     .get(input.itemId) as
-    | { id: string; client_id: string; week_start: string }
+    | {
+        id: string;
+        client_id: string;
+        week_start: string;
+        pin_id: string;
+        source_key: string;
+        body: string;
+      }
     | undefined;
   if (!existing) return null;
   const siblings = db
     .prepare(
       `SELECT id FROM snapshot_department_items
-       WHERE client_id = ? AND week_start = ? AND department = ? AND id != ?
+       WHERE client_id = ? AND week_start = ? AND department = ? AND id != ? AND hidden = 0
        ORDER BY sort_order ASC, created_at ASC, id ASC`
     )
     .all(existing.client_id, existing.week_start, input.department, existing.id) as Array<{
@@ -303,6 +599,38 @@ export function moveDepartmentItem(input: {
     ids.forEach((id, order) => {
       place.run(input.department, order, now, id);
     });
+    const pinId = (existing.pin_id || "").trim();
+    if (!pinId) return;
+    const sourceKey = (existing.source_key || "").trim();
+    const clash = sourceKey
+      ? (db
+          .prepare(
+            `SELECT id FROM snapshot_department_pins
+             WHERE client_id = ? AND department = ? AND source_key = ? AND active = 1 AND id != ?`
+          )
+          .get(existing.client_id, input.department, sourceKey, pinId) as { id: string } | undefined)
+      : (db
+          .prepare(
+            `SELECT id FROM snapshot_department_pins
+             WHERE client_id = ? AND department = ? AND source_key = '' AND body = ? AND active = 1 AND id != ?`
+          )
+          .get(existing.client_id, input.department, existing.body.trim(), pinId) as
+          | { id: string }
+          | undefined);
+    if (clash) {
+      db.prepare(
+        `UPDATE snapshot_department_items SET pin_id = ?, updated_at = ? WHERE pin_id = ?`
+      ).run(clash.id, now, pinId);
+      db.prepare(
+        `UPDATE snapshot_department_pins SET active = 0, updated_at = ? WHERE id = ?`
+      ).run(now, pinId);
+      return;
+    }
+    db.prepare(
+      `UPDATE snapshot_department_pins
+         SET department = ?, updated_at = ?
+       WHERE id = ? AND active = 1`
+    ).run(input.department, now, pinId);
   });
   run();
   return { clientId: existing.client_id, weekStart: existing.week_start };
@@ -323,6 +651,23 @@ export function departmentHasSourceKey(
     )
     .get(clientId, weekStart, key) as { id: string } | undefined;
   return Boolean(row);
+}
+
+/** Show a line that was removed from this week only, when the team adds it again. */
+export function revealDepartmentSource(
+  clientId: string,
+  weekStart: string,
+  sourceKey: string
+): void {
+  const key = sourceKey.trim();
+  if (!key) return;
+  getDb()
+    .prepare(
+      `UPDATE snapshot_department_items
+         SET hidden = 0, updated_at = ?
+       WHERE client_id = ? AND week_start = ? AND source_key = ? AND hidden = 1`
+    )
+    .run(nowIso(), clientId, weekStart, key);
 }
 
 export function departmentItemClientId(itemId: string): string | null {
@@ -350,9 +695,28 @@ export function departmentItemLocation(itemId: string): {
   };
 }
 
+/**
+ * Drop one line.
+ * A pinned line stays in the week as a hidden row so the pin is not copied
+ * back into this week. The pin itself stays active for later weeks.
+ * Unpin clears pin_id first, and that path deletes the row.
+ */
 export function deleteDepartmentItem(itemId: string): boolean {
-  const res = getDb()
-    .prepare(`DELETE FROM snapshot_department_items WHERE id = ?`)
-    .run(itemId);
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT pin_id FROM snapshot_department_items WHERE id = ?`)
+    .get(itemId) as { pin_id: string } | undefined;
+  if (!row) return false;
+  if ((row.pin_id || "").trim()) {
+    const hidden = db
+      .prepare(
+        `UPDATE snapshot_department_items
+           SET hidden = 1, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(nowIso(), itemId);
+    return hidden.changes > 0;
+  }
+  const res = db.prepare(`DELETE FROM snapshot_department_items WHERE id = ?`).run(itemId);
   return res.changes > 0;
 }
