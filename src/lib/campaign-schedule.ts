@@ -17,6 +17,8 @@ import {
 } from "./campaigns";
 import { getDb, nowIso, type Campaign, type CampaignEmail, type ScheduledSend } from "./db";
 import { parseTimeInput, zonedLocalToUtc } from "./forecast-time";
+import { isProductionRow } from "./production-schedule-sync";
+import { isWeekdayYmd, WEEKDAY_ONLY_ERROR } from "./scheduling-rules";
 
 export const DEFAULT_SEND_TIME = "09:00";
 
@@ -264,6 +266,18 @@ export function scheduleCampaign(
     return { error: "Pick the date and time this campaign will send." };
   }
 
+  const requested = (input.sendId || "").trim();
+  const match = requested ? getSend(requested) : findMatchingCalendarSend(existing);
+  const first = rows[0];
+  if (
+    match &&
+    !match.cancelled_at &&
+    isProductionRow(match) &&
+    !isWeekdayYmd(first.sendDate)
+  ) {
+    return { error: WEEKDAY_ONLY_ERROR };
+  }
+
   const isos = rows.map((row) => row.iso).sort();
   const earliest = isos[0];
   const latest = isos[isos.length - 1];
@@ -288,11 +302,6 @@ export function scheduleCampaign(
   }
 
   let sendId: string | null = null;
-  const requested = (input.sendId || "").trim();
-  const match = requested
-    ? getSend(requested)
-    : findMatchingCalendarSend(existing);
-  const first = rows[0];
   if (match && !match.cancelled_at) {
     updateSend(match.id, {
       sendDate: first.sendDate,

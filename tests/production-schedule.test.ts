@@ -717,7 +717,12 @@ test("schedule sync creates, updates, trashes, and refuses a busy or unread cale
   function firstBlueDate(from: string, inside: boolean): string {
     let date = from;
     for (let i = 0; i < 90; i++) {
-      if (date > today && Boolean(productionWindowForDate("blue", date)) === inside) return date;
+      const [y, m, d] = date.split("-").map(Number);
+      const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      const weekday = dow >= 1 && dow <= 5;
+      if (date > today && weekday && Boolean(productionWindowForDate("blue", date)) === inside) {
+        return date;
+      }
       date = addDays(date, 1);
     }
     throw new Error(inside ? "no blue production date" : "no date outside a blue week");

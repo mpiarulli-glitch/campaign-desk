@@ -21,7 +21,13 @@ import {
 } from "./videographers";
 import { getDb, type RevClient, type ScheduledSend } from "./db";
 import { getAppUrl } from "./auth";
-import { durationAllowsStart, isRealDate, slotHasPassed } from "./scheduling-rules";
+import {
+  durationAllowsStart,
+  isRealDate,
+  isWeekdayYmd,
+  slotHasPassed,
+  WEEKDAY_ONLY_ERROR,
+} from "./scheduling-rules";
 import {
   fulfillExpiredOpenExtraRequest,
   fulfillMatchingExtraRequest,
@@ -429,6 +435,14 @@ export async function submitProductionBooking(
       error: "Scheduling isn't open for this account right now.",
     };
   }
+
+  const date = typeof body.date === "string" ? body.date : "";
+  if (!isRealDate(date)) {
+    return { ok: false, httpStatus: 400, error: "That is not a real date." };
+  }
+  if (!isWeekdayYmd(date)) {
+    return { ok: false, httpStatus: 400, error: WEEKDAY_ONLY_ERROR };
+  }
   if (status !== "due" && status !== "not_due") {
     return {
       ok: false,
@@ -437,7 +451,6 @@ export async function submitProductionBooking(
     };
   }
 
-  const date = typeof body.date === "string" ? body.date : "";
   const time = typeof body.time === "string" ? body.time : "";
   const duration = body.duration === "full" ? "full" : "half";
   const note = typeof body.note === "string" ? body.note.trim() : "";
@@ -476,9 +489,6 @@ export async function submitProductionBooking(
     };
   }
 
-  if (!isRealDate(date)) {
-    return { ok: false, httpStatus: 400, error: "That is not a real date." };
-  }
   if (date < window.start || date > window.end) {
     return {
       ok: false,
@@ -624,8 +634,9 @@ export async function submitProductionBooking(
 
 // A client asking for a shoot outside their regular cadence — usually because
 // they've fallen behind and don't want to wait for their next window. Same
-// validation as a normal booking minus anything window-shaped: no window to
-// stay inside, so any real upcoming date works. Written with
+// validation as a normal booking minus the cadence window: any real upcoming
+// weekday works. Weekends are refused here the same way they are on a
+// cadence booking. Written with
 // cadence_window_start left null, which is what keeps it from ever advancing
 // or fulfilling the client's regular cycle (see advanceLastProduction's
 // callers, which all gate on that column being set).
@@ -684,6 +695,9 @@ export async function submitOutOfCycleBooking(
 
   if (!isRealDate(date) || date < today) {
     return { ok: false, httpStatus: 400, error: "Pick a real, upcoming date." };
+  }
+  if (!isWeekdayYmd(date)) {
+    return { ok: false, httpStatus: 400, error: WEEKDAY_ONLY_ERROR };
   }
   if (slotHasPassed(date, time, today, now.time)) {
     return {
@@ -870,6 +884,9 @@ export async function recordManualProduction(
   const date = typeof body.date === "string" ? body.date : "";
   if (!isRealDate(date)) {
     return { ok: false, httpStatus: 400, error: "That is not a real date." };
+  }
+  if (!isWeekdayYmd(date)) {
+    return { ok: false, httpStatus: 400, error: WEEKDAY_ONLY_ERROR };
   }
 
   const time = typeof body.time === "string" ? body.time : "";
@@ -1059,6 +1076,9 @@ export async function recordOutOfCycleProduction(
   const date = typeof body.date === "string" ? body.date : "";
   if (!isRealDate(date)) {
     return { ok: false, httpStatus: 400, error: "That is not a real date." };
+  }
+  if (!isWeekdayYmd(date)) {
+    return { ok: false, httpStatus: 400, error: WEEKDAY_ONLY_ERROR };
   }
 
   const time = typeof body.time === "string" ? body.time : "";

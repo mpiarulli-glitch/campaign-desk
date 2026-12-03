@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usableEmail } from "@/lib/email-address";
+import { isWeekdayYmd, nextMondayFriday, WEEKDAY_ONLY_ERROR } from "@/lib/scheduling-rules";
 import { FailuresPanel } from "@/components/FailuresPanel";
 import { MissingBasecampProjects } from "@/components/MissingBasecampProjects";
 import { useRouter } from "next/navigation";
@@ -565,12 +566,8 @@ export default function ProductionPage() {
   const [sampleOutcome, setSampleOutcome] = useState<SmsOutcome | null>(null);
 
   function defaultWindowDates() {
-    const start = new Date();
-    start.setDate(start.getDate() + 3);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 4);
-    const iso = (d: Date) => d.toISOString().slice(0, 10);
-    return { windowStart: iso(start), windowEnd: iso(end) };
+    const window = nextMondayFriday();
+    return { windowStart: window.start, windowEnd: window.end };
   }
 
   function openSampleText() {
@@ -749,6 +746,10 @@ export default function ProductionPage() {
     if (!logging) return;
     if (!logging.clientId) { setLogError("Pick a client."); return; }
     if (!logging.date) { setLogError("Pick the production date."); return; }
+    if (logging.outOfCycle && !isWeekdayYmd(logging.date)) {
+      setLogError(WEEKDAY_ONLY_ERROR);
+      return;
+    }
     setLogSaving(true);
     setLogError("");
     const res = await fetch("/api/production", {
@@ -1877,8 +1878,18 @@ export default function ProductionPage() {
                     id="log-date"
                     type="date"
                     value={logging.date}
+                    aria-invalid={
+                      logging.outOfCycle && logging.date !== "" && !isWeekdayYmd(logging.date)
+                        ? true
+                        : undefined
+                    }
                     onChange={(e) => setLogging({ ...logging, date: e.target.value })}
                   />
+                  {logging.outOfCycle && logging.date && !isWeekdayYmd(logging.date) ? (
+                    <p className="error" role="alert" id="log-date-error">
+                      {WEEKDAY_ONLY_ERROR}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="field">
                   <label htmlFor="log-time">Start time</label>
@@ -2026,7 +2037,16 @@ export default function ProductionPage() {
               {logError ? <p className="error">{logError}</p> : null}
 
               <div className="row" style={{ gap: 10 }}>
-                <button className="btn" type="submit" disabled={logSaving}>
+                <button
+                  className="btn"
+                  type="submit"
+                  disabled={
+                    logSaving ||
+                    (logging.outOfCycle &&
+                      logging.date !== "" &&
+                      !isWeekdayYmd(logging.date))
+                  }
+                >
                   {logSaving ? "Saving..." : "Log production"}
                 </button>
                 <button
