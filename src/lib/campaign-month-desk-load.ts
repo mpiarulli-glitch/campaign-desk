@@ -118,6 +118,8 @@ export function loadCampaignMonthDesk(
       due_on: campaign.basecamp_due_on,
       email_sends: sends.get(campaign.id) || [],
       emails: deskEmails.get(campaign.id) || [],
+      logged_off_app: campaign.logged_off_app,
+      description: campaign.description,
     }));
 
   // Account managers, and anyone whose list is limited to one asset kind,

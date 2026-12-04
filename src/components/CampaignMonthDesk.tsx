@@ -6,12 +6,14 @@ import { StatusBadge } from "@/components/StatusBadge";
 import {
   MONTH_DESK_NEXT_MONTH_RULE,
   MONTH_DESK_THIS_MONTH_RULE,
+  countsTowardThisMonthDesk,
   deliverableText,
   sortDeskCards,
   type MonthDeskCard,
   type MonthDeskFolder,
   type MonthDeskTone,
 } from "@/lib/campaign-month-desk";
+import type { DeskExtra } from "@/lib/campaign-month-desk-actions";
 import { formatPacificSend, isValidPeriod } from "@/lib/period";
 
 type SummaryCard = Omit<MonthDeskCard, "months">;
@@ -22,6 +24,8 @@ type DeskPayload = {
   canSetTarget: boolean;
   canArchive?: boolean;
   archived?: boolean;
+  canMarkDone?: boolean;
+  extras?: DeskExtra[];
   rules: { thisMonth: string; nextMonth: string };
   clients?: SummaryCard[];
   client?: MonthDeskCard;
@@ -115,12 +119,35 @@ function ProgressFigure({
         >
           <span className={`cmd-meter-fill ${toneClass(tone)}`} style={{ width: `${pct}%` }} />
         </div>
-      ) : (
-        <p className="cmd-rule">{rule}</p>
-      )}
-      {target > 0 ? <p className="cmd-rule">{rule}</p> : null}
+      ) : null}
     </div>
   );
+}
+
+function daysLeftIn(period: string): number {
+  const [y, m] = period.split("-").map(Number);
+  if (!y || !m) return 0;
+  const now = new Date();
+  const thisPeriod = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  if (period !== thisPeriod) return 0;
+  const last = new Date(y, m, 0).getDate();
+  return Math.max(0, last - now.getDate() + 1);
+}
+
+function shortDay(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/** Done this month, or still open. Older finished extras drop off the list. */
+function extraIsCurrent(extra: DeskExtra): boolean {
+  if (!extra.done) return true;
+  if (!extra.completedAt) return false;
+  const done = new Date(extra.completedAt);
+  const now = new Date();
+  return done.getFullYear() === now.getFullYear() && done.getMonth() === now.getMonth();
 }
 
 function ClientMark({ name, logoUrl }: { name: string; logoUrl: string | null }) {
@@ -166,6 +193,14 @@ export function CampaignMonthDesk() {
   const [logoNote, setLogoNote] = useState("");
   const [savingLogo, setSavingLogo] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const [canMarkDone, setCanMarkDone] = useState(false);
+  const [extras, setExtras] = useState<DeskExtra[]>([]);
+  const [markKey, setMarkKey] = useState("");
+  const [markTitle, setMarkTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [extraTitle, setExtraTitle] = useState("");
+  const [extraKind, setExtraKind] = useState<"deliverable" | "automation">("deliverable");
 
   const loadSummary = useCallback(async () => {
     const archived = listing === "archived";
@@ -185,6 +220,7 @@ export function CampaignMonthDesk() {
     setCards(data.clients || []);
     setCanSetTarget(Boolean(data.canSetTarget));
     setCanArchive(Boolean(data.canArchive));
+    setCanMarkDone(Boolean(data.canMarkDone));
     setLoading(false);
   }, [listing]);
 
@@ -201,6 +237,8 @@ export function CampaignMonthDesk() {
     }
     const data = (await res.json()) as DeskPayload;
     setDetail(data.client || null);
+    setExtras(data.extras || []);
+    setCanMarkDone(Boolean(data.canMarkDone));
     setClientArchived(Boolean(data.archived));
     setConfirmArchive(false);
     setCanSetTarget(Boolean(data.canSetTarget));
@@ -234,6 +272,69 @@ export function CampaignMonthDesk() {
     const matched = q ? cards.filter((card) => card.name.toLowerCase().includes(q)) : cards;
     return sortDeskCards(matched, listing === "name" ? "name" : "attention");
   }, [cards, query, listing]);
+
+  async function deskAction(body: Record<string, unknown>): Promise<boolean> {
+    setBusy(true);
+    setActionError("");
+    const res = await fetch("/api/campaigns/month-desk/actions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) {
+      setActionError(typeof data.error === "string" ? data.error : "That did not save. Try again.");
+      return false;
+    }
+    return true;
+  }
+
+  async function markEmailDone(clientId: string, key: string) {
+    const ok = await deskAction({ action: "mark_email", clientId, title: markTitle });
+    if (!ok) return;
+    setMarkKey("");
+    setMarkTitle("");
+    await loadSummary();
+    if (clientKey === key) await loadDetail(key);
+  }
+
+  async function undoEmailDone(campaignId: string) {
+    if (!detail?.id) return;
+    const ok = await deskAction({ action: "undo_email", clientId: detail.id, campaignId });
+    if (!ok) return;
+    await loadSummary();
+    await loadDetail(detail.key);
+  }
+
+  async function toggleExtra(extra: DeskExtra) {
+    if (!detail?.id) return;
+    setExtras((list) =>
+      list.map((item) => (item.id === extra.id ? { ...item, done: !extra.done } : item))
+    );
+    // Reload either way: on success to pick up the done date, on failure to
+    // put the checkbox back.
+    await deskAction({
+      action: "toggle_extra",
+      clientId: detail.id,
+      todoId: extra.id,
+      done: !extra.done,
+    });
+    await loadDetail(detail.key);
+  }
+
+  async function addExtra() {
+    if (!detail?.id || !extraTitle.trim()) return;
+    const ok = await deskAction({
+      action: "add_extra",
+      clientId: detail.id,
+      kind: extraKind,
+      title: extraTitle,
+    });
+    if (!ok) return;
+    setExtraTitle("");
+    await loadDetail(detail.key);
+  }
 
   function openClient(key: string) {
     setClientKey(key);
@@ -400,6 +501,213 @@ export function CampaignMonthDesk() {
     return selected || detail.months[0] || null;
   }, [detail, month]);
 
+  function renderTracker(card: MonthDeskCard) {
+    const current = card.months.find((item) => item.role === "current");
+    const rows = current?.campaigns || [];
+    const done = rows.filter((row) => countsTowardThisMonthDesk(row.status, row.approved_channel));
+    const open = rows.filter((row) => !countsTowardThisMonthDesk(row.status, row.approved_channel));
+    const target = card.target;
+    const empty = Math.max(0, target - done.length - open.length);
+    const daysLeft = daysLeftIn(card.thisMonth.period);
+    const shownExtras = extras.filter(extraIsCurrent);
+    const extrasDone = shownExtras.filter((extra) => extra.done).length;
+    const canEdit = canMarkDone && Boolean(card.id);
+    const markFormOpen = markKey === `detail:${card.key}`;
+    const status =
+      target <= 0
+        ? "No monthly target set"
+        : done.length >= target
+          ? "All done for the month"
+          : `${target - done.length} still to go`;
+
+    return (
+      <section className="cmd-track" aria-label={`${card.thisMonth.label} checklist`}>
+        <header className="cmd-track-head">
+          <div>
+            <p className="eyebrow">This month</p>
+            <h3 className="h2">
+              {card.thisMonth.label}: {deliverableText(done.length, target)} done
+            </h3>
+          </div>
+          <p className={`cmd-track-status ${toneClass(card.thisMonth.tone)}`}>
+            {status}
+            {daysLeft > 0 && target > done.length
+              ? `, ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`
+              : ""}
+          </p>
+        </header>
+        {actionError ? <p className="error">{actionError}</p> : null}
+
+        <ul className="cmd-checks" aria-label="Emails this month">
+          {done.map((row) => (
+            <li key={row.emailId ? `${row.id}:${row.emailId}` : row.id} className="cmd-check is-done">
+              <span className="cmd-box is-done" aria-hidden="true">✓</span>
+              <span className="cmd-check-body">
+                {row.markedDone ? (
+                  <span className="cmd-check-title">{row.title}</span>
+                ) : (
+                  <Link href={`/admin/campaigns/${row.id}`} className="cmd-check-title">
+                    {row.title}
+                  </Link>
+                )}
+                <span className="cmd-check-meta">
+                  {row.markedDone ? row.note || "Marked done by hand" : "Counted from the campaign"}
+                </span>
+              </span>
+              {row.markedDone && canEdit ? (
+                <button
+                  type="button"
+                  className="cmd-link-btn"
+                  disabled={busy}
+                  onClick={() => void undoEmailDone(row.id)}
+                >
+                  Undo
+                </button>
+              ) : (
+                <StatusBadge status={row.status} approvedChannel={row.approved_channel} />
+              )}
+            </li>
+          ))}
+          {open.map((row) => (
+            <li key={row.emailId ? `${row.id}:${row.emailId}` : row.id} className="cmd-check">
+              <span className="cmd-box" aria-hidden="true" />
+              <span className="cmd-check-body">
+                <Link href={`/admin/campaigns/${row.id}`} className="cmd-check-title">
+                  {row.title}
+                </Link>
+                <span className="cmd-check-meta">Counts once the client approves</span>
+              </span>
+              <StatusBadge status={row.status} approvedChannel={row.approved_channel} />
+            </li>
+          ))}
+          {Array.from({ length: empty }).map((_, index) => (
+            <li key={`empty-${index}`} className="cmd-check is-empty">
+              <span className="cmd-box" aria-hidden="true" />
+              <span className="cmd-check-body">
+                <span className="cmd-check-title">
+                  Email {done.length + open.length + index + 1}
+                </span>
+                <span className="cmd-check-meta">Nothing filed yet</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+
+        {canEdit ? (
+          markFormOpen ? (
+            <form
+              className="cmd-mark-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void markEmailDone(card.id!, card.key);
+              }}
+            >
+              <input
+                type="text"
+                autoFocus
+                value={markTitle}
+                maxLength={200}
+                placeholder="What went out? (optional)"
+                aria-label="Name of the email that went out"
+                onChange={(e) => setMarkTitle(e.target.value)}
+              />
+              <button type="submit" className="btn btn-sm" disabled={busy}>
+                {busy ? "Saving…" : "Mark done"}
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMarkKey("")}>
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm cmd-mark-btn"
+              onClick={() => {
+                setMarkKey(`detail:${card.key}`);
+                setMarkTitle("");
+              }}
+            >
+              Mark an email done
+            </button>
+          )
+        ) : null}
+        <p className="cmd-hint">
+          For an email that went out without a campaign in the app. It counts
+          toward this month as soon as you save it.
+        </p>
+
+        <div className="cmd-extras">
+          <h4>
+            Extras and automations
+            {shownExtras.length > 0 ? (
+              <span className="cmd-extras-count">
+                {extrasDone} of {shownExtras.length} done
+              </span>
+            ) : null}
+          </h4>
+          {shownExtras.length === 0 ? (
+            <p className="muted">Nothing extra owed right now.</p>
+          ) : (
+            <ul className="cmd-checks">
+              {shownExtras.map((extra) => (
+                <li key={extra.id} className={`cmd-check ${extra.done ? "is-done" : ""}`}>
+                  <label className="cmd-check-label">
+                    <input
+                      type="checkbox"
+                      checked={extra.done}
+                      disabled={!canEdit || busy}
+                      onChange={() => void toggleExtra(extra)}
+                    />
+                    <span className="cmd-check-body">
+                      <span className="cmd-check-title">{extra.title}</span>
+                      <span className="cmd-check-meta">
+                        {extra.kind === "automation" ? "Automation" : "Extra deliverable"}
+                        {extra.done && extra.completedAt
+                          ? `, done ${shortDay(extra.completedAt)}`
+                          : ""}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          {canEdit ? (
+            <form
+              className="cmd-mark-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void addExtra();
+              }}
+            >
+              <select
+                value={extraKind}
+                aria-label="Kind of item"
+                onChange={(e) =>
+                  setExtraKind(e.target.value === "automation" ? "automation" : "deliverable")
+                }
+              >
+                <option value="deliverable">Extra deliverable</option>
+                <option value="automation">Automation</option>
+              </select>
+              <input
+                type="text"
+                value={extraTitle}
+                maxLength={200}
+                placeholder="Add something they are owed"
+                aria-label="Name of the item"
+                onChange={(e) => setExtraTitle(e.target.value)}
+              />
+              <button type="submit" className="btn btn-sm" disabled={busy || !extraTitle.trim()}>
+                Add
+              </button>
+            </form>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
+
   if (clientKey) {
     const folder = openFolder;
     const rule =
@@ -536,6 +844,8 @@ export function CampaignMonthDesk() {
         {!detail ? (
           <p className="muted">Loading…</p>
         ) : (
+          <>
+          {!clientArchived ? renderTracker(detail) : null}
           <div className="cmd-folders-layout">
             <div className="cmd-folders" aria-label="Months">
               <label className="cmd-jump">
@@ -630,6 +940,7 @@ export function CampaignMonthDesk() {
               )}
             </section>
           </div>
+          </>
         )}
       </div>
     );
@@ -668,8 +979,13 @@ export function CampaignMonthDesk() {
           </select>
         </label>
       </div>
+      <p className="cmd-legend">
+        This month counts once the client approves. Next month counts once it
+        goes to internal review.
+      </p>
 
       {error ? <p className="error">{error}</p> : null}
+      {actionError && !clientKey ? <p className="error">{actionError}</p> : null}
       {loading ? (
         <p className="muted">Loading…</p>
       ) : visibleCards.length === 0 ? (
@@ -760,6 +1076,54 @@ export function CampaignMonthDesk() {
                         onClick={() => setConfirmUnarchiveId(card.id!)}
                       >
                         Unarchive
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+                {listing !== "archived" &&
+                canMarkDone &&
+                card.id &&
+                card.target > 0 &&
+                card.thisMonth.done < card.target ? (
+                  <div className="snap-pick-card-foot cmd-card-foot">
+                    {markKey === card.key ? (
+                      <form
+                        className="cmd-mark-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void markEmailDone(card.id!, card.key);
+                        }}
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={markTitle}
+                          maxLength={200}
+                          placeholder="What went out? (optional)"
+                          aria-label={`Name of the email that went out for ${card.name}`}
+                          onChange={(e) => setMarkTitle(e.target.value)}
+                        />
+                        <button type="submit" className="cmd-set-target" disabled={busy}>
+                          {busy ? "Saving…" : "Mark done"}
+                        </button>
+                        <button
+                          type="button"
+                          className="cmd-set-target"
+                          onClick={() => setMarkKey("")}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="cmd-set-target"
+                        onClick={() => {
+                          setMarkKey(card.key);
+                          setMarkTitle("");
+                        }}
+                      >
+                        Mark one done
                       </button>
                     )}
                   </div>

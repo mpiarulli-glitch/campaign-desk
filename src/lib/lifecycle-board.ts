@@ -365,6 +365,8 @@ export interface OffAppCampaignInput {
   /** YYYY-MM-DD. Clamped onto this card's month so the send lands on this board. */
   sentOn?: string;
   status?: "sent" | "approved";
+  /** Replaces the default description, e.g. who marked it done and where. */
+  note?: string;
 }
 
 /**
@@ -396,7 +398,8 @@ export function logOffAppCampaign(
       title,
       clientName: client.name,
       clientId: client.id,
-      description: "Logged off-app. Completed outside Campaign Desk.",
+      description:
+        (input.note || "").trim() || "Logged off-app. Completed outside Campaign Desk.",
       htmlContent: "<p>Logged off-app — no copy in Campaign Desk.</p>",
       emailTitle: title,
     });

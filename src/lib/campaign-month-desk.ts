@@ -93,6 +93,10 @@ export type MonthDeskCampaignInput = CountsForMonthInput & {
   emails?: MonthDeskEmailInput[];
   /** Send time to show for this email. It does not choose the month. */
   row_send_at?: string | null;
+  /** 1 when someone marked this done by hand (work done outside the app). */
+  logged_off_app?: number | boolean | null;
+  /** Campaign description. Only surfaced for rows marked done by hand. */
+  description?: string | null;
 };
 
 export type MonthDeskClientInput = {
@@ -129,6 +133,10 @@ export type MonthDeskCampaign = {
   approved_channel: string | null;
   sendAt: string | null;
   period: string;
+  /** Marked done by hand from the Clients view or the Lifecycle hub. */
+  markedDone: boolean;
+  /** Who marked it and when, for rows marked done by hand. */
+  note: string | null;
 };
 
 export type MonthDeskFolderRole = "next" | "later" | "current" | "past";
@@ -548,6 +556,8 @@ export function buildMonthDesk(input: {
                 nowIso
               ).at,
           period: month,
+          markedDone: Boolean(row.logged_off_app),
+          note: row.logged_off_app ? (row.description || "").trim() || null : null,
         }))
         .sort((a, b) => {
           if (a.sendAt === b.sendAt) return a.title.localeCompare(b.title);

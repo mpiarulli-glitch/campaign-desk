@@ -66,7 +66,7 @@ function clientCategory(client: Pick<RevClient, "tier" | "business_model">): str
   return businessModelLabel(client.business_model);
 }
 
-function hubDescription(input: {
+export function hubDescription(input: {
   quota: number;
   delivered: number;
   remaining: number;
@@ -79,10 +79,10 @@ function hubDescription(input: {
   if (input.quota > 0) {
     const base =
       input.delivered === 0
-        ? "No emails sent for client approval this month yet."
+        ? "No emails done this month yet."
         : input.delivered === 1
-          ? "1 email sent for client approval this month."
-          : `${input.delivered} emails sent for client approval this month.`;
+          ? "1 email done this month."
+          : `${input.delivered} emails done this month.`;
     if (input.pace === "behind") {
       return input.remaining === 1
         ? `${base} 1 still owed against contract.`

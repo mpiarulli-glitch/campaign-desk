@@ -376,7 +376,7 @@ function ClientCards({
                         aria-valuemin={0}
                         aria-valuemax={c.quota}
                         aria-valuenow={c.delivered}
-                        aria-label={`${c.delivered} of ${c.quota} emails sent for approval`}
+                        aria-label={`${c.delivered} of ${c.quota} emails done this month`}
                       >
                         <div className="lh-pick-bar-fill" style={{ width: `${pct}%` }} />
                       </div>
@@ -838,16 +838,20 @@ function ClientDetail({
               <strong>{client.delivered}</strong>
               <span> of {client.quota}</span>
             </p>
-            <p className="lh-quota-label">campaign emails sent for client approval</p>
+            <p className="lh-quota-label">campaign emails done this month</p>
             <div className={`lh-bar is-${client.pace}`}>
               <div className="lh-bar-fill" style={{ width: `${emailPct}%` }} />
             </div>
             <p className="lh-card-note">
               {client.pace === "met"
-                ? "Contract met — counted once those emails were sent to the client for approval. Automations don’t count."
+                ? "Contract met for the month. Automations do not count toward it."
                 : client.remaining === 1
-                  ? "1 campaign email still owed. Counted once sent to the client for approval."
-                  : `${client.remaining} campaign emails still owed. Counted once sent to the client for approval.`}
+                  ? "1 campaign email still owed this month."
+                  : `${client.remaining} campaign emails still owed this month.`}{" "}
+              Same count as Campaigns, Clients view.{" "}
+              <Link href={`/admin/campaigns?view=clients&client=${encodeURIComponent(client.id)}`}>
+                Track it there
+              </Link>
             </p>
             {automations.length > 0 ? (
               <p className="lh-card-note">

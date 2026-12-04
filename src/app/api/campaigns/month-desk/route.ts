@@ -11,6 +11,8 @@ import {
   loadArchivedClientDesk,
   loadCampaignMonthDesk,
 } from "@/lib/campaign-month-desk-load";
+import { canMarkDeskDone } from "@/lib/campaign-month-desk-access";
+import { listDeskExtras } from "@/lib/campaign-month-desk-actions";
 import { scheduleMissingClientLogos } from "@/lib/client-logo-fetch";
 import {
   MONTH_DESK_NEXT_MONTH_RULE,
@@ -41,6 +43,7 @@ export async function GET(request: Request) {
   const canArchive = await isAdminAuthenticated();
   const canSetTarget =
     !accountManagerViewerSlug(session) && (await can("tool.client_edit"));
+  const canMarkDone = await canMarkDeskDone();
   const params = new URL(request.url).searchParams;
   const clientKey = params.get("client");
   const archivedOnly = params.get("archived") === "1";
@@ -67,6 +70,8 @@ export async function GET(request: Request) {
       canSetTarget,
       canArchive,
       archived,
+      canMarkDone: canMarkDone && !archived,
+      extras: client.id ? listDeskExtras(client.id) : [],
       rules: {
         thisMonth: MONTH_DESK_THIS_MONTH_RULE,
         nextMonth: MONTH_DESK_NEXT_MONTH_RULE,
@@ -86,6 +91,7 @@ export async function GET(request: Request) {
     canSetTarget,
     canArchive,
     archived: archivedOnly,
+    canMarkDone: canMarkDone && !archivedOnly,
     rules: {
       thisMonth: MONTH_DESK_THIS_MONTH_RULE,
       nextMonth: MONTH_DESK_NEXT_MONTH_RULE,

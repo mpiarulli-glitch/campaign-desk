@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { can, getSession } from "@/lib/auth";
 import { addClientToHub, buildLifecycleHub } from "@/lib/lifecycle-hub";
+import { withDeskCounts } from "@/lib/lifecycle-hub-desk-count";
 import { isEmailPlatform, isYmd } from "@/lib/email-launch";
 import { isValidPeriod } from "@/lib/period";
 
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const periodParam = url.searchParams.get("period");
   const period = isValidPeriod(periodParam) ? periodParam : undefined;
-  return NextResponse.json(buildLifecycleHub(period));
+  return NextResponse.json(withDeskCounts(buildLifecycleHub(period)));
 }
 
 export async function POST(request: Request) {
@@ -48,5 +49,5 @@ export async function POST(request: Request) {
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
   }
-  return NextResponse.json(buildLifecycleHub(period));
+  return NextResponse.json(withDeskCounts(buildLifecycleHub(period)));
 }
