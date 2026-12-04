@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isAdminAuthenticated } from "@/lib/auth";
+import { isProductionAuthenticated } from "@/lib/auth";
 import { appDateTime } from "@/lib/cadence";
 import { getSend } from "@/lib/calendar";
 import { getRevClient } from "@/lib/revenue";
@@ -13,8 +13,9 @@ import { isRealDate } from "@/lib/scheduling-rules";
 // production schedule. The log and edit forms use this to stop offering those
 // starts. A failed read comes back with every slot blocked.
 
+// Read-only, so anyone who can book a shoot can check the crew's day first.
 export async function GET(request: Request) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await isProductionAuthenticated())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const url = new URL(request.url);

@@ -129,14 +129,27 @@ export async function GET() {
 }
 
 // Logs a production that was booked outside the app, or (when outOfCycle is
-// set) books an extra shoot for a client who's fallen behind. Admin only:
-// the manual path can backdate a production and move the client's cadence
-// anchor, and the out-of-cycle path skips the cadence link entirely.
+// set) books an extra shoot for a client who's fallen behind.
+//
+// Anyone with production access can book a shoot from today forward. The two
+// moves that rewrite history stay admin-only: logging a past or already-
+// happened production, and moving the client's cadence anchor (which reshapes
+// every future window).
 export async function POST(request: Request) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await isProductionAuthenticated())) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const body = await request.json().catch(() => ({}));
+  if (!(await isAdminAuthenticated())) {
+    const date = typeof body.date === "string" ? body.date : "";
+    if (body.status === "sent" || (date && date < todayYmd())) {
+      return NextResponse.json(
+        { error: "Only an admin can log a production that already happened." },
+        { status: 403 }
+      );
+    }
+    body.advanceAnchor = false;
+  }
   const clientId = typeof body.clientId === "string" ? body.clientId : "";
   if (!clientId) {
     return NextResponse.json({ error: "Pick a client." }, { status: 400 });
