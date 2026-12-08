@@ -293,6 +293,10 @@ export interface CampaignEmail {
   delay_ms: number;
   html_content_b: string;
   ab_hypothesis: string;
+  // Null until someone sets it. The editor shows 50 as the starting split.
+  ab_split_pct: number | null;
+  // clicks or opens. Clicks is the default winner.
+  ab_winning_metric: string;
   // Pacific send instant as UTC ISO. Packages with more than one email
   // schedule each item, not the whole campaign as a single blast.
   scheduled_send_at: string | null;
@@ -342,6 +346,8 @@ export interface Comment {
   quote_ordinal: number | null;
   resolved: number;
   channel: ReviewChannel;
+  // Which version of the email this comment was left on. 'a' for a normal email.
+  variant: string;
   created_at: string;
 }
 
@@ -351,6 +357,8 @@ export interface CampaignVersion {
   email_id: string | null;
   html_content: string;
   note: string;
+  // 'a' or 'b'. History for an A/B email is shown per open tab.
+  variant: string;
   created_at: string;
 }
 
@@ -4216,6 +4224,58 @@ function migrate(database: Database.Database) {
     database.exec(
       `ALTER TABLE campaign_emails ADD COLUMN ab_hypothesis TEXT NOT NULL DEFAULT ''`
     );
+  }
+  // Split and winner live here, not in the startup CREATE TABLE. An index or
+  // column added only in that block is a no-op on a database that already
+  // exists, and an index on a column migrate has not added yet takes the
+  // process down at boot.
+  const emailAbSetupCols = tableColumns(database, "campaign_emails");
+  if (emailAbSetupCols.length && !emailAbSetupCols.includes("ab_split_pct")) {
+    database.exec(`ALTER TABLE campaign_emails ADD COLUMN ab_split_pct INTEGER`);
+  }
+  if (emailAbSetupCols.length && !emailAbSetupCols.includes("ab_winning_metric")) {
+    database.exec(
+      `ALTER TABLE campaign_emails ADD COLUMN ab_winning_metric TEXT NOT NULL DEFAULT 'clicks'`
+    );
+  }
+
+  const commentVariantCols = tableColumns(database, "comments");
+  if (commentVariantCols.length && !commentVariantCols.includes("variant")) {
+    database.exec(
+      `ALTER TABLE comments ADD COLUMN variant TEXT NOT NULL DEFAULT 'a'`
+    );
+  }
+  const versionVariantCols = tableColumns(database, "campaign_versions");
+  const addedVersionVariant =
+    versionVariantCols.length > 0 && !versionVariantCols.includes("variant");
+  if (addedVersionVariant) {
+    database.exec(
+      `ALTER TABLE campaign_versions ADD COLUMN variant TEXT NOT NULL DEFAULT 'a'`
+    );
+  }
+  if (
+    addedVersionVariant ||
+    (versionVariantCols.length > 0 && versionVariantCols.includes("variant"))
+  ) {
+    database.exec(
+      `UPDATE campaign_versions
+          SET variant = 'b'
+        WHERE note = 'Version B updated'
+          AND IFNULL(variant, 'a') != 'b'`
+    );
+    database.exec(`
+      CREATE INDEX IF NOT EXISTS idx_versions_campaign_email_variant
+        ON campaign_versions(campaign_id, email_id, variant)
+    `);
+  }
+  if (
+    commentVariantCols.includes("variant") ||
+    (commentVariantCols.length > 0 && !commentVariantCols.includes("variant"))
+  ) {
+    database.exec(`
+      CREATE INDEX IF NOT EXISTS idx_comments_campaign_email_variant
+        ON comments(campaign_id, email_id, variant)
+    `);
   }
 
   const bcMsgCols = tableColumns(database, "basecamp_client_messages");

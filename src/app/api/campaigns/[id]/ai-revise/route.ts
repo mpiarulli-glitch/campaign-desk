@@ -3,6 +3,7 @@ import { can } from "@/lib/auth";
 import { reviseEmailWithGrok, continueRevisionWithGrok } from "@/lib/ai-revise";
 import type { ChatMessage } from "@/lib/ai-revise";
 import { quotedFeedback } from "@/lib/copy-quote";
+import { parseVariant, type AbVariant } from "@/lib/ab-test";
 import {
   getCampaignById,
   getEmailById,
@@ -32,6 +33,11 @@ export async function POST(request: Request, { params }: Params) {
   const revisedHtml =
     typeof body.revisedHtml === "string" ? body.revisedHtml : "";
   const feedbackOverride = typeof body.feedback === "string" && body.feedback.trim() ? body.feedback.trim() : "";
+  const variant: AbVariant = parseVariant(body.variant);
+
+  function sourceHtml(email: { html_content: string; html_content_b?: string | null }) {
+    return variant === "b" ? email.html_content_b || "" : email.html_content;
+  }
 
   // Apply a previously generated revision
   if (apply) {
@@ -47,13 +53,16 @@ export async function POST(request: Request, { params }: Params) {
       return NextResponse.json({ error: "Email not found" }, { status: 404 });
     }
 
-    const updated = updateEmail(emailId, {
-      htmlContent: revisedHtml,
-      versionNote:
-        typeof body.versionNote === "string" && body.versionNote.trim()
-          ? body.versionNote.trim()
-          : "AI revision with Grok",
-    });
+    const versionNote =
+      typeof body.versionNote === "string" && body.versionNote.trim()
+        ? body.versionNote.trim()
+        : "AI revision with Grok";
+    const updated = updateEmail(
+      emailId,
+      variant === "b"
+        ? { htmlContentB: revisedHtml, versionNote }
+        : { htmlContent: revisedHtml, versionNote }
+    );
 
     if (commentId) {
       setCommentResolved(commentId, true);
@@ -88,7 +97,7 @@ export async function POST(request: Request, { params }: Params) {
 
     try {
       const result = await continueRevisionWithGrok(
-        email.html_content,
+        sourceHtml(email),
         email.title,
         history,
         newFeedback
@@ -141,7 +150,7 @@ export async function POST(request: Request, { params }: Params) {
 
   try {
     const result = await reviseEmailWithGrok({
-      html: targetEmail.html_content,
+      html: sourceHtml(targetEmail),
       feedback: feedbackText,
       authorName: authorText,
       emailTitle: targetEmail.title,
@@ -150,7 +159,8 @@ export async function POST(request: Request, { params }: Params) {
     return NextResponse.json({
       emailId: targetEmail.id,
       commentId: comment.id,
-      originalHtml: targetEmail.html_content,
+      originalHtml: sourceHtml(targetEmail),
+      variant,
       revisedHtml: result.html,
       summary: result.summary,
       model: result.model,

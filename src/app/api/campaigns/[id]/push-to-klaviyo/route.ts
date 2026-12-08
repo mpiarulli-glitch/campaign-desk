@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
 import { getCampaignById, listEmailsWithSubjects } from "@/lib/campaigns";
 import { getRevClient } from "@/lib/revenue";
-import { renderAssetDoc } from "@/lib/asset-kinds";
+import { abPushReminder, emailIsAb, emailPushJobs } from "@/lib/ab-test";
 import {
   KlaviyoError,
   klaviyoKeyHint,
@@ -43,6 +43,11 @@ function candidates(campaignId: string) {
         e.subjects[0]?.subject ||
         "",
       hasSubject: e.subjects.length > 0,
+      hasVersionB: emailIsAb(e) && Boolean((e.html_content_b || "").trim()),
+      abSplitPct: e.ab_split_pct ?? null,
+      abWinningMetric: e.ab_winning_metric || "clicks",
+      abReminder:
+        emailIsAb(e) && (e.html_content_b || "").trim() ? abPushReminder(e) : "",
     }));
 }
 
@@ -129,26 +134,33 @@ export async function POST(request: Request, { params }: Params) {
     );
   }
 
-  const results: KlaviyoTemplatePush[] = [];
+  const results: Array<KlaviyoTemplatePush & { variant?: "a" | "b" }> = [];
   for (const email of chosen) {
-    const { html } = renderAssetDoc(email);
-    const name = `${r.campaign.title} - ${email.title}`.slice(0, 255);
-    try {
-      const out = await pushKlaviyoTemplate({ apiKey, name, html });
-      results.push({
-        emailId: email.id,
-        title: email.title,
-        ok: true,
-        templateId: out.id,
-        previewUrl: out.previewUrl,
-      });
-    } catch (err) {
-      results.push({
-        emailId: email.id,
-        title: email.title,
-        ok: false,
-        error: err instanceof Error ? err.message : "Push failed",
-      });
+    const jobs = emailPushJobs({
+      campaignTitle: r.campaign.title,
+      email,
+      nameLimit: 255,
+    });
+    for (const job of jobs) {
+      try {
+        const out = await pushKlaviyoTemplate({ apiKey, name: job.name, html: job.html });
+        results.push({
+          emailId: email.id,
+          title: job.title,
+          variant: job.variant,
+          ok: true,
+          templateId: out.id,
+          previewUrl: out.previewUrl,
+        });
+      } catch (err) {
+        results.push({
+          emailId: email.id,
+          title: job.title,
+          variant: job.variant,
+          ok: false,
+          error: err instanceof Error ? err.message : "Push failed",
+        });
+      }
     }
   }
 

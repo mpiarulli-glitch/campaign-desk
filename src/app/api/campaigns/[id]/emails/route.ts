@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseSplitPct, parseWinningMetric } from "@/lib/ab-test";
 import { coerceKind, coerceFormat, isBodyFormat } from "@/lib/asset-kinds";
 import { kindAllowedForCampaignScope } from "@/lib/people";
 import { canOrSync, sessionCampaignKind } from "@/lib/auth";
@@ -106,6 +107,8 @@ export async function POST(request: Request, { params }: Params) {
     delayMs,
     htmlContentB,
     abHypothesis,
+    abSplitPct: parseSplitPct(body.abSplitPct) ?? null,
+    abWinningMetric: parseWinningMetric(body.abWinningMetric) || "clicks",
   });
 
   return NextResponse.json({ email }, { status: 201 });
@@ -162,6 +165,8 @@ export async function PATCH(request: Request, { params }: Params) {
         : undefined,
     htmlContentB,
     abHypothesis,
+    abSplitPct: parseSplitPct(body.abSplitPct),
+    abWinningMetric: parseWinningMetric(body.abWinningMetric),
   });
 
   return NextResponse.json({ email });

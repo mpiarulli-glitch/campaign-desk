@@ -29,9 +29,15 @@ import {
   getCampaignById,
   listEmails,
   listFlowSteps,
+  listVersions,
   recordBasecampApproval,
   rememberBasecampApprovalCard,
 } from "@/lib/campaigns";
+import {
+  bStartedIdsFromVersions,
+  clientReviewBlockMessage,
+  emailIsAb,
+} from "@/lib/ab-test";
 import {
   campaignApprovalRevisionKey,
   APPROVAL_MESSAGE_MAX_CHARS,
@@ -67,6 +73,7 @@ function approvalState(id: string) {
     itemCount: emails.length,
     assetKinds: emails.map((email) => email.kind),
     channel: approvalChannelForAssets(emails.map((email) => email.kind)),
+    abEmailTitles: emails.filter((email) => emailIsAb(email)).map((email) => email.title),
   };
 
   // A missing contact is deliberately not listed. The send form picks the
@@ -235,6 +242,14 @@ export async function POST(request: Request, { params }: Params) {
       { error: `Missing ${state.missing.join(", ")}.` },
       { status: 400 }
     );
+  }
+
+  const clientBlock = clientReviewBlockMessage(
+    listEmails(id),
+    bStartedIdsFromVersions(listVersions(id))
+  );
+  if (clientBlock) {
+    return NextResponse.json({ error: clientBlock }, { status: 409 });
   }
 
   const body = await request.json().catch(() => ({}));

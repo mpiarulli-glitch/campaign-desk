@@ -12,11 +12,14 @@ type Candidate = {
   kind: string;
   subject: string;
   hasSubject: boolean;
+  hasVersionB?: boolean;
+  abReminder?: string;
 };
 
 type Result = {
   emailId: string;
   title: string;
+  variant?: "a" | "b";
   ok: boolean;
   templateId?: string;
   previewUrl?: string;
@@ -213,7 +216,7 @@ export function PushToKlaviyo({
             {results ? (
               <div className="pgh-results">
                 {results.map((r) => (
-                  <div key={r.emailId} className={`pgh-result ${r.ok ? "is-ok" : "is-bad"}`}>
+                  <div key={`${r.emailId}-${r.variant || "a"}`} className={`pgh-result ${r.ok ? "is-ok" : "is-bad"}`}>
                     <span className="pgh-result-name">{r.title}</span>
                     {r.ok ? (
                       r.previewUrl ? (
@@ -260,6 +263,12 @@ export function PushToKlaviyo({
                       <span className={`pgh-subject ${e.hasSubject ? "" : "is-fallback"}`}>
                         {e.hasSubject ? e.subject : `no subject set, will use "${e.title}"`}
                       </span>
+                      {e.hasVersionB ? (
+                        <span className="pgh-subject">
+                          Also pushes {campaignTitle} - {e.title} - B.
+                          {e.abReminder ? ` ${e.abReminder}` : ""}
+                        </span>
+                      ) : null}
                     </li>
                   ))}
                 </ul>

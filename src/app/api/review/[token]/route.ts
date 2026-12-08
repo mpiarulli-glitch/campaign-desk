@@ -10,6 +10,7 @@ import {
   listCommentsWithAttachments,
   listEmails,
   listEmailsWithSubjects,
+  listVersions,
   listFlowSteps,
   ensureAutomationFlow,
   setChosenSubject,
@@ -30,6 +31,12 @@ import { statusAfterReviewLinkView } from "@/lib/campaign-status";
 import { revisionAuthorForFeedback } from "@/lib/campaign-review-queue";
 import { sessionActor } from "@/lib/auth";
 import { publicSendScheduleForToken } from "@/lib/client-send-schedule";
+import {
+  bStartedIdsFromVersions,
+  clientReviewBlockMessage,
+  clientReviewVariantFields,
+  parseVariant,
+} from "@/lib/ab-test";
 
 async function feedbackAuthorSlug(authorName: string): Promise<string | null> {
   try {
@@ -131,7 +138,14 @@ function isFullName(name: string): boolean {
   return name.trim().split(/\s+/).filter(Boolean).length >= 2;
 }
 
-export async function GET(_request: Request, { params }: Params) {
+function externalReviewBlock(campaignId: string): string | null {
+  return clientReviewBlockMessage(
+    listEmails(campaignId),
+    bStartedIdsFromVersions(listVersions(campaignId))
+  );
+}
+
+export async function GET(request: Request, { params }: Params) {
   const { token } = await params;
   const match = getCampaignByAnyToken(token);
   if (!match) {
@@ -139,6 +153,13 @@ export async function GET(_request: Request, { params }: Params) {
   }
   const { channel } = match;
   const campaign = match.campaign;
+
+  if (channel === "external") {
+    const block = externalReviewBlock(campaign.id);
+    if (block) {
+      return NextResponse.json({ error: block }, { status: 409 });
+    }
+  }
 
   const next = statusAfterReviewLinkView(campaign.status, channel);
   if (next) {
@@ -178,16 +199,21 @@ export async function GET(_request: Request, { params }: Params) {
     })),
     open_comments: countOpenComments(fresh.id, e.id, countChannel),
     scheduled_send_at: plannedSend.get(e.id) ?? null,
+    ...clientReviewVariantFields(e),
   }));
   if (fresh.presentation === "automation") {
     ensureAutomationFlow(fresh.id);
   }
 
+  const variantParam = new URL(request.url).searchParams.get("variant");
+  const variant =
+    variantParam === "a" || variantParam === "b" ? variantParam : undefined;
+
   return NextResponse.json({
     campaign: publicCampaign(fresh, channel),
     emails,
     flow: listFlowSteps(fresh.id),
-    comments: listCommentsWithAttachments(fresh.id, undefined, countChannel).map(
+    comments: listCommentsWithAttachments(fresh.id, undefined, countChannel, variant).map(
       (c) => ({
         id: c.id,
         email_id: c.email_id,
@@ -199,6 +225,7 @@ export async function GET(_request: Request, { params }: Params) {
         quote_text: c.quote_text,
         quote_ordinal: c.quote_ordinal,
         resolved: c.resolved,
+        variant: c.variant === "b" ? "b" : "a",
         created_at: c.created_at,
         attachments: c.attachments,
         replies: c.replies,
@@ -215,6 +242,13 @@ export async function POST(request: Request, { params }: Params) {
   }
   const { channel } = match;
   const campaign = match.campaign;
+
+  if (channel === "external") {
+    const block = externalReviewBlock(campaign.id);
+    if (block) {
+      return NextResponse.json({ error: block }, { status: 409 });
+    }
+  }
 
   const body = await request.json().catch(() => ({}));
 
@@ -458,6 +492,7 @@ export async function POST(request: Request, { params }: Params) {
     quoteOrdinal: quoteText ? quoteOrdinal : null,
     channel,
     authorSlug: await feedbackAuthorSlug(authorName),
+    variant: parseVariant(body.variant),
   });
 
   for (const img of images) {

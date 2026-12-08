@@ -20,9 +20,11 @@ import {
 import { createTodo, getTodo, updateTodo, type TodoView } from "./todos";
 import {
   getCampaignById,
+  listEmails,
   applyOperatorCampaignStatus,
   recordInternalReviewTodo,
 } from "./campaigns";
+import { abVersionLines, emailIsAb } from "./ab-test";
 import { resolveCampaignClient } from "./campaign-card-sync";
 import { updateRevClient } from "./revenue";
 import { adminCampaignUrl, reviewUrl } from "./auth";
@@ -140,9 +142,11 @@ function blocksToHtml(text: string): string {
 export function internalReviewTodoMessageText(input: {
   reviewerName?: string;
   reviewUrl: string;
+  abEmailTitles?: string[];
 }): string {
   const first = firstNameOf(input.reviewerName || "");
   const greeting = first ? `@${first}` : "Hey";
+  const abLines = abVersionLines(input.abEmailTitles);
   return [
     `${greeting}, please review this campaign internally before it goes to the client.`,
     "",
@@ -152,6 +156,7 @@ export function internalReviewTodoMessageText(input: {
     "• Are the offers I've included appropriate?",
     "• Does this align with the overall strategy?",
     "",
+    ...(abLines.length ? [...abLines, ""] : []),
     "How to review in the app:",
     "",
     "1. Open the internal review link below.",
@@ -326,6 +331,12 @@ export function pickDefaultInternalReviewer(
   return byFirst.length === 1 ? byFirst[0] : null;
 }
 
+function abEmailTitles(campaignId: string): string[] {
+  return listEmails(campaignId)
+    .filter((email) => emailIsAb(email))
+    .map((email) => email.title);
+}
+
 export function internalReviewTodoContent(input: {
   campaignTitle: string;
   clientName: string;
@@ -333,11 +344,15 @@ export function internalReviewTodoContent(input: {
   reviewUrl: string;
   cc?: string;
   message?: string;
+  abEmailTitles?: string[];
 }): { title: string; description: string } {
   const who = input.clientName.trim() ? `${input.clientName.trim()}: ` : "";
   const text =
     (input.message || "").trim() ||
-    internalReviewTodoMessageText({ reviewUrl: input.reviewUrl });
+    internalReviewTodoMessageText({
+      reviewUrl: input.reviewUrl,
+      abEmailTitles: input.abEmailTitles,
+    });
   return {
     title: `Review ${who}${input.campaignTitle}`.slice(0, 999),
     description: internalReviewTodoHtmlFromText(text, input.mention, input.cc),
@@ -612,6 +627,7 @@ export async function sendCampaignForInternalReview(input: {
     ),
     reviewUrl: reviewUrl(campaign.magic_token),
     cc: await resolveSylviaMention(roster, identity),
+    abEmailTitles: abEmailTitles(campaign.id),
     message: (input.message || "").replace(/\r\n/g, "\n").trim() || undefined,
   });
   const dueOn = parseInternalReviewDueOn(input.dueOn);
@@ -880,6 +896,7 @@ export async function internalReviewState(
     message: internalReviewTodoMessageText({
       reviewerName: defaultReviewer?.name || "",
       reviewUrl: reviewUrl(campaign.magic_token),
+      abEmailTitles: abEmailTitles(campaign.id),
     }),
   };
 }
