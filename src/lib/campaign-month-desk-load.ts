@@ -120,6 +120,8 @@ export function loadCampaignMonthDesk(
       emails: deskEmails.get(campaign.id) || [],
       logged_off_app: campaign.logged_off_app,
       description: campaign.description,
+      sent_for_approval_at: campaign.basecamp_approval_sent_at,
+      archived_at: campaign.archived_at,
     }));
 
   // Account managers, and anyone whose list is limited to one asset kind,

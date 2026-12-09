@@ -10,7 +10,10 @@ import {
   SNAPSHOT_DEPARTMENT_SEED,
   SNAPSHOT_DEPARTMENT_SEED_KEY,
 } from "./snapshot-department-seed";
-import { SNAPSHOT_MET_STATUSES } from "./snapshot-status";
+import {
+  backfillDeliverableMetStamps,
+  backfillSnapshotSentForApproval,
+} from "./deliverable-met";
 import { inferDeliverableCadenceLabel, isExplicitlyRecurring } from "./snapshot-kind";
 import { addWeeks, mondayOf } from "./week";
 import { ensureBotActivitySchema } from "./bot-activity-schema";
@@ -3205,6 +3208,10 @@ function migrate(database: Database.Database) {
       `ALTER TABLE campaigns ADD COLUMN basecamp_approval_sent_at TEXT`
     );
   }
+  // Existing packages that already reached the client never stored the stamp.
+  // Fill it here, not in the CREATE TABLE block: that block does not alter a
+  // live database, and a failure there used to stop the rest of startup.
+  backfillDeliverableMetStamps(database);
   // The due date last put on the Deliverables card, so the send form opens on
   // what was actually sent rather than blank.
   if (!campaignCols.includes("basecamp_due_on")) {
@@ -3796,6 +3803,13 @@ function migrate(database: Database.Database) {
       `ALTER TABLE snapshot_entries ADD COLUMN basecamp_todos TEXT NOT NULL DEFAULT '[]'`
     );
   }
+  // When a weekly row was first sent for approval. A later revision keeps the
+  // stamp so the period still counts. Added in migrate(), not the bootstrap
+  // CREATE TABLE, so an existing database picks the column up.
+  if (snapEntryCols.length && !snapEntryCols.includes("sent_for_approval_at")) {
+    database.exec(`ALTER TABLE snapshot_entries ADD COLUMN sent_for_approval_at TEXT`);
+  }
+  if (snapEntryCols.length) backfillSnapshotSentForApproval(database);
 
   const snapWinCols = tableColumns(database, "snapshot_wins");
   if (snapWinCols.length && !snapWinCols.includes("week_start")) {
@@ -3869,7 +3883,9 @@ function migrate(database: Database.Database) {
     const upd = database.prepare(
       `UPDATE snapshot_entries SET week_start = ?, updated_at = ? WHERE id = ?`
     );
-    const met = new Set<string>(SNAPSHOT_MET_STATUSES);
+    // Frozen on purpose. Sent-for-approval joined the met set later; folding it
+    // into this every-boot rewrite would move old weekly rows.
+    const met = new Set<string>(["scheduled", "completed", "shared", "approved"]);
     for (const row of rows) {
       if (!met.has(row.status)) continue;
       let lastWk = 0;

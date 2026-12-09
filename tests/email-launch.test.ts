@@ -55,6 +55,9 @@ test("quota ticks at client approval, not internal review", () => {
   assert.equal(campaignReachedClient("approved"), true);
   assert.equal(campaignReachedClient("scheduled"), true);
   assert.equal(campaignReachedClient("sent"), true);
+  assert.equal(campaignReachedClient("needs_revisions_internal", null, "2026-10-01T00:00:00.000Z"), true);
+  assert.equal(campaignReachedClient("draft", null, "2026-10-01T00:00:00.000Z"), true);
+  assert.equal(campaignReachedClient("canceled", null, "2026-10-01T00:00:00.000Z"), false);
 });
 
 test("contact-suffix aliases are the same lifecycle account", () => {

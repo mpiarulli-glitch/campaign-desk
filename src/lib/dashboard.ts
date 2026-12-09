@@ -8,7 +8,6 @@ import {
   type CycleStatus,
   type Window,
 } from "./cadence";
-import { isSnapshotContractMet } from "./snapshot-status";
 import { deliverableOverview, getOrCreateToken as getOrCreateSnapshotToken, listWins } from "./snapshot";
 import { mondayOf } from "./week";
 import { aggregate, getRevClient, kpisForModel, listMetrics } from "./revenue";
@@ -281,7 +280,7 @@ export function getClientWorkboard(clientId: string): Workboard {
 
   try {
     for (const d of deliverableOverview(clientId)) {
-      const done = isSnapshotContractMet(d.status);
+      const done = d.met;
       // Route to a department floor by the work's name first (so e.g.
       // "Go-To-Market Marketing Strategy" lands on Strategy), falling back to
       // its snapshot category, then a General floor.
@@ -433,7 +432,7 @@ export function getClientDashboardData(clientId: string): ClientDashboardData | 
   const sentSends = db
     .prepare(`SELECT COUNT(*) AS c FROM scheduled_sends WHERE client_id = ? AND status = 'sent' AND send_date >= ?`)
     .get(client.id, weekStart) as { c: number };
-  const deliverablesDone = overview.filter((d) => isSnapshotContractMet(d.status)).length;
+  const deliverablesDone = overview.filter((d) => d.met).length;
 
   return {
     client: {

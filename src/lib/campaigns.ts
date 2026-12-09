@@ -1,4 +1,5 @@
 import { rowOmitsArchivedClient } from "./active-clients";
+import { countsAsDeliverableMet } from "./deliverable-met";
 import { nanoid } from "nanoid";
 import {
   getDb,
@@ -820,6 +821,23 @@ export function updateCampaign(
         ? updates.boardPeriod
         : null
       : existing.board_period;
+  // First time this package reaches the client, remember it. A later revision
+  // must not wipe the stamp, or the month's count would fall backwards.
+  // Moving the package to a different client clears the old send below.
+  const hadApprovalStamp = Boolean((existing.basecamp_approval_sent_at || "").trim());
+  const stampApproval =
+    !clientChanged &&
+    !hadApprovalStamp &&
+    (countsAsDeliverableMet({
+      status: existing.status,
+      approvedChannel: existing.approved_channel,
+      sentForApprovalAt: null,
+    }) ||
+      countsAsDeliverableMet({
+        status,
+        approvedChannel,
+        sentForApprovalAt: null,
+      }));
 
   db.prepare(
     `UPDATE campaigns
@@ -827,7 +845,11 @@ export function updateCampaign(
          basecamp_card_id = CASE WHEN ? THEN NULL ELSE basecamp_card_id END,
          basecamp_card_url = CASE WHEN ? THEN NULL ELSE basecamp_card_url END,
          basecamp_approval_revision = CASE WHEN ? THEN NULL ELSE basecamp_approval_revision END,
-         basecamp_approval_sent_at = CASE WHEN ? THEN NULL ELSE basecamp_approval_sent_at END,
+         basecamp_approval_sent_at = CASE
+           WHEN ? THEN NULL
+           WHEN ? THEN ?
+           ELSE basecamp_approval_sent_at
+         END,
          approval_thank_you_due_at = CASE WHEN ? THEN NULL ELSE approval_thank_you_due_at END,
          approval_thank_you_sent_at = CASE WHEN ? THEN NULL ELSE approval_thank_you_sent_at END,
          basecamp_followup_count = CASE WHEN ? THEN 0 ELSE basecamp_followup_count END,
@@ -855,6 +877,8 @@ export function updateCampaign(
     clientChanged ? 1 : 0,
     clientChanged ? 1 : 0,
     clientChanged ? 1 : 0,
+    stampApproval ? 1 : 0,
+    stampApproval ? ts : null,
     clientChanged ? 1 : 0,
     clientChanged ? 1 : 0,
     clientChanged ? 1 : 0,

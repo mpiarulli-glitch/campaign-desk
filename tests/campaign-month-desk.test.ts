@@ -29,7 +29,7 @@ describe("campaign month desk", () => {
     );
     assert.equal(
       MONTH_DESK_THIS_MONTH_RULE,
-      "This month counts once the client approves"
+      "This month counts once sent for client approval"
     );
     assert.deepEqual(MONTH_DESK_SENT_FOR_INTERNAL_APPROVAL, [
       "internal_review",
@@ -42,7 +42,15 @@ describe("campaign month desk", () => {
       "sent",
       "live",
     ]);
-    assert.deepEqual(MONTH_DESK_CLIENT_DONE_STATUSES, ["scheduled", "sent", "live"]);
+    assert.deepEqual(MONTH_DESK_CLIENT_DONE_STATUSES, [
+      "in_review",
+      "needs_changes",
+      "approved",
+      "scheduled",
+      "sent",
+      "live",
+      "completed",
+    ]);
   });
 
   test("next month counts from internal review onward, and flags only what is earlier", () => {
@@ -58,21 +66,36 @@ describe("campaign month desk", () => {
     assert.equal(needsApprovalByTheFirst("approved", "internal"), false);
   });
 
-  test("this month counts client approval, scheduled, sent, and live only", () => {
+  test("this month counts once sent for client approval, and later statuses too", () => {
+    assert.equal(countsTowardThisMonthDesk("in_review"), true);
+    assert.equal(countsTowardThisMonthDesk("needs_changes"), true);
     assert.equal(countsTowardThisMonthDesk("approved", "client"), true);
     assert.equal(countsTowardThisMonthDesk("approved", null), true);
     assert.equal(countsTowardThisMonthDesk("approved", ""), true);
     assert.equal(countsTowardThisMonthDesk("scheduled"), true);
     assert.equal(countsTowardThisMonthDesk("sent"), true);
     assert.equal(countsTowardThisMonthDesk("live"), true);
+    assert.equal(countsTowardThisMonthDesk("completed"), true);
 
     assert.equal(countsTowardThisMonthDesk("approved", "internal"), false);
     assert.equal(countsTowardThisMonthDesk("draft"), false);
     assert.equal(countsTowardThisMonthDesk("internal_review"), false);
     assert.equal(countsTowardThisMonthDesk("needs_revisions_internal"), false);
     assert.equal(countsTowardThisMonthDesk("revisions_made"), false);
-    assert.equal(countsTowardThisMonthDesk("in_review"), false);
-    assert.equal(countsTowardThisMonthDesk("needs_changes"), false);
+
+    assert.equal(
+      countsTowardThisMonthDesk("needs_revisions_internal", null, "2026-10-02T18:00:00.000Z"),
+      true
+    );
+    assert.equal(
+      countsTowardThisMonthDesk("draft", null, "2026-10-02T18:00:00.000Z"),
+      true
+    );
+    assert.equal(
+      countsTowardThisMonthDesk("in_review", null, "2026-10-02T18:00:00.000Z", true),
+      false
+    );
+    assert.equal(countsTowardThisMonthDesk("canceled", null, "2026-10-02T18:00:00.000Z"), false);
   });
 
   test("progress colors: green when complete, amber when partial, red only when this month is empty", () => {

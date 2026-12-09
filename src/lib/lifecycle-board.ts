@@ -24,9 +24,9 @@ import { createCampaign } from "./campaigns";
 import {
   campaignCountsTowardQuota,
   campaignReachedClient,
-  CLIENT_APPROVAL_STATUSES,
   sameLifecycleAccount,
 } from "./email-launch";
+import { campaignCountsAsDeliveredSql } from "./deliverable-met";
 import { APP_TIME_ZONE, currentPeriod, shiftPeriod } from "./period";
 import { rowOmitsArchivedClient } from "./active-clients";
 import { listRevClients, updateRevClient } from "./revenue";
@@ -95,15 +95,6 @@ function removedClientIds(period: string): Set<string> {
     .all(period) as Array<{ client_id: string }>;
   return new Set(rows.map((r) => r.client_id));
 }
-
-/**
- * A campaign counts toward the month's contracted volume once it has been
- * sent to the client for approval (`in_review`), not when Cassidy has it
- * (`internal_review`) and not only once it has gone out to the list (`sent`).
- * Later statuses still count: dropping `needs_changes` / `approved` /
- * `scheduled` / `sent` would make the number fall backwards after notes or send.
- */
-const DELIVERED_STATUSES: CampaignStatus[] = [...CLIENT_APPROVAL_STATUSES];
 
 export interface BoardCampaignItem {
   id: string;
@@ -261,10 +252,12 @@ export function listBoardCards(period: string): BoardCard[] {
   const namesToId = new Map(
     allClients.map((c) => [c.name.trim().toLowerCase(), c.id] as const)
   );
+  const deliveredSql = campaignCountsAsDeliveredSql("c");
   const campaignRows = db
     .prepare(
       `SELECT c.id, c.title, c.client_id, c.client_name, c.status, c.approved_channel, c.updated_at,
               c.magic_token, c.basecamp_card_id, c.logged_off_app, c.presentation, c.board_period,
+              c.basecamp_approval_sent_at,
               SUM(CASE WHEN e.kind = 'email' THEN 1 ELSE 0 END) AS email_count,
               SUM(CASE WHEN e.kind = 'sms'   THEN 1 ELSE 0 END) AS sms_count
          FROM campaigns c
@@ -272,8 +265,7 @@ export function listBoardCards(period: string): BoardCard[] {
            ON e.campaign_id = c.id AND e.kind IN ('email', 'sms')
         WHERE c.archived_at IS NULL
           AND ${rowOmitsArchivedClient("c.client_id", "c.client_name")}
-          AND c.status IN (${DELIVERED_STATUSES.map(() => "?").join(",")})
-          AND NOT (c.status = 'approved' AND ifnull(c.approved_channel, '') = 'internal')
+          AND ${deliveredSql.clause}
           AND (
             c.board_period = ?
             OR (c.board_period IS NULL AND strftime('%Y-%m', c.created_at) = ?)
@@ -281,7 +273,7 @@ export function listBoardCards(period: string): BoardCard[] {
         GROUP BY c.id
         HAVING COUNT(e.id) > 0`
     )
-    .all(...DELIVERED_STATUSES, period, period) as Array<{
+    .all(...deliveredSql.params, period, period) as Array<{
     id: string;
     title: string;
     client_id: string | null;
@@ -294,6 +286,7 @@ export function listBoardCards(period: string): BoardCard[] {
     logged_off_app: number;
     presentation: string | null;
     board_period: string | null;
+    basecamp_approval_sent_at: string | null;
     email_count: number;
     sms_count: number;
   }>;
@@ -316,7 +309,9 @@ export function listBoardCards(period: string): BoardCard[] {
       magicToken: r.magic_token,
       emailCount: r.email_count,
       smsCount: r.sms_count,
-      delivered: countsTowardQuota && campaignReachedClient(r.status, r.approved_channel),
+      delivered:
+        countsTowardQuota &&
+        campaignReachedClient(r.status, r.approved_channel, r.basecamp_approval_sent_at),
       countsTowardQuota,
       isAutomation,
       hasCard: Boolean(r.basecamp_card_id),
@@ -466,6 +461,7 @@ export function listAssignableCampaigns(cardId: string): AssignableCampaign[] {
   );
   const here = periodIndex(row.period);
   const db = getDb();
+  const deliveredSql = campaignCountsAsDeliveredSql("c");
   const candidates = db
     .prepare(
       `SELECT c.id, c.title, c.client_id, c.client_name, c.board_period, c.created_at,
@@ -476,12 +472,11 @@ export function listAssignableCampaigns(cardId: string): AssignableCampaign[] {
            ON e.campaign_id = c.id AND e.kind IN ('email', 'sms')
         WHERE c.archived_at IS NULL
           AND ${rowOmitsArchivedClient("c.client_id", "c.client_name")}
-          AND c.status IN (${DELIVERED_STATUSES.map(() => "?").join(",")})
-          AND NOT (c.status = 'approved' AND ifnull(c.approved_channel, '') = 'internal')
+          AND ${deliveredSql.clause}
         GROUP BY c.id
         HAVING COUNT(e.id) > 0`
     )
-    .all(...DELIVERED_STATUSES) as Array<{
+    .all(...deliveredSql.params) as Array<{
     id: string;
     title: string;
     client_id: string | null;

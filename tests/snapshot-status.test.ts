@@ -42,17 +42,25 @@ test("open vs behind-done status buckets", () => {
   assert.equal(SNAPSHOT_BEHIND_DONE_STATUSES.includes("canceled"), true);
   assert.equal(SNAPSHOT_BEHIND_DONE_STATUSES.includes("scheduled"), true);
   assert.equal(SNAPSHOT_BEHIND_DONE_STATUSES.includes("shared"), true);
-  assert.equal(SNAPSHOT_BEHIND_DONE_STATUSES.includes("sent_for_approval"), false);
+  assert.equal(SNAPSHOT_BEHIND_DONE_STATUSES.includes("sent_for_approval"), true);
 });
 
 test("contract-met statuses are the client-facing delivered states", () => {
-  assert.deepEqual(SNAPSHOT_MET_STATUSES, ["scheduled", "completed", "shared", "approved"]);
+  assert.deepEqual(SNAPSHOT_MET_STATUSES, [
+    "scheduled",
+    "completed",
+    "shared",
+    "approved",
+    "sent_for_approval",
+  ]);
   assert.equal(isSnapshotContractMet("scheduled"), true);
   assert.equal(isSnapshotContractMet("completed"), true);
   assert.equal(isSnapshotContractMet("shared"), true);
   assert.equal(isSnapshotContractMet("approved"), true);
-  assert.equal(isSnapshotContractMet("sent_for_approval"), false);
+  assert.equal(isSnapshotContractMet("sent_for_approval"), true);
+  assert.equal(isSnapshotContractMet("in_progress", "2026-03-02T12:00:00.000Z"), true);
   assert.equal(isSnapshotContractMet("canceled"), false);
+  assert.equal(isSnapshotContractMet("canceled", "2026-03-02T12:00:00.000Z"), false);
   assert.equal(isSnapshotContractMet("in_progress"), false);
   assert.equal(isSnapshotContractMet("not_started"), false);
 });

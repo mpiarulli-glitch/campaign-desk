@@ -424,7 +424,7 @@ test("contract fulfillment does not call an open period a miss", async (t) => {
     assert.equal(status.onTrack, true);
   });
 
-  await t.test("sent for approval is not delivered and still counts as a miss", () => {
+  await t.test("sent for approval meets the closed-period contract", () => {
     const id = client("per_sent");
     const d = olderDeliverable(id, "Monthly newsletter", "monthly");
     const lastMonth = snapshot.periodStartFor(
@@ -436,11 +436,28 @@ test("contract fulfillment does not call an open period a miss", async (t) => {
     snapshot.upsertEntry({ deliverableId: d.id, weekStart: lastMonth, status: "sent_for_approval" });
 
     const behind = snapshot.behindDeliverablesForClient(id);
-    assert.equal(behind.length, 1);
-    assert.equal(behind[0].status, "sent_for_approval");
+    assert.equal(behind.length, 0);
     const status = snapshot.contractStatus(id);
-    assert.equal(status.pct, 0);
-    assert.equal(status.onTrack, false);
+    assert.equal(status.pct, 100);
+    assert.equal(status.doneCount, 1);
+    assert.equal(status.onTrack, true);
+  });
+
+  await t.test("a revision after sent for approval still meets the closed period", () => {
+    const id = client("per_sent_revised");
+    const d = olderDeliverable(id, "Monthly newsletter", "monthly");
+    const lastMonth = snapshot.periodStartFor(
+      "monthly",
+      new Date(new Date().getFullYear(), new Date().getMonth() - 1, 15)
+        .toISOString()
+        .slice(0, 10)
+    );
+    snapshot.upsertEntry({ deliverableId: d.id, weekStart: lastMonth, status: "sent_for_approval" });
+    snapshot.upsertEntry({ deliverableId: d.id, weekStart: lastMonth, status: "in_progress" });
+
+    const behind = snapshot.behindDeliverablesForClient(id);
+    assert.equal(behind.length, 0);
+    assert.equal(snapshot.contractStatus(id).pct, 100);
   });
 
   await t.test("one-time shared work is treated as delivered in the overview", () => {

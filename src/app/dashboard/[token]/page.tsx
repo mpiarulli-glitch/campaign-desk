@@ -27,6 +27,7 @@ type DeliverableOverview = {
   category: string;
   name: string;
   status: string;
+  met?: boolean;
 };
 
 type Send = {
@@ -219,7 +220,7 @@ export default function ClientDashboardPage() {
   const todayYmdStr = ymd(today.getFullYear(), today.getMonth(), today.getDate());
 
   const snapshotDone = data?.snapshot.overview.filter((d) =>
-    isSnapshotContractMet(d.status)
+    d.met ?? isSnapshotContractMet(d.status)
   ).length ?? 0;
   const snapshotTotal = data?.snapshot.overview.length ?? 0;
 

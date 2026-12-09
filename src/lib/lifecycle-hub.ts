@@ -407,6 +407,7 @@ function campaignsByClient(
   const rows = getDb()
     .prepare(
       `SELECT c.id, c.client_id, c.client_name, c.title, c.status, c.approved_channel,
+              c.basecamp_approval_sent_at,
               c.updated_at, c.created_at, c.presentation, c.board_period,
               (SELECT COUNT(*) FROM campaign_emails e
                 WHERE e.campaign_id = c.id AND e.kind = 'email') AS email_count
@@ -437,6 +438,7 @@ function campaignsByClient(
     title: string;
     status: string;
     approved_channel: string | null;
+    basecamp_approval_sent_at: string | null;
     updated_at: string;
     created_at: string;
     presentation: string | null;
@@ -464,7 +466,9 @@ function campaignsByClient(
       emailCount: r.email_count,
       kind: counts ? "campaign" : "automation",
       countsTowardQuota: counts,
-      delivered: counts && campaignReachedClient(r.status, r.approved_channel),
+      delivered:
+        counts &&
+        campaignReachedClient(r.status, r.approved_channel, r.basecamp_approval_sent_at),
       countsOnPeriod:
         r.board_period === period ||
         (!r.board_period && r.created_at.slice(0, 7) === period),
