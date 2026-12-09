@@ -46,6 +46,13 @@ import { GoogleDocImport } from "@/components/GoogleDocImport";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import { AbVariantBar } from "@/components/AbVariantBar";
 import {
+  abSplitPct,
+  abWinningMetric,
+  bStartedIdsFromVersions,
+  clientReviewBlockMessage,
+  emailIsAb,
+} from "@/lib/ab-test";
+import {
   ASSET_KINDS,
   renderAssetDoc,
   kindLabel,
@@ -104,6 +111,7 @@ type Comment = {
   quote_ordinal: number | null;
   resolved: number;
   channel: "internal" | "external";
+  variant?: "a" | "b";
   created_at: string;
   attachments?: Attachment[];
   replies?: Reply[];
@@ -113,6 +121,7 @@ type Version = {
   id: string;
   email_id?: string | null;
   note: string;
+  variant?: "a" | "b" | string;
   created_at: string;
 };
 
@@ -188,6 +197,8 @@ type EmailItem = {
   delay_ms?: number;
   html_content_b?: string;
   ab_hypothesis?: string;
+  ab_split_pct?: number | null;
+  ab_winning_metric?: string;
   scheduled_send_at?: string | null;
   planned_send_at?: string | null;
   planned_send_source?: "email" | "calendar" | null;
@@ -394,6 +405,8 @@ export default function AdminCampaignPage() {
   const [htmlDraft, setHtmlDraft] = useState("");
   const [htmlDraftB, setHtmlDraftB] = useState("");
   const [abHypothesisDraft, setAbHypothesisDraft] = useState("");
+  const [abSplitDraft, setAbSplitDraft] = useState(50);
+  const [abMetricDraft, setAbMetricDraft] = useState<"clicks" | "opens">("clicks");
   const [previewVariant, setPreviewVariant] = useState<"a" | "b">("a");
   const [emailTitleDraft, setEmailTitleDraft] = useState("");
   const [versionNote, setVersionNote] = useState("");
@@ -427,6 +440,7 @@ export default function AdminCampaignPage() {
   const [aiChat, setAiChat] = useState<{
     commentId: string;
     emailId: string;
+    variant: "a" | "b";
     originalHtml: string;
     currentHtml: string;
     messages: Array<{ role: "user" | "assistant"; content: string }>;
@@ -572,7 +586,8 @@ export default function AdminCampaignPage() {
         setHtmlDraft(active.html_content);
         setHtmlDraftB(active.html_content_b || "");
         setAbHypothesisDraft(active.ab_hypothesis || "");
-        setPreviewVariant("a");
+        setAbSplitDraft(abSplitPct(active));
+        setAbMetricDraft(abWinningMetric(active));
         setEmailTitleDraft(active.title);
       }
     } catch {
@@ -1068,12 +1083,22 @@ export default function AdminCampaignPage() {
     return subs.find((s) => s.id === email.chosen_subject_id) || subs[0];
   }
 
+  const bStartedIds = useMemo(() => bStartedIdsFromVersions(versions), [versions]);
+  const activeIsAb = activeEmail ? emailIsAb(activeEmail, bStartedIds) : false;
+  const clientBlock = useMemo(
+    () => clientReviewBlockMessage(emails, bStartedIds),
+    [emails, bStartedIds]
+  );
+
   const emailComments = useMemo(
     () =>
-      comments.filter(
-        (c) => !activeEmail || c.email_id === activeEmail.id || !c.email_id
-      ),
-    [comments, activeEmail]
+      comments.filter((c) => {
+        const onEmail = !activeEmail || c.email_id === activeEmail.id || !c.email_id;
+        if (!onEmail) return false;
+        if (!activeIsAb) return true;
+        return (c.variant || "a") === previewVariant;
+      }),
+    [comments, activeEmail, activeIsAb, previewVariant]
   );
 
   const inlinePins = useMemo(
@@ -1087,6 +1112,24 @@ export default function AdminCampaignPage() {
     () => emailComments.filter(isCopyQuote),
     [emailComments]
   );
+
+  const visibleVersions = useMemo(() => {
+    if (!activeEmail || !activeIsAb) return versions;
+    return versions.filter(
+      (v) =>
+        (!v.email_id || v.email_id === activeEmail.id) &&
+        (v.variant || "a") === previewVariant
+    );
+  }, [versions, activeEmail, activeIsAb, previewVariant]);
+
+  function openForVariant(emailId: string, variant: "a" | "b") {
+    return comments.filter(
+      (c) =>
+        (c.email_id === emailId || !c.email_id) &&
+        !c.resolved &&
+        (c.variant || "a") === variant
+    ).length;
+  }
 
   const openCount = comments.filter((c) => !c.resolved).length;
   const openOnActive = emailComments.filter((c) => !c.resolved).length;
@@ -1119,6 +1162,8 @@ export default function AdminCampaignPage() {
       setHtmlDraft(email.html_content);
       setHtmlDraftB(email.html_content_b || "");
       setAbHypothesisDraft(email.ab_hypothesis || "");
+      setAbSplitDraft(abSplitPct(email));
+      setAbMetricDraft(abWinningMetric(email));
       setEmailTitleDraft(email.title);
     }
   }
@@ -1160,7 +1205,7 @@ export default function AdminCampaignPage() {
   }
 
   async function copyExternalLink() {
-    if (!campaign?.external_review_url) return;
+    if (!campaign?.external_review_url || clientBlock) return;
     await navigator.clipboard.writeText(campaign.external_review_url);
     setCopiedExternal(true);
     setTimeout(() => setCopiedExternal(false), 1500);
@@ -1619,6 +1664,35 @@ export default function AdminCampaignPage() {
     setPreviewNonce((n) => n + 1);
   }
 
+  async function persistAbSetup(
+    split = abSplitDraft,
+    metric: "clicks" | "opens" = abMetricDraft
+  ) {
+    if (!activeEmail || !emailIsAb(activeEmail, bStartedIds)) return;
+    if (split === abSplitPct(activeEmail) && metric === abWinningMetric(activeEmail)) return;
+    const res = await fetch(`/api/campaigns/${id}/emails`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        emailId: activeEmail.id,
+        abSplitPct: split,
+        abWinningMetric: metric,
+      }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setError(data.error || "Could not save the A/B test setup.");
+      return;
+    }
+    setEmails((prev) =>
+      prev.map((email) =>
+        email.id === activeEmail.id
+          ? { ...email, ab_split_pct: split, ab_winning_metric: metric }
+          : email
+      )
+    );
+  }
+
   async function saveHtml(e: FormEvent) {
     e.preventDefault();
     if (!activeEmail) return;
@@ -1634,6 +1708,8 @@ export default function AdminCampaignPage() {
         htmlContent: htmlDraft,
         htmlContentB: htmlDraftB,
         abHypothesis: abHypothesisDraft,
+        abSplitPct: abSplitDraft,
+        abWinningMetric: abMetricDraft,
         versionNote: versionNote || "Manual revision",
       }),
     });
@@ -1675,6 +1751,7 @@ export default function AdminCampaignPage() {
       body: JSON.stringify({
         commentId: comment.id,
         emailId: activeEmail.id,
+        variant: previewVariant,
       }),
     });
 
@@ -1690,6 +1767,7 @@ export default function AdminCampaignPage() {
     setAiChat({
       commentId: comment.id,
       emailId: data.emailId,
+      variant: previewVariant,
       originalHtml: data.originalHtml,
       currentHtml: data.revisedHtml,
       messages: [
@@ -1724,6 +1802,7 @@ export default function AdminCampaignPage() {
         commentId: first.id,
         emailId: activeEmail.id,
         feedback: combinedFeedback,
+        variant: previewVariant,
       }),
     });
 
@@ -1739,6 +1818,7 @@ export default function AdminCampaignPage() {
     setAiChat({
       commentId: first.id,
       emailId: data.emailId,
+      variant: previewVariant,
       originalHtml: data.originalHtml,
       currentHtml: data.revisedHtml,
       messages: [
@@ -1770,6 +1850,7 @@ export default function AdminCampaignPage() {
         emailId: aiChat.emailId,
         history,
         newFeedback: feedback,
+        variant: aiChat.variant,
       }),
     });
 
@@ -1811,6 +1892,7 @@ export default function AdminCampaignPage() {
         commentId: aiChat.commentId,
         revisedHtml: aiChat.currentHtml,
         versionNote: "AI revision",
+        variant: aiChat.variant,
       }),
     });
 
@@ -2371,12 +2453,17 @@ export default function AdminCampaignPage() {
                       {email.kind && email.kind !== "email"
                         ? ` · ${kindLabel(email.kind)}`
                         : ""}
-                      {(email.html_content_b || "").trim() ? " · A/B" : ""}
+                      {emailIsAb(email, bStartedIds) ? " · A/B" : ""}
                       {email.scheduled_send_at
                         ? ` · ${fmtYmd(pacificDateTimeParts(new Date(email.scheduled_send_at)).date)}`
                         : ""}
                     </span>
-                    {email.open_comments > 0 ? (
+                    {emailIsAb(email, bStartedIds) &&
+                    (openForVariant(email.id, "a") > 0 || openForVariant(email.id, "b") > 0) ? (
+                      <span className="email-tab-badge" title="Open comments on Version A / Version B">
+                        {openForVariant(email.id, "a")}/{openForVariant(email.id, "b")}
+                      </span>
+                    ) : email.open_comments > 0 ? (
                       <span className="email-tab-badge">
                         {email.open_comments}
                       </span>
@@ -2709,7 +2796,7 @@ export default function AdminCampaignPage() {
             className={`tab ${tab === "versions" ? "active" : ""}`}
             onClick={() => setTab("versions")}
           >
-            Versions ({versions.length})
+            Versions ({visibleVersions.length})
           </button>
         </div>
 
@@ -2869,13 +2956,53 @@ export default function AdminCampaignPage() {
               </div>
               {(activeEmail.body_format ?? "html") === "html" &&
               activeEmail.kind !== "mockup" ? (
-                (activeEmail.html_content_b || "").trim() ? (
-                  <AbVariantBar
-                    hasB
-                    variant={previewVariant}
-                    onChange={switchPreviewVariant}
-                    hypothesis={activeEmail.ab_hypothesis}
-                  />
+                activeIsAb ? (
+                  <div className="stack" style={{ gap: 8 }}>
+                    <AbVariantBar
+                      hasB
+                      variant={previewVariant}
+                      onChange={switchPreviewVariant}
+                      hypothesis={activeEmail.ab_hypothesis}
+                    />
+                    <div className="ab-setup">
+                      <label htmlFor="ab-split">
+                        Split %
+                        <input
+                          id="ab-split"
+                          type="number"
+                          min={1}
+                          max={99}
+                          value={abSplitDraft}
+                          onChange={(e) => {
+                            const n = Number(e.target.value);
+                            if (!Number.isFinite(n)) return;
+                            setAbSplitDraft(Math.max(1, Math.min(99, Math.round(n))));
+                          }}
+                          onBlur={() => void persistAbSetup()}
+                        />
+                      </label>
+                      <label htmlFor="ab-metric">
+                        Winning metric
+                        <select
+                          id="ab-metric"
+                          value={abMetricDraft}
+                          onChange={(e) => {
+                            const next = e.target.value === "opens" ? "opens" : "clicks";
+                            setAbMetricDraft(next);
+                            void persistAbSetup(abSplitDraft, next);
+                          }}
+                        >
+                          <option value="clicks">Clicks</option>
+                          <option value="opens">Opens</option>
+                        </select>
+                      </label>
+                    </div>
+                    {previewVariant === "b" && !(activeEmail.html_content_b || "").trim() ? (
+                      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                        Version B has no content yet. Add it in Revise HTML.
+                      </p>
+                    ) : null}
+                  </div>
                 ) : (
                   <p className="muted" style={{ margin: 0, fontSize: 13 }}>
                     Optional: add Version B and a hypothesis in the HTML tab to
@@ -3335,7 +3462,9 @@ export default function AdminCampaignPage() {
                   if (
                     htmlDraft !== activeEmail.html_content ||
                     htmlDraftB !== (activeEmail.html_content_b || "") ||
-                    abHypothesisDraft !== (activeEmail.ab_hypothesis || "")
+                    abHypothesisDraft !== (activeEmail.ab_hypothesis || "") ||
+                    abSplitDraft !== abSplitPct(activeEmail) ||
+                    abMetricDraft !== abWinningMetric(activeEmail)
                   ) {
                     setSaving(true);
                     setError("");
@@ -3348,6 +3477,8 @@ export default function AdminCampaignPage() {
                         htmlContent: htmlDraft,
                         htmlContentB: htmlDraftB,
                         abHypothesis: abHypothesisDraft,
+                        abSplitPct: abSplitDraft,
+                        abWinningMetric: abMetricDraft,
                         versionNote: versionNote || "Manual revision",
                       }),
                     });
@@ -3380,10 +3511,14 @@ export default function AdminCampaignPage() {
 
         {tab === "versions" ? (
           <div className="card card-pad stack">
-            {versions.length === 0 ? (
-              <div className="empty">No versions yet.</div>
+            {visibleVersions.length === 0 ? (
+              <div className="empty">
+                {activeIsAb
+                  ? `No Version ${previewVariant === "b" ? "B" : "A"} history yet.`
+                  : "No versions yet."}
+              </div>
             ) : (
-              versions.map((v) => {
+              visibleVersions.map((v) => {
                 const emailForVersion = emails.find((e) => e.id === v.email_id);
                 return (
                   <div key={v.id} className="comment-card">
@@ -3478,13 +3613,20 @@ export default function AdminCampaignPage() {
                 <button
                   className="btn btn-secondary btn-sm"
                   onClick={copyExternalLink}
+                  disabled={Boolean(clientBlock)}
                 >
                   {copiedExternal ? "Copied" : "Copy"}
                 </button>
               </div>
-              <div className="copy-box">
-                <code>{campaign.external_review_url}</code>
-              </div>
+              {clientBlock ? (
+                <p className="ab-block-note" role="status">
+                  {clientBlock}
+                </p>
+              ) : (
+                <div className="copy-box">
+                  <code>{campaign.external_review_url}</code>
+                </div>
+              )}
             </div>
           </div>
 
@@ -3824,7 +3966,9 @@ export default function AdminCampaignPage() {
                         setConfirmingBasecampApproval(true);
                       }}
                       disabled={
-                        !basecampApproval?.ready || sendingBasecampApproval
+                        !basecampApproval?.ready ||
+                        sendingBasecampApproval ||
+                        Boolean(clientBlock)
                       }
                     >
                       {sendingBasecampApproval

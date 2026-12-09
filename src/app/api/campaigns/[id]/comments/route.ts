@@ -23,7 +23,15 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ comments: listComments(id) });
+  const url = new URL(_request.url);
+  const emailId = url.searchParams.get("emailId") || undefined;
+  const variantParam = url.searchParams.get("variant");
+  const variant =
+    variantParam === "a" || variantParam === "b" ? variantParam : undefined;
+
+  return NextResponse.json({
+    comments: listComments(id, emailId, undefined, variant),
+  });
 }
 
 export async function PATCH(request: Request, { params }: Params) {

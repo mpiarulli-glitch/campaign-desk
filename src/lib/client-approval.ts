@@ -35,6 +35,26 @@ export interface ClientApprovalMessageInput {
   itemCount?: number;
   /** Asset kinds in the package, so SMS notes don't call texts "emails". */
   assetKinds?: Array<string | null | undefined>;
+  /** Email titles that are A/B tests. Each one is named in the card. */
+  abEmailTitles?: string[];
+}
+
+function abVersionSentences(input: ClientApprovalMessageInput): string[] {
+  return (input.abEmailTitles || [])
+    .map((title) => title.trim())
+    .filter(Boolean)
+    .map((title) => `${title} includes Version A and B.`);
+}
+
+function abVersionText(input: ClientApprovalMessageInput): string {
+  const lines = abVersionSentences(input);
+  return lines.length ? `\n${lines.join("\n")}\n` : "";
+}
+
+function abVersionHtml(input: ClientApprovalMessageInput): string {
+  return abVersionSentences(input)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join(BC_BLANK_LINE);
 }
 
 export const LINKEDIN_SETUP_CALENDAR_URL =
@@ -82,7 +102,7 @@ export function clientApprovalMessageText(
   return `Hi ${name},
 
 I hope you're doing well. Your ${input.campaignTitle} ${readyVerb(input)} ready for review. Please take a look and let us know if everything looks good before we move forward with scheduling.
-${flowNote}
+${flowNote}${abVersionText(input)}
 Here's what to check:
 
 • Copy: does the messaging reflect your brand and what you want to communicate?
@@ -120,7 +140,7 @@ function blogApprovalMessageText(input: ClientApprovalMessageInput): string {
 I hope you're doing well. Your ${input.campaignTitle} ${noun} ${
     (input.itemCount ?? 1) === 1 ? "is" : "are"
   } ready for review. Please take a look and let us know if everything looks good before we publish.
-
+${abVersionText(input)}
 Here's what to check:
 
 • Headline: does the title match the article and what you want people to find?
@@ -153,7 +173,7 @@ function linkedinApprovalMessageText(input: ClientApprovalMessageInput): string 
   return `Hi ${name},
 
 I hope you're doing well. Your ${input.campaignTitle} LinkedIn outreach is ready for review.
-
+${abVersionText(input)}
 How to read this: the idea behind the campaign, who it's going to, exactly what we'll say to them, and what happens once you approve it. Leave comments on the preview, or reply here with your notes.
 
 Here's what to check:
@@ -287,6 +307,7 @@ export function clientApprovalMessageHtml(
     `<p>Hi ${name},</p>`,
     `<p>I hope you're doing well. Your ${title} ${readyVerb(input)} ready for review. Please take a look and let us know if everything looks good before we move forward with scheduling.</p>`,
     flowNote,
+    abVersionHtml(input),
   ]
     .filter(Boolean)
     .join(BC_BLANK_LINE);
@@ -343,7 +364,10 @@ function blogApprovalMessageHtml(
   const intro = [
     `<p>Hi ${name},</p>`,
     `<p>I hope you're doing well. Your ${title} ${noun} ${verb} ready for review. Please take a look and let us know if everything looks good before we publish.</p>`,
-  ].join(BC_BLANK_LINE);
+    abVersionHtml(input),
+  ]
+    .filter(Boolean)
+    .join(BC_BLANK_LINE);
   const checklist = [
     "<p><strong>Here's what to check:</strong></p>",
     [
@@ -392,8 +416,11 @@ function linkedinApprovalMessageHtml(
   const intro = [
     `<p>Hi ${name},</p>`,
     `<p>I hope you're doing well. Your ${title} LinkedIn outreach is ready for review.</p>`,
+    abVersionHtml(input),
     "<p><strong>How to read this:</strong> the idea behind the campaign, who it's going to, exactly what we'll say to them, and what happens once you approve it. Leave comments on the preview, or reply here with your notes.</p>",
-  ].join(BC_BLANK_LINE);
+  ]
+    .filter(Boolean)
+    .join(BC_BLANK_LINE);
   const checklist = [
     "<p><strong>Here's what to check:</strong></p>",
     [

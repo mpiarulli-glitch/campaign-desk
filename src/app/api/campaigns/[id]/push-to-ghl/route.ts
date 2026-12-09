@@ -5,7 +5,7 @@ import { applyExactGhlLinks } from "@/lib/ghl-links";
 import { pushEmailTemplate, type TemplatePush } from "@/lib/ghl-tools";
 import { getCampaignById, listEmailsWithSubjects } from "@/lib/campaigns";
 import { getRevClient } from "@/lib/revenue";
-import { renderAssetDoc } from "@/lib/asset-kinds";
+import { abPushReminder, emailIsAb, emailPushJobs } from "@/lib/ab-test";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -85,6 +85,11 @@ export async function GET(_request: Request, { params }: Params) {
         e.subjects[0]?.subject ||
         "",
       hasSubject: e.subjects.length > 0,
+      hasVersionB: emailIsAb(e) && Boolean((e.html_content_b || "").trim()),
+      abSplitPct: e.ab_split_pct ?? null,
+      abWinningMetric: e.ab_winning_metric || "clicks",
+      abReminder:
+        emailIsAb(e) && (e.html_content_b || "").trim() ? abPushReminder(e) : "",
     })),
   });
 }
@@ -121,42 +126,41 @@ export async function POST(request: Request, { params }: Params) {
     );
   }
 
-  const results: TemplatePush[] = [];
+  const results: Array<TemplatePush & { variant?: "a" | "b" }> = [];
   for (const email of chosen) {
     // Rendered the same way the preview and the client-facing page render it,
     // so what lands in GoHighLevel is what was approved rather than the raw
-    // stored body.
-    const { html } = renderAssetDoc(email);
-    const subject =
-      email.subjects.find((s) => s.id === email.chosen_subject_id)?.subject ||
-      email.subjects[0]?.subject ||
-      email.title;
-
-    // Namespaced so a template is traceable back to a campaign once there are
-    // a few hundred in the account.
-    const name = `${r.campaign.title} - ${email.title}`.slice(0, 120);
-
-    try {
-      const out = await pushEmailTemplate({
-        locationId: r.locationId,
-        name,
-        subject,
-        html,
-      });
-      results.push({
-        emailId: email.id,
-        title: email.title,
-        ok: true,
-        templateId: out.id,
-        previewUrl: out.previewUrl,
-      });
-    } catch (err) {
-      results.push({
-        emailId: email.id,
-        title: email.title,
-        ok: false,
-        error: err instanceof Error ? err.message : "Push failed",
-      });
+    // stored body. Version B is a second template when that version has content.
+    const jobs = emailPushJobs({
+      campaignTitle: r.campaign.title,
+      email,
+      nameLimit: 120,
+    });
+    for (const job of jobs) {
+      try {
+        const out = await pushEmailTemplate({
+          locationId: r.locationId,
+          name: job.name,
+          subject: job.subject,
+          html: job.html,
+        });
+        results.push({
+          emailId: email.id,
+          title: job.title,
+          variant: job.variant,
+          ok: true,
+          templateId: out.id,
+          previewUrl: out.previewUrl,
+        });
+      } catch (err) {
+        results.push({
+          emailId: email.id,
+          title: job.title,
+          variant: job.variant,
+          ok: false,
+          error: err instanceof Error ? err.message : "Push failed",
+        });
+      }
     }
   }
 

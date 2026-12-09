@@ -160,8 +160,8 @@ export function createCampaign(input: {
 
   db.prepare(
     `INSERT INTO campaign_versions
-      (id, campaign_id, email_id, html_content, note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
+      (id, campaign_id, email_id, html_content, note, variant, created_at)
+     VALUES (?, ?, ?, ?, ?, 'a', ?)`
   ).run(nanoid(12), id, emailId, input.htmlContent, "Initial upload", ts);
 
   if (input.boardPeriod && /^\d{4}-\d{2}$/.test(input.boardPeriod)) {
@@ -544,6 +544,8 @@ export function addEmail(input: {
   flowBranch?: FlowBranch;
   htmlContentB?: string;
   abHypothesis?: string;
+  abSplitPct?: number | null;
+  abWinningMetric?: string;
 }): CampaignEmail | null {
   const campaign = getCampaignById(input.campaignId);
   if (!campaign) return null;
@@ -565,11 +567,14 @@ export function addEmail(input: {
     )
     .get(input.campaignId) as { max_order: number };
 
+  const htmlContentB = (input.htmlContentB || "").trim();
+  const winningMetric = input.abWinningMetric === "opens" ? "opens" : "clicks";
   db.prepare(
     `INSERT INTO campaign_emails
       (id, campaign_id, title, html_content, kind, body_format, media_url, delay_ms,
-       html_content_b, ab_hypothesis, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       html_content_b, ab_hypothesis, ab_split_pct, ab_winning_metric,
+       sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     input.campaignId,
@@ -579,8 +584,10 @@ export function addEmail(input: {
     bodyFormat,
     mediaUrl,
     delayMs,
-    (input.htmlContentB || "").trim(),
+    htmlContentB,
     (input.abHypothesis || "").trim(),
+    input.abSplitPct === undefined ? null : input.abSplitPct,
+    winningMetric,
     maxRow.max_order + 1,
     ts,
     ts
@@ -588,9 +595,16 @@ export function addEmail(input: {
 
   db.prepare(
     `INSERT INTO campaign_versions
-      (id, campaign_id, email_id, html_content, note, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
+      (id, campaign_id, email_id, html_content, note, variant, created_at)
+     VALUES (?, ?, ?, ?, ?, 'a', ?)`
   ).run(nanoid(12), input.campaignId, id, input.htmlContent, "Email added", ts);
+  if (htmlContentB) {
+    db.prepare(
+      `INSERT INTO campaign_versions
+        (id, campaign_id, email_id, html_content, note, variant, created_at)
+       VALUES (?, ?, ?, ?, ?, 'b', ?)`
+    ).run(nanoid(12), input.campaignId, id, htmlContentB, "Version B updated", ts);
+  }
 
   syncCampaignPreview(input.campaignId);
   if (!input.skipFlow && campaign.presentation === "automation") {
@@ -615,6 +629,8 @@ export function updateEmail(
     delayMs?: number;
     htmlContentB?: string;
     abHypothesis?: string;
+    abSplitPct?: number | null;
+    abWinningMetric?: "clicks" | "opens" | string;
   }
 ): CampaignEmail | null {
   const existing = getEmailById(emailId);
@@ -644,11 +660,19 @@ export function updateEmail(
     updates.abHypothesis !== undefined
       ? updates.abHypothesis.trim()
       : existing.ab_hypothesis || "";
+  const abSplitPct =
+    updates.abSplitPct !== undefined ? updates.abSplitPct : existing.ab_split_pct ?? null;
+  const abWinningMetric =
+    updates.abWinningMetric !== undefined
+      ? updates.abWinningMetric === "opens"
+        ? "opens"
+        : "clicks"
+      : existing.ab_winning_metric || "clicks";
 
   db.prepare(
     `UPDATE campaign_emails
      SET title = ?, html_content = ?, purpose = ?, body_format = ?, media_url = ?, delay_ms = ?,
-         html_content_b = ?, ab_hypothesis = ?, updated_at = ?
+         html_content_b = ?, ab_hypothesis = ?, ab_split_pct = ?, ab_winning_metric = ?, updated_at = ?
      WHERE id = ?`
   ).run(
     title,
@@ -659,6 +683,8 @@ export function updateEmail(
     delayMs,
     htmlContentB,
     abHypothesis,
+    abSplitPct,
+    abWinningMetric,
     ts,
     emailId
   );
@@ -666,8 +692,8 @@ export function updateEmail(
   if (updates.htmlContent && updates.htmlContent !== existing.html_content) {
     db.prepare(
       `INSERT INTO campaign_versions
-        (id, campaign_id, email_id, html_content, note, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+        (id, campaign_id, email_id, html_content, note, variant, created_at)
+       VALUES (?, ?, ?, ?, ?, 'a', ?)`
     ).run(
       nanoid(12),
       existing.campaign_id,
@@ -684,8 +710,8 @@ export function updateEmail(
   ) {
     db.prepare(
       `INSERT INTO campaign_versions
-        (id, campaign_id, email_id, html_content, note, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+        (id, campaign_id, email_id, html_content, note, variant, created_at)
+       VALUES (?, ?, ?, ?, ?, 'b', ?)`
     ).run(
       nanoid(12),
       existing.campaign_id,
@@ -1254,7 +1280,8 @@ export function deleteCampaign(id: string): boolean {
 export function listComments(
   campaignId: string,
   emailId?: string,
-  channel?: ReviewChannel
+  channel?: ReviewChannel,
+  variant?: "a" | "b"
 ): Comment[] {
   const conditions = ["campaign_id = ?"];
   const params: string[] = [campaignId];
@@ -1265,6 +1292,10 @@ export function listComments(
   if (channel) {
     conditions.push("channel = ?");
     params.push(channel);
+  }
+  if (variant) {
+    conditions.push("variant = ?");
+    params.push(variant);
   }
 
   return getDb()
@@ -1344,6 +1375,7 @@ export function addComment(input: {
   quoteOrdinal?: number | null;
   channel?: ReviewChannel;
   authorSlug?: string | null;
+  variant?: "a" | "b";
 }): Comment {
   const db = getDb();
   const id = nanoid(12);
@@ -1366,10 +1398,11 @@ export function addComment(input: {
         ? 0
         : null;
 
+  const variant = input.variant === "b" ? "b" : "a";
   db.prepare(
     `INSERT INTO comments
-      (id, campaign_id, email_id, author_name, body, type, pin_x, pin_y, quote_text, quote_ordinal, resolved, channel, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+      (id, campaign_id, email_id, author_name, body, type, pin_x, pin_y, quote_text, quote_ordinal, resolved, channel, variant, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
   ).run(
     id,
     input.campaignId,
@@ -1382,6 +1415,7 @@ export function addComment(input: {
     quoteText,
     quoteOrdinal,
     input.channel || "internal",
+    variant,
     ts
   );
 
@@ -1536,9 +1570,10 @@ function attachmentMetaForCampaign(campaignId: string): Map<string, AttachmentMe
 export function listCommentsWithAttachments(
   campaignId: string,
   emailId?: string,
-  channel?: ReviewChannel
+  channel?: ReviewChannel,
+  variant?: "a" | "b"
 ): CommentWithAttachments[] {
-  const comments = listComments(campaignId, emailId, channel);
+  const comments = listComments(campaignId, emailId, channel, variant);
   const attMap = attachmentMetaForCampaign(campaignId);
   const replyMap = repliesForCampaign(campaignId);
   return comments.map((c) => ({
@@ -1861,7 +1896,8 @@ export function listVersions(campaignId: string): CampaignVersion[] {
 export function countOpenComments(
   campaignId: string,
   emailId?: string,
-  channel?: ReviewChannel
+  channel?: ReviewChannel,
+  variant?: "a" | "b"
 ): number {
   const conditions = ["campaign_id = ?", "resolved = 0"];
   const params: string[] = [campaignId];
@@ -1872,6 +1908,10 @@ export function countOpenComments(
   if (channel) {
     conditions.push("channel = ?");
     params.push(channel);
+  }
+  if (variant) {
+    conditions.push("variant = ?");
+    params.push(variant);
   }
 
   const row = getDb()

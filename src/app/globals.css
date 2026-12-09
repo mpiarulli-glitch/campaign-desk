@@ -2836,6 +2836,50 @@ button {
   min-width: 0;
 }
 
+.ab-block-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ab-test-label {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--bg-tint);
+  border: 1px solid var(--border);
+}
+
+.ab-setup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.ab-setup label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.ab-setup input,
+.ab-setup select {
+  width: 120px;
+  font-size: 13px;
+}
+
 .review-link-top {
   display: flex;
   align-items: center;

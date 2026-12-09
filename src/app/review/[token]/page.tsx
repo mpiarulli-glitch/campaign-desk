@@ -23,6 +23,8 @@ import {
 } from "@/lib/asset-kinds";
 import { coercePresentation, type FlowStepRecord } from "@/lib/automation-map";
 import { isCopyQuote } from "@/lib/copy-quote";
+import { AbVariantBar } from "@/components/AbVariantBar";
+import { abSplitNote, emailIsAb } from "@/lib/ab-test";
 import { formatPacificSend } from "@/lib/period";
 import { formatAppDateTime } from "@/lib/format-time";
 import {
@@ -59,6 +61,7 @@ type Comment = {
   quote_text: string | null;
   quote_ordinal: number | null;
   resolved: number;
+  variant?: "a" | "b";
   created_at: string;
   attachments?: Attachment[];
   replies?: Reply[];
@@ -151,6 +154,12 @@ type EmailItem = {
   delay_ms?: number;
   purpose?: string;
   scheduled_send_at?: string | null;
+  html_content_b?: string;
+  ab_hypothesis?: string;
+  ab_split_pct?: number | null;
+  ab_winning_metric?: string;
+  ab_test?: boolean;
+  ab_split_note?: string;
 };
 
 type Campaign = {
@@ -177,6 +186,7 @@ export default function ReviewPage() {
   const [emails, setEmails] = useState<EmailItem[]>([]);
   const [flow, setFlow] = useState<FlowStepRecord[]>([]);
   const [activeEmailId, setActiveEmailId] = useState<string | null>(null);
+  const [previewVariant, setPreviewVariant] = useState<"a" | "b">("a");
   const [openedIds, setOpenedIds] = useState<string[]>([]);
   const [replyNoteId, setReplyNoteId] = useState<string | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -266,7 +276,8 @@ export default function ReviewPage() {
     try {
       const res = await fetch(`/api/review/${token}`);
       if (!res.ok) {
-        setError("This review link is invalid or expired.");
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "This review link is invalid or expired.");
         return;
       }
       const data = await res.json();
@@ -313,12 +324,17 @@ export default function ReviewPage() {
     [emails, activeEmailId]
   );
 
+  const activeIsAb = activeEmail ? emailIsAb(activeEmail) || Boolean(activeEmail.ab_test) : false;
+
   const emailComments = useMemo(
     () =>
-      comments.filter(
-        (c) => !activeEmail || c.email_id === activeEmail.id || !c.email_id
-      ),
-    [comments, activeEmail]
+      comments.filter((c) => {
+        const onEmail = !activeEmail || c.email_id === activeEmail.id || !c.email_id;
+        if (!onEmail) return false;
+        if (!activeIsAb) return true;
+        return (c.variant || "a") === previewVariant;
+      }),
+    [comments, activeEmail, activeIsAb, previewVariant]
   );
 
   const inlinePins = useMemo(
@@ -336,6 +352,7 @@ export default function ReviewPage() {
 
   function selectEmail(emailId: string) {
     setActiveEmailId(emailId);
+    setPreviewVariant("a");
     setOpenedIds((prev) => (prev.includes(emailId) ? prev : [...prev, emailId]));
     setActivePinId(null);
     setMode("general");
@@ -434,6 +451,7 @@ export default function ReviewPage() {
         body,
         type: "general",
         emailId: activeEmail.id,
+        variant: activeIsAb ? previewVariant : "a",
         images: images.map((i) => ({
           mime: i.mime,
           dataBase64: i.base64,
@@ -476,6 +494,7 @@ export default function ReviewPage() {
         quoteText: payload.quote?.text,
         quoteOrdinal: payload.quote?.ordinal,
         emailId: activeEmail.id,
+        variant: activeIsAb ? previewVariant : "a",
       }),
     });
 
@@ -577,7 +596,7 @@ export default function ReviewPage() {
     return (
       <div className="login-wrap">
         <div className="card login-card">
-          <h1>Link not found</h1>
+          <h1>{error.includes("Version B") ? "Not ready for review" : "Link not found"}</h1>
           <p className="muted" role="alert">{error}</p>
         </div>
       </div>
@@ -589,7 +608,11 @@ export default function ReviewPage() {
   const locked = campaign.status === "approved";
   const activeIndex = emails.findIndex((e) => e.id === activeEmail.id);
   // Copy adapts per item so a blog/deck/mock-up isn't called an "email".
-  const activeDoc = renderAssetDoc(activeEmail);
+  const previewSource =
+    previewVariant === "b" && activeIsAb
+      ? { ...activeEmail, html_content: activeEmail.html_content_b || "" }
+      : activeEmail;
+  const activeDoc = renderAssetDoc(previewSource);
   const landingPreview = isLandingPageAsset(activeEmail);
   const landingUrl = landingPreview ? landingPreviewUrl(activeEmail) : null;
   const itemNoun = kindNoun(activeEmail.kind ?? "email");
@@ -789,6 +812,11 @@ export default function ReviewPage() {
           <div className="stack">
             <div className="rv-asset-head">
               <h2 className="h2">{activeEmail.title}</h2>
+              {activeIsAb ? (
+                <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
+                  One approval covers Version A and Version B.
+                </p>
+              ) : null}
               {activeEmail.approved_at ? (
                 <div className="rv-asset-actions">
                   <span className="badge badge-approved">
@@ -821,6 +849,20 @@ export default function ReviewPage() {
                 </div>
               ) : null}
             </div>
+
+            {activeIsAb ? (
+              <AbVariantBar
+                hasB
+                variant={previewVariant}
+                onChange={(next) => {
+                  setPreviewVariant(next);
+                  setActivePinId(null);
+                }}
+                hypothesis={activeEmail.ab_hypothesis}
+                splitNote={activeEmail.ab_split_note || abSplitNote(activeEmail)}
+                showTestLabel
+              />
+            ) : null}
 
             {!locked ? (
               <div className="rv-modebar">
