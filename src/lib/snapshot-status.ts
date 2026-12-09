@@ -1,5 +1,6 @@
 /** Snapshot deliverable entry statuses — shared by fill desk, backfill, and client view. */
 
+import { countsAsDeliverableMet, SNAPSHOT_DELIVERED_STATUSES } from "./deliverable-met";
 import { addWeeks } from "./week";
 
 export type SnapshotStatus =
@@ -42,16 +43,12 @@ export const SNAPSHOT_FILL_OPEN_STATUSES: SnapshotStatus[] = [
 ];
 
 /**
- * Client-facing "we delivered it" states. Scheduled, shared-not-approved,
- * and approved all count. `sent_for_approval` is a distinct internal state
- * and does not count.
+ * Client-facing "we delivered it" states. Sent for approval counts, and so
+ * do scheduled, shared, approved, and completed. Canceled does not.
+ * A later revision still counts when `sent_for_approval_at` is set; pass
+ * that stamp to `isSnapshotContractMet`.
  */
-export const SNAPSHOT_MET_STATUSES: SnapshotStatus[] = [
-  "scheduled",
-  "completed",
-  "shared",
-  "approved",
-];
+export const SNAPSHOT_MET_STATUSES: SnapshotStatus[] = [...SNAPSHOT_DELIVERED_STATUSES];
 
 /** Statuses that count as finished for overdue / behind reporting. */
 export const SNAPSHOT_BEHIND_DONE_STATUSES: SnapshotStatus[] = [
@@ -59,8 +56,11 @@ export const SNAPSHOT_BEHIND_DONE_STATUSES: SnapshotStatus[] = [
   "canceled",
 ];
 
-export function isSnapshotContractMet(status: string): boolean {
-  return (SNAPSHOT_MET_STATUSES as readonly string[]).includes(status);
+export function isSnapshotContractMet(
+  status: string,
+  sentForApprovalAt?: string | null
+): boolean {
+  return countsAsDeliverableMet({ status, sentForApprovalAt });
 }
 
 const MET_RANK: Record<"completed" | "scheduled" | "shared" | "approved", number> = {

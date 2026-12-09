@@ -504,8 +504,12 @@ export function CampaignMonthDesk() {
   function renderTracker(card: MonthDeskCard) {
     const current = card.months.find((item) => item.role === "current");
     const rows = current?.campaigns || [];
-    const done = rows.filter((row) => countsTowardThisMonthDesk(row.status, row.approved_channel));
-    const open = rows.filter((row) => !countsTowardThisMonthDesk(row.status, row.approved_channel));
+    const done = rows.filter((row) =>
+      countsTowardThisMonthDesk(row.status, row.approved_channel, row.sent_for_approval_at)
+    );
+    const open = rows.filter(
+      (row) => !countsTowardThisMonthDesk(row.status, row.approved_channel, row.sent_for_approval_at)
+    );
     const target = card.target;
     const empty = Math.max(0, target - done.length - open.length);
     const daysLeft = daysLeftIn(card.thisMonth.period);
@@ -575,7 +579,7 @@ export function CampaignMonthDesk() {
                 <Link href={`/admin/campaigns/${row.id}`} className="cmd-check-title">
                   {row.title}
                 </Link>
-                <span className="cmd-check-meta">Counts once the client approves</span>
+                <span className="cmd-check-meta">Counts once sent for client approval</span>
               </span>
               <StatusBadge status={row.status} approvedChannel={row.approved_channel} />
             </li>
@@ -980,8 +984,7 @@ export function CampaignMonthDesk() {
         </label>
       </div>
       <p className="cmd-legend">
-        This month counts once the client approves. Next month counts once it
-        goes to internal review.
+        {MONTH_DESK_THIS_MONTH_RULE}. {MONTH_DESK_NEXT_MONTH_RULE}.
       </p>
 
       {error ? <p className="error">{error}</p> : null}

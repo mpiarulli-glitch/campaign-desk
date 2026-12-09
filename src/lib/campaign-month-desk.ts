@@ -9,6 +9,7 @@
 // board, or Forecast. Status meanings elsewhere stay as they are.
 
 import { operatorStatusLabel, operatorStatusValue } from "./campaign-status";
+import { countsAsDeliverableMet } from "./deliverable-met";
 import { APP_TIME_ZONE, currentPeriod, isValidPeriod, periodLabel, shiftPeriod } from "./period";
 import { pickDisplayedSendAt } from "./send-display";
 
@@ -18,7 +19,7 @@ export const MONTH_DESK_NEXT_MONTH_RULE =
 
 /** Shown on the card and the current-month folder. */
 export const MONTH_DESK_THIS_MONTH_RULE =
-  "This month counts once the client approves";
+  "This month counts once sent for client approval";
 
 /**
  * Stored statuses that mean the campaign has been sent for internal approval
@@ -41,15 +42,22 @@ export const MONTH_DESK_SENT_FOR_INTERNAL_APPROVAL = [
 ] as const;
 
 /**
- * Stored statuses that mean this month's deliverable is met: the campaign is
- * scheduled, sent, or live. Client approval is `approved` with any channel
- * other than `internal` (including a blank channel, which the status filter
- * already treats as client Approved).
+ * Stored statuses that meet this month before the internal-approval exception.
+ * `approved` counts only when the channel is not `internal`. A campaign sent
+ * for approval and later revised still counts via its approval stamp; that
+ * case is not a status. See `countsAsDeliverableMet`.
  */
-export const MONTH_DESK_CLIENT_DONE_STATUSES = ["scheduled", "sent", "live"] as const;
+export const MONTH_DESK_CLIENT_DONE_STATUSES = [
+  "in_review",
+  "needs_changes",
+  "approved",
+  "scheduled",
+  "sent",
+  "live",
+  "completed",
+] as const;
 
 const SENT_FOR_INTERNAL = new Set<string>(MONTH_DESK_SENT_FOR_INTERNAL_APPROVAL);
-const CLIENT_DONE = new Set<string>(MONTH_DESK_CLIENT_DONE_STATUSES);
 
 const MONTH_KEY = new Intl.DateTimeFormat("en-US", {
   timeZone: APP_TIME_ZONE,
@@ -97,6 +105,10 @@ export type MonthDeskCampaignInput = CountsForMonthInput & {
   logged_off_app?: number | boolean | null;
   /** Campaign description. Only surfaced for rows marked done by hand. */
   description?: string | null;
+  /** First time client approval was requested. Revisions after that still count. */
+  sent_for_approval_at?: string | null;
+  /** Set when the campaign has been archived or deleted. */
+  archived_at?: string | null;
 };
 
 export type MonthDeskClientInput = {
@@ -137,6 +149,8 @@ export type MonthDeskCampaign = {
   markedDone: boolean;
   /** Who marked it and when, for rows marked done by hand. */
   note: string | null;
+  /** First time client approval was requested. Empty when it has not been. */
+  sent_for_approval_at?: string | null;
 };
 
 export type MonthDeskFolderRole = "next" | "later" | "current" | "past";
@@ -284,18 +298,22 @@ export function countsTowardNextMonthDesk(
 }
 
 /**
- * This-month numerator. Client approval, or scheduled / sent / live.
- * Internal approval alone does not count. Sent to the client (`in_review`)
- * and client change requests (`needs_changes`) do not count.
+ * This-month numerator. Sent for client approval counts, and so does every
+ * later status. Internal approval alone does not. A revision after the
+ * approval request still counts. Cancelled or archived campaigns do not.
  */
 export function countsTowardThisMonthDesk(
   status: string | null | undefined,
-  approvedChannel?: string | null
+  approvedChannel?: string | null,
+  sentForApprovalAt?: string | null,
+  cancelled?: boolean
 ): boolean {
-  const stored = (status || "").trim();
-  if (CLIENT_DONE.has(stored)) return true;
-  if (stored === "approved" && approvedChannel !== "internal") return true;
-  return false;
+  return countsAsDeliverableMet({
+    status,
+    approvedChannel,
+    sentForApprovalAt,
+    cancelled,
+  });
 }
 
 /** Next month only: still draft (or any status before internal review). */
@@ -419,7 +437,12 @@ function progressFor(
   const done = campaigns.filter((campaign) =>
     which === "next"
       ? countsTowardNextMonthDesk(campaign.status, campaign.approved_channel)
-      : countsTowardThisMonthDesk(campaign.status, campaign.approved_channel)
+      : countsTowardThisMonthDesk(
+          campaign.status,
+          campaign.approved_channel,
+          campaign.sent_for_approval_at,
+          Boolean(campaign.archived_at)
+        )
   ).length;
   return {
     period,
@@ -558,6 +581,7 @@ export function buildMonthDesk(input: {
           period: month,
           markedDone: Boolean(row.logged_off_app),
           note: row.logged_off_app ? (row.description || "").trim() || null : null,
+          sent_for_approval_at: row.sent_for_approval_at || null,
         }))
         .sort((a, b) => {
           if (a.sendAt === b.sendAt) return a.title.localeCompare(b.title);

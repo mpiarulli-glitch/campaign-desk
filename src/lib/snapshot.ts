@@ -5,8 +5,8 @@ import { deliverableVisibleTo, forcedDepartmentTeam, teamToStore } from "./snaps
 import { enrolledClientIds, isSnapshotEnrolled } from "./snapshot-enrollment";
 import { migrateLegacyDepartmentNotes } from "./snapshot-departments";
 import { inferDeliverableCadenceLabel, inferDeliverableKind } from "./snapshot-kind";
+import { countsAsDeliverableMet } from "./deliverable-met";
 import {
-  isSnapshotContractMet,
   normSnapshotStatus,
   SNAPSHOT_BEHIND_DONE_STATUSES,
   type SnapshotStatus,
@@ -1086,6 +1086,7 @@ export function upsertEntry(input: {
     basecamp_todos: string;
     logged_from: string;
     logged_to: string;
+    sent_for_approval_at?: string | null;
   };
 
   const exact = db
@@ -1145,6 +1146,14 @@ export function upsertEntry(input: {
     logged_from: loggedDates.from,
     logged_to: loggedDates.to,
   };
+  const priorStamp = (
+    existing?.sent_for_approval_at ||
+    inherit?.sent_for_approval_at ||
+    ""
+  ).trim();
+  const sentForApprovalAt =
+    priorStamp ||
+    (countsAsDeliverableMet({ status: merged.status, sentForApprovalAt: null }) ? ts : "");
 
   if (existing) {
     db.prepare(
@@ -1152,7 +1161,7 @@ export function upsertEntry(input: {
        SET week_start = ?, status = ?, work_done = ?, next_steps = ?, notes = ?, logged_by = ?,
            basecamp_todo_id = ?, basecamp_project_id = ?, basecamp_todo_title = ?,
            basecamp_todo_url = ?, basecamp_todo_completed_at = ?, basecamp_todos = ?,
-           logged_from = ?, logged_to = ?, updated_at = ?
+           logged_from = ?, logged_to = ?, sent_for_approval_at = ?, updated_at = ?
        WHERE id = ?`
     ).run(
       writeKey,
@@ -1169,6 +1178,7 @@ export function upsertEntry(input: {
       merged.basecamp_todos_json,
       merged.logged_from,
       merged.logged_to,
+      sentForApprovalAt || null,
       ts,
       existing.id
     );
@@ -1177,8 +1187,9 @@ export function upsertEntry(input: {
       `INSERT INTO snapshot_entries
         (id, deliverable_id, client_id, week_start, status, work_done, next_steps, notes, logged_by,
          basecamp_todo_id, basecamp_project_id, basecamp_todo_title, basecamp_todo_url,
-         basecamp_todo_completed_at, basecamp_todos, logged_from, logged_to, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         basecamp_todo_completed_at, basecamp_todos, logged_from, logged_to, sent_for_approval_at,
+         created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       nanoid(12),
       input.deliverableId,
@@ -1197,6 +1208,7 @@ export function upsertEntry(input: {
       merged.basecamp_todos_json,
       merged.logged_from,
       merged.logged_to,
+      sentForApprovalAt || null,
       ts,
       ts
     );
@@ -1255,12 +1267,13 @@ export function catchUpDeliverable(input: {
   const lastEnd = periodEndExclusiveFor(unit, periods[periods.length - 1].periodStart);
   const existing = db
     .prepare(
-      `SELECT week_start, status FROM snapshot_entries
+      `SELECT week_start, status, sent_for_approval_at FROM snapshot_entries
        WHERE deliverable_id = ? AND week_start >= ? AND week_start < ?`
     )
     .all(input.deliverableId, first, lastEnd) as Array<{
     week_start: string;
     status: string;
+    sent_for_approval_at: string | null;
   }>;
 
   const doneInPeriod = (periodStart: string): boolean => {
@@ -1269,7 +1282,11 @@ export function catchUpDeliverable(input: {
       (e) =>
         e.week_start >= periodStart &&
         e.week_start < end &&
-        SNAPSHOT_BEHIND_DONE_STATUSES.includes(normStatus(e.status))
+        (normStatus(e.status) === "canceled" ||
+          countsAsDeliverableMet({
+            status: e.status,
+            sentForApprovalAt: e.sent_for_approval_at,
+          }))
     );
   };
 
@@ -1976,6 +1993,11 @@ export interface DeliverableOverview {
   last_work_done: string; // most recent non-empty "what we did", any period
   last_activity_week: string; // period key of the most recent entry, or ""
   completed_on: string; // for one-time items: the period it was delivered, or ""
+  /**
+   * True when this period's deliverable counts as met: sent for approval or
+   * further along, including a revision after that send. Canceled is false.
+   */
+  met: boolean;
 }
 
 /** Finished for overdue + one-time rollup (includes canceled). Contract % uses met statuses. */
@@ -1989,7 +2011,7 @@ export function deliverableOverview(clientId: string): DeliverableOverview[] {
     .prepare(
       `SELECT d.id AS deliverable_id, d.category, d.name, d.cadence, d.kind, d.cadence_unit,
               d.sort_order, d.created_at AS d_created,
-              e.week_start, e.status, e.work_done
+              e.week_start, e.status, e.work_done, e.sent_for_approval_at
        FROM snapshot_deliverables d
        LEFT JOIN snapshot_entries e ON e.deliverable_id = d.id
        WHERE d.client_id = ? AND d.active = 1
@@ -2007,6 +2029,7 @@ export function deliverableOverview(clientId: string): DeliverableOverview[] {
     week_start: string | null;
     status: SnapshotStatus | null;
     work_done: string | null;
+    sent_for_approval_at: string | null;
   }>;
 
   const today = todayYmd();
@@ -2035,6 +2058,7 @@ export function deliverableOverview(clientId: string): DeliverableOverview[] {
         last_work_done: "",
         last_activity_week: "",
         completed_on: "",
+        met: false,
       };
       map.set(r.deliverable_id, o);
       order.push(r.deliverable_id);
@@ -2054,17 +2078,27 @@ export function deliverableOverview(clientId: string): DeliverableOverview[] {
     // period's status (last one within range wins, thanks to ascending
     // order) — no entry in range at all leaves the default "not_started".
     // One-time: handled separately below via completed_on (sticky forever).
+    const sentAt = r.sent_for_approval_at;
+    const entryMet = countsAsDeliverableMet({ status, sentForApprovalAt: sentAt });
+    if (o.kind === "one_time") {
+      if (status === "canceled") o.met = false;
+      else if (entryMet) o.met = true;
+    }
     if (o.kind === "recurring") {
       const [start, end] = currentRange[o.cadence_unit];
-      if (r.week_start >= start && r.week_start < end) o.status = status;
+      if (r.week_start >= start && r.week_start < end) {
+        o.status = status;
+        if (status === "canceled") o.met = false;
+        else if (entryMet) o.met = true;
+      }
     }
   }
 
   const list = order.map((id) => map.get(id)!);
   for (const o of list) {
-    // One-time items that were delivered (scheduled, completed, shared,
-    // approved, or canceled) render as "Completed" regardless of period,
-    // and get pushed below the ongoing work.
+    // One-time items that were delivered (sent for approval, scheduled,
+    // completed, shared, approved, or canceled) render as "Completed"
+    // regardless of period, and get pushed below the ongoing work.
     if (o.kind === "one_time" && o.completed_on) o.status = "completed";
   }
   return list.sort((a, b) => rank(a) - rank(b));
@@ -2138,7 +2172,8 @@ export interface ContractStatus {
  *     This is exactly what the behind report flags, and reusing that set is what
  *     keeps the percentage and the "N overdue" banner from contradicting.
  *   - **A hit**, if it has a closed period it did not miss, or it is already
- *     delivered in the current one (scheduled, completed, shared, or approved).
+ *     delivered in the current one (sent for approval, scheduled, completed,
+ *     shared, or approved, including a revision after the approval send).
  *   - **In flight**, if it is too new to have a closed period. There is no fact
  *     yet about whether it will be delivered, so it is counted separately rather
  *     than scored as a failure. An account where everything is in flight has
@@ -2196,7 +2231,7 @@ export function contractStatus(clientId: string): ContractStatus {
       totalCount++;
       continue;
     }
-    if (hasClosedPeriod(d.deliverable_id, d.cadence_unit) || isSnapshotContractMet(d.status)) {
+    if (hasClosedPeriod(d.deliverable_id, d.cadence_unit) || d.met) {
       doneCount++;
       totalCount++;
       continue;
@@ -2257,7 +2292,8 @@ export function behindDeliverablesForClient(clientId: string): BehindItem[] {
   // by the client count — roughly a thousand round trips to render one page.
   const entries = getDb()
     .prepare(
-      `SELECT deliverable_id, week_start, status, updated_at FROM snapshot_entries
+      `SELECT deliverable_id, week_start, status, sent_for_approval_at, updated_at
+         FROM snapshot_entries
        WHERE client_id = ?
        ORDER BY updated_at ASC, week_start ASC`
     )
@@ -2265,13 +2301,21 @@ export function behindDeliverablesForClient(clientId: string): BehindItem[] {
     deliverable_id: string;
     week_start: string;
     status: string;
+    sent_for_approval_at: string | null;
     updated_at: string;
   }>;
 
-  const byDeliverable = new Map<string, Array<{ week_start: string; status: SnapshotStatus }>>();
+  const byDeliverable = new Map<
+    string,
+    Array<{ week_start: string; status: SnapshotStatus; sent_for_approval_at: string | null }>
+  >();
   for (const e of entries) {
     const list = byDeliverable.get(e.deliverable_id) || [];
-    list.push({ week_start: e.week_start, status: normStatus(e.status) });
+    list.push({
+      week_start: e.week_start,
+      status: normStatus(e.status),
+      sent_for_approval_at: e.sent_for_approval_at,
+    });
     byDeliverable.set(e.deliverable_id, list);
   }
 
@@ -2283,7 +2327,18 @@ export function behindDeliverablesForClient(clientId: string): BehindItem[] {
 
     if (normKind(d.kind) === "one_time") {
       if (!d.due_date || d.due_date >= today) continue; // no deadline set, or not due yet
-      if (own.some((e) => DONE_STATUSES.includes(e.status))) continue;
+      if (
+        own.some(
+          (e) =>
+            e.status === "canceled" ||
+            countsAsDeliverableMet({
+              status: e.status,
+              sentForApprovalAt: e.sent_for_approval_at,
+            })
+        )
+      ) {
+        continue;
+      }
       out.push({
         deliverable_id: d.id,
         client_id: clientId,
@@ -2311,8 +2366,19 @@ export function behindDeliverablesForClient(clientId: string): BehindItem[] {
     const inPeriod = own.filter(
       (e) => e.week_start >= priorPeriodStart && e.week_start < currentStart
     );
-    const status = inPeriod.length ? inPeriod[inPeriod.length - 1].status : "not_started";
-    if (DONE_STATUSES.includes(status)) continue;
+    const last = inPeriod.length ? inPeriod[inPeriod.length - 1] : null;
+    const status = last ? last.status : "not_started";
+    if (status === "canceled") continue;
+    if (
+      inPeriod.some((e) =>
+        countsAsDeliverableMet({
+          status: e.status,
+          sentForApprovalAt: e.sent_for_approval_at,
+        })
+      )
+    ) {
+      continue;
+    }
     out.push({
       deliverable_id: d.id,
       client_id: clientId,

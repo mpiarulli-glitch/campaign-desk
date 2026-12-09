@@ -32,11 +32,11 @@ import {
   automationPace,
   campaignCountsTowardQuota,
   campaignReachedClient,
-  CLIENT_APPROVAL_STATUSES,
   contractPace,
   daysInPeriod,
   type PaceStatus,
 } from "./email-launch";
+import { campaignCountsAsDeliveredSql } from "./deliverable-met";
 import { getDb, nowIso } from "./db";
 import {
   BASECAMP_NAME_ALIASES,
@@ -932,17 +932,18 @@ function worsePace(
 
 /** Same email count the Lifecycle board uses: client-reached emails this month, not Basecamp checkoffs. */
 function deskDeliveredByClient(period: string): Map<string, number> {
+  const deliveredSql = campaignCountsAsDeliveredSql("c");
   const rows = getDb()
     .prepare(
       `SELECT c.id, c.title, c.client_id, c.status, c.approved_channel, c.presentation,
+              c.basecamp_approval_sent_at,
               SUM(CASE WHEN e.kind = 'email' THEN 1 ELSE 0 END) AS email_count
          FROM campaigns c
          JOIN campaign_emails e
            ON e.campaign_id = c.id AND e.kind IN ('email', 'sms')
         WHERE c.archived_at IS NULL
           AND ${rowOmitsArchivedClient("c.client_id", "c.client_name")}
-          AND c.status IN (${CLIENT_APPROVAL_STATUSES.map(() => "?").join(",")})
-          AND NOT (c.status = 'approved' AND ifnull(c.approved_channel, '') = 'internal')
+          AND ${deliveredSql.clause}
           AND (
             c.board_period = ?
             OR (c.board_period IS NULL AND strftime('%Y-%m', c.created_at) = ?)
@@ -950,20 +951,21 @@ function deskDeliveredByClient(period: string): Map<string, number> {
         GROUP BY c.id
        HAVING COUNT(e.id) > 0`
     )
-    .all(...CLIENT_APPROVAL_STATUSES, period, period) as Array<{
+    .all(...deliveredSql.params, period, period) as Array<{
     id: string;
     title: string;
     client_id: string | null;
     status: string;
     approved_channel: string | null;
     presentation: string | null;
+    basecamp_approval_sent_at: string | null;
     email_count: number;
   }>;
   const out = new Map<string, number>();
   for (const row of rows) {
     if (!row.client_id) continue;
     if (!campaignCountsTowardQuota(row.presentation, row.title)) continue;
-    if (!campaignReachedClient(row.status, row.approved_channel)) continue;
+    if (!campaignReachedClient(row.status, row.approved_channel, row.basecamp_approval_sent_at)) continue;
     out.set(row.client_id, (out.get(row.client_id) || 0) + (Number(row.email_count) || 0));
   }
   return out;

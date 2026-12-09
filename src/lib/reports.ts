@@ -9,7 +9,7 @@
 
 import { rowOmitsArchivedClient } from "./active-clients";
 import { getDb } from "./db";
-import { SNAPSHOT_MET_STATUSES } from "./snapshot-status";
+import { snapshotEntryDeliveredSql } from "./deliverable-met";
 import {
   clientsMissingProjectId,
   lastMessageSyncAt,
@@ -386,11 +386,8 @@ function accountHealth(): ReportSection[] {
 
 /* ------------------------------------------------ delivery against contract */
 
-// Statuses that mean a deliverable actually landed, as opposed to being talked
-// about. Anything else is work in flight. Interpolated into the query below so
-// the list lives in one place rather than being restated in SQL.
-const FINISHED_STATUSES = SNAPSHOT_MET_STATUSES;
-const FINISHED_SQL = FINISHED_STATUSES.map((s) => `'${s}'`).join(", ");
+// A deliverable landed once it was sent for approval or moved further along.
+// The stamp keeps a later revision in the count. Canceled rows stay out.
 
 // A deliverable with no entry for this long has gone quiet. Snapshot entries are
 // weekly, so three weeks is three missed reports rather than a late one.
@@ -437,7 +434,7 @@ function deliveryVsContract(start: string, end: string): ReportSection[] {
               (SELECT COUNT(*) FROM snapshot_entries e
                 WHERE e.deliverable_id = d.id
                   AND e.week_start >= ? AND e.week_start <= ?
-                  AND e.status IN (${FINISHED_SQL})) AS finished,
+                  AND ${snapshotEntryDeliveredSql("e")}) AS finished,
               (SELECT MAX(e.week_start) FROM snapshot_entries e
                 WHERE e.deliverable_id = d.id) AS last_week
          FROM snapshot_deliverables d

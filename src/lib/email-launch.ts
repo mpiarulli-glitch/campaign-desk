@@ -5,6 +5,13 @@
  * tests lock the pace rules without standing up SQLite.
  */
 
+import { countsAsDeliverableMet } from "./deliverable-met";
+
+export {
+  CAMPAIGN_DELIVERED_STATUSES as CLIENT_APPROVAL_STATUSES,
+  countsAsDeliverableMet,
+} from "./deliverable-met";
+
 export const EMAIL_LAUNCH_SOURCE = "email_launch";
 export const EMAIL_LAUNCH_LIST = "Email launch";
 
@@ -82,31 +89,17 @@ export function campaignCountsTowardQuota(
 }
 
 /**
- * Statuses that mean the package has been sent to the client for approval
- * (or already came back). Draft, QA, and Cassidy/internal review are not here.
- */
-export const CLIENT_APPROVAL_STATUSES = [
-  "in_review",
-  "needs_changes",
-  "approved",
-  "scheduled",
-  "sent",
-  "live",
-] as const;
-
-/**
  * A campaign ticks the monthly contract once it has been sent to the client
  * for approval. `internal_review` and internally-approved work have not left
- * our hands. Later statuses still count so the number does not fall backwards
- * after notes, approval, scheduling, or send.
+ * our hands. Later statuses still count, and so does a revision that comes
+ * back after the approval request was already sent.
  */
 export function campaignReachedClient(
   status?: string | null,
-  approvedChannel?: string | null
+  approvedChannel?: string | null,
+  sentForApprovalAt?: string | null
 ): boolean {
-  if (!status) return false;
-  if (status === "approved" && approvedChannel === "internal") return false;
-  return (CLIENT_APPROVAL_STATUSES as readonly string[]).includes(status);
+  return countsAsDeliverableMet({ status, approvedChannel, sentForApprovalAt });
 }
 
 export function calendarSendIsAutomation(assetType: string | null | undefined): boolean {
