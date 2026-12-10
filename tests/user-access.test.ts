@@ -87,11 +87,41 @@ test("per-person access", async (t) => {
     assert.equal(access.allows(owner, "page.social_qa"), true);
   });
 
+  await t.test("Klaviyo, Website Ops, and Bot Activity stay off the sidebar", () => {
+    for (const key of ["page.klaviyo", "page.website", "page.bot_activity"] as const) {
+      const cap = access.capability(key);
+      assert.ok(cap, `${key} should exist`);
+      assert.equal(cap!.href, undefined);
+      assert.equal(cap!.icon, undefined);
+      assert.ok(!access.visiblePages(owner).some((p) => p.key === key));
+    }
+    assert.equal(access.allows(sylvia, "page.klaviyo"), true);
+    assert.equal(access.allows(jack, "page.klaviyo"), false);
+    assert.equal(access.allows(owner, "page.bot_activity"), true);
+    assert.equal(access.isGrantable("page.bot_activity"), false);
+    const hub = fs.readFileSync(
+      new URL("../src/components/hub/HubHome.tsx", import.meta.url),
+      "utf8"
+    );
+    const palette = fs.readFileSync(
+      new URL("../src/components/CommandPalette.tsx", import.meta.url),
+      "utf8"
+    );
+    for (const href of ["/admin/klaviyo", "/admin/website", "/admin/bot-activity"]) {
+      assert.ok(!hub.includes(href), href);
+      assert.ok(!palette.includes(href), href);
+    }
+    assert.ok(!hub.includes("Website Ops"));
+  });
+
   await t.test("the new pages on main are in the registry", () => {
     const hrefs = access.PAGES.map((p) => p.href);
     assert.ok(hrefs.includes("/admin/snapshot/desk"));
     assert.ok(!hrefs.includes("/admin/social-qa"));
     assert.ok(!hrefs.includes("/admin/reports"));
+    assert.ok(!hrefs.includes("/admin/klaviyo"));
+    assert.ok(!hrefs.includes("/admin/website"));
+    assert.ok(!hrefs.includes("/admin/bot-activity"));
   });
 
   await t.test("fixed capabilities are not grantable", () => {
