@@ -95,6 +95,16 @@ function MailGlyph() {
   );
 }
 
+function SmsGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="7" y="2.5" width="10" height="19" rx="2.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M10 18.5h4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path d="M9.5 7.2h5M9.5 10.2h3.2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function ClockGlyph() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -691,13 +701,14 @@ function Step({
   const email = node.email;
   const emailId = node.emailId || email?.id || "";
   const emailKind = (email?.kind || "email") as AssetKind;
+  const isSms = emailKind === "sms";
   const clickable = !!(onSelectEmail || onSelectStep);
   const Tag = clickable ? "button" : "div";
   return (
     <li className="am-step">
       <Tag
         type={clickable ? "button" : undefined}
-        className={`am-node am-email ${selected ? "is-selected" : ""} ${
+        className={`am-node am-email${isSms ? " am-sms" : ""} ${selected ? "is-selected" : ""} ${
           email?.approved_at ? "is-approved" : ""
         }`}
         onClick={
@@ -709,9 +720,7 @@ function Step({
             : undefined
         }
       >
-        <span className="am-glyph">
-          <MailGlyph />
-        </span>
+        <span className="am-glyph">{isSms ? <SmsGlyph /> : <MailGlyph />}</span>
         <div className="am-node-copy">
           <span className="am-kicker">
             {email?.approved_at ? "Approved" : kindLabel(emailKind)}

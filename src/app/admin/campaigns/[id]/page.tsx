@@ -31,6 +31,30 @@ import {
 import { sendPlanSummary } from "@/lib/send-plan-summary";
 import { isLandingPageAsset, landingPreviewUrl } from "@/lib/email-preview";
 
+function AutomationSmsPreview({ text }: { text: string }) {
+  const body = text.trim();
+  const chars = body.length;
+  const segments = chars === 0 ? 0 : chars <= 160 ? 1 : Math.ceil(chars / 153);
+  return (
+    <div className="am-sms-stage">
+      <div className="am-sms-phone">
+        <div className="am-sms-ear" aria-hidden />
+        <div className="am-sms-screen">
+          {body ? (
+            <p className="am-sms-bubble">{body}</p>
+          ) : (
+            <p className="am-sms-empty">No message written yet.</p>
+          )}
+          <p className="am-sms-meta">
+            {chars} character{chars === 1 ? "" : "s"} · {segments} segment
+            {segments === 1 ? "" : "s"}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function countMonthOptions(createdAt?: string, selected?: string | null): string[] {
   const keys = new Set<string>();
   const now = currentPeriod();
@@ -461,6 +485,7 @@ export default function AdminCampaignPage() {
   const [newEmailDelayUnit, setNewEmailDelayUnit] = useState<DelayUnit>("days");
   const [flow, setFlow] = useState<FlowStep[]>([]);
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [mapPreviewId, setMapPreviewId] = useState<string | null>(null);
   const [savingStep, setSavingStep] = useState(false);
   const [basecampApproval, setBasecampApproval] =
     useState<BasecampApprovalState | null>(null);
@@ -845,6 +870,20 @@ export default function AdminCampaignPage() {
     () => (previewEmail ? renderAssetDoc(previewEmail) : { html: "", interactive: false }),
     [previewEmail]
   );
+  const mapPreviewEmail = useMemo(
+    () => (mapPreviewId ? emails.find((email) => email.id === mapPreviewId) ?? null : null),
+    [emails, mapPreviewId]
+  );
+  const mapPreviewDoc = useMemo(
+    () =>
+      mapPreviewEmail
+        ? renderAssetDoc(mapPreviewEmail)
+        : { html: "", interactive: false },
+    [mapPreviewEmail]
+  );
+  const mapPreviewLanding = mapPreviewEmail ? isLandingPageAsset(mapPreviewEmail) : false;
+  const mapPreviewUrl =
+    mapPreviewEmail && mapPreviewLanding ? landingPreviewUrl(mapPreviewEmail) : null;
   const landingPreview = previewEmail ? isLandingPageAsset(previewEmail) : false;
   const landingUrl = previewEmail && landingPreview ? landingPreviewUrl(previewEmail) : null;
 
@@ -873,6 +912,19 @@ export default function AdminCampaignPage() {
   useEffect(() => {
     setPurposeDraft(activeEmail?.purpose || "");
   }, [activeEmail?.id, activeEmail?.purpose]);
+
+  useEffect(() => {
+    if (!mapPreviewId) return;
+    if (!emails.some((email) => email.id === mapPreviewId)) {
+      setMapPreviewId(null);
+      return;
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMapPreviewId(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mapPreviewId, emails]);
 
   async function toggleEmailApproved(approved: boolean) {
     if (!activeEmail) return;
@@ -2086,8 +2138,8 @@ export default function AdminCampaignPage() {
       steps: flow,
     });
     const { emails: count, spanMs } = summarizeFlow(tree.nodes);
-    if (!count) return "No emails on the path yet";
-    const noun = `${count} email${count === 1 ? "" : "s"}`;
+    if (!count) return "No messages on the path yet";
+    const noun = `${count} message${count === 1 ? "" : "s"}`;
     return spanMs > 0 ? `${noun} over ${delayLabel(spanMs)}` : `${noun} · same day`;
   })();
   const nextAction = campaignNextAction({
@@ -2351,8 +2403,8 @@ export default function AdminCampaignPage() {
               <div className="am-map-head-copy">
                 <h2 className="h2">Automation map</h2>
                 <p className="muted">
-                  Click the trigger or any wait to change it right on the map.
-                  Hover a rail to drop in a wait, an email, or a split.
+                  Click an email or SMS to preview it. Click a wait or the
+                  trigger to edit it on the map. Hover a rail to add a step.
                 </p>
               </div>
               <div className="am-map-head-meta">
@@ -2390,11 +2442,15 @@ export default function AdminCampaignPage() {
                 steps={flow}
                 selectedId={selectedStepId || activeEmail.id}
                 editable
+                previewHint
                 busy={savingStep || savingTrigger}
                 onSelectStep={(stepId, emailId) => {
                   // The map sends "" back when you close an open editor.
                   setSelectedStepId(stepId || null);
-                  if (emailId) selectEmail(emailId);
+                  if (emailId) {
+                    selectEmail(emailId);
+                    setMapPreviewId(emailId);
+                  }
                 }}
                 onAddStep={addFlowStepAt}
                 onSaveTrigger={saveTrigger}
@@ -2422,6 +2478,61 @@ export default function AdminCampaignPage() {
             </button>
           </div>
         )}
+
+        {mapPreviewEmail ? (
+          <div
+            className="modal-backdrop am-preview-layer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${kindLabel((mapPreviewEmail.kind ?? "email") as AssetKind)} preview`}
+            onClick={() => setMapPreviewId(null)}
+          >
+            <div
+              className={`card card-pad am-preview-modal is-preview-only${
+                (mapPreviewEmail.kind ?? "email") === "sms" ? " is-sms" : ""
+              }`}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="am-preview-head">
+                <div>
+                  <p className="eyebrow" style={{ margin: 0 }}>
+                    {kindLabel((mapPreviewEmail.kind ?? "email") as AssetKind)} preview
+                  </p>
+                  <h2 className="h2" style={{ margin: "4px 0 0" }}>
+                    {mapPreviewEmail.title}
+                  </h2>
+                  {kindUsesSubjects(mapPreviewEmail.kind ?? "email") &&
+                  effectiveSubject(mapPreviewEmail)?.subject ? (
+                    <p className="am-preview-subject">
+                      {effectiveSubject(mapPreviewEmail)?.subject}
+                    </p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  autoFocus
+                  onClick={() => setMapPreviewId(null)}
+                >
+                  Close
+                </button>
+              </div>
+              {(mapPreviewEmail.kind ?? "email") === "sms" ? (
+                <AutomationSmsPreview text={mapPreviewEmail.html_content || ""} />
+              ) : mapPreviewDoc.html.trim() ? (
+                <EmailPreview
+                  key={mapPreviewEmail.id}
+                  html={mapPreviewDoc.html}
+                  interactive={mapPreviewDoc.interactive}
+                  landing={mapPreviewLanding}
+                  pageUrl={mapPreviewUrl}
+                />
+              ) : (
+                <p className="empty">Nothing to preview yet.</p>
+              )}
+            </div>
+          </div>
+        ) : null}
 
         <div className="card card-pad stack cd-pkg-items">
           <div className="row" style={{ justifyContent: "space-between" }}>

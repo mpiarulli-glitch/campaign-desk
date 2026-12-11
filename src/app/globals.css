@@ -15467,10 +15467,45 @@ a.fc-tasks-title:hover { color: var(--accent-ink); }
 }
 
 .am-rail {
+  position: relative;
+  overflow: visible;
   width: 2px;
-  height: 20px;
-  background: linear-gradient(180deg, var(--accent), rgba(0, 212, 232, 0.15));
+  height: 26px;
+  background: color-mix(in srgb, var(--accent) 32%, var(--border));
   border-radius: 2px;
+}
+
+.am-rail::after,
+.am-insert-line::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+  animation: am-flow 1.7s ease-in-out infinite;
+}
+
+.am-insert-line::after {
+  animation-name: am-flow-short;
+  animation-duration: 1.5s;
+}
+
+@keyframes am-flow {
+  0% { translate: 0 -4px; opacity: 0; }
+  18% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { translate: 0 24px; opacity: 0; }
+}
+
+@keyframes am-flow-short {
+  0% { translate: 0 -4px; opacity: 0; }
+  20% { opacity: 1; }
+  100% { translate: 0 14px; opacity: 0; }
 }
 
 .am-node {
@@ -15483,25 +15518,33 @@ a.fc-tasks-title:hover { color: var(--accent-ink); }
   border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
-  box-shadow: var(--shadow);
+  box-shadow: inset 3px 0 0 var(--node-accent, transparent), var(--shadow);
   color: inherit;
   font: inherit;
 }
 
 button.am-node {
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  transition: translate 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
 }
 
 button.am-node:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-lift);
-  border-color: var(--accent);
+  translate: 0 -2px;
+  box-shadow: inset 3px 0 0 var(--node-accent, var(--accent)), var(--shadow-lift);
+  border-color: var(--node-accent, var(--accent));
+}
+
+button.am-node:focus-visible {
+  outline: 2px solid var(--node-accent, var(--accent-ink));
+  outline-offset: 3px;
 }
 
 .am-node.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(0, 212, 232, 0.18), var(--shadow);
+  border-color: var(--node-accent, var(--accent));
+  box-shadow:
+    inset 3px 0 0 var(--node-accent, var(--accent)),
+    0 0 0 3px color-mix(in srgb, var(--node-accent, var(--accent)) 24%, transparent),
+    var(--shadow);
 }
 
 .am-node.is-approved {
@@ -15532,9 +15575,10 @@ button.am-node:hover {
 }
 
 .am-trigger {
+  --node-accent: var(--accent);
   background:
     linear-gradient(180deg, var(--accent-wash), var(--bg-elevated));
-  border-color: rgba(0, 212, 232, 0.45);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
 .am-glyph {
@@ -15546,6 +15590,11 @@ button.am-node:hover {
   place-items: center;
   background: var(--ink);
   color: var(--on-ink);
+  transition: scale 0.18s ease, background-color 0.18s ease;
+}
+
+button.am-node:hover .am-glyph {
+  scale: 1.06;
 }
 
 .am-glyph svg {
@@ -15672,7 +15721,54 @@ button.am-node:hover {
   background: #fff;
 }
 
-.am-email.is-approved .am-glyph {
+.am-email {
+  --node-accent: #2f6fed;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #2f6fed 8%, var(--bg-elevated)), var(--bg-elevated));
+}
+
+.am-email .am-glyph {
+  background: #2a5bd7;
+  color: #fff;
+}
+
+.am-sms {
+  --node-accent: #0e8a62;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #0e8a62 11%, var(--bg-elevated)), var(--bg-elevated));
+  border-color: color-mix(in srgb, #0e8a62 34%, var(--border));
+}
+
+.am-sms .am-glyph {
+  background: #0c7d58;
+  color: #fff;
+}
+
+.am-email.am-sms .am-at {
+  border-color: color-mix(in srgb, #0e8a62 40%, var(--border));
+  background: color-mix(in srgb, #0e8a62 12%, var(--bg-elevated));
+  color: #0c7d58;
+}
+
+:root[data-theme="dark"] .am-email {
+  --node-accent: #8eb0ff;
+}
+
+:root[data-theme="dark"] .am-sms {
+  --node-accent: #3ecf8e;
+}
+
+:root[data-theme="dark"] .am-email.am-sms .am-at {
+  color: #7debc0;
+}
+
+.am-email.is-approved,
+.am-sms.is-approved {
+  --node-accent: var(--success);
+}
+
+.am-email.is-approved .am-glyph,
+.am-sms.is-approved .am-glyph {
   background: var(--success);
   color: #fff;
 }
@@ -15877,10 +15973,23 @@ button.am-node:hover .am-edit-cue,
   margin-left: auto;
 }
 
+.am-preview-layer {
+  animation: am-fade 0.18s ease;
+}
+
 .am-preview-modal {
   width: min(1120px, 100%);
   max-height: 92vh;
   overflow: auto;
+  animation: am-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.am-preview-modal.is-preview-only {
+  width: min(840px, 100%);
+}
+
+.am-preview-modal.is-sms {
+  width: min(520px, 100%);
 }
 
 .am-preview-head {
@@ -15889,6 +15998,85 @@ button.am-node:hover .am-edit-cue,
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 14px;
+}
+
+.am-preview-subject {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text-body);
+}
+
+.am-sms-stage {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 2px;
+}
+
+.am-sms-phone {
+  width: min(300px, 100%);
+  padding: 12px 10px 16px;
+  border-radius: 36px;
+  background: linear-gradient(180deg, #2a2c31, #121418);
+  box-shadow:
+    0 18px 40px rgba(15, 23, 42, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.am-sms-ear {
+  width: 78px;
+  height: 7px;
+  margin: 2px auto 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.am-sms-screen {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 12px;
+  min-height: 240px;
+  padding: 20px 14px 14px;
+  border-radius: 26px;
+  background:
+    radial-gradient(120px 80px at 50% 0%, rgba(0, 212, 232, 0.16), transparent 70%),
+    #f4f6f8;
+}
+
+.am-sms-bubble {
+  align-self: flex-start;
+  max-width: 94%;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 18px 18px 18px 5px;
+  background: #e9e9eb;
+  color: #1a1a2e;
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.am-sms-empty,
+.am-sms-meta {
+  margin: 0;
+  color: #5c6574;
+  font-size: 12px;
+}
+
+.am-sms-meta {
+  text-align: right;
+}
+
+@keyframes am-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes am-pop {
+  from { opacity: 0; translate: 0 12px; scale: 0.985; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
 }
 
 /* ------------------------------------------------- the card around the map */
@@ -15939,10 +16127,14 @@ button.am-node:hover .am-edit-cue,
 }
 
 .am-map-body {
-  padding: 24px 22px 28px;
-  background:
-    radial-gradient(900px 200px at 50% -60px, var(--accent-wash), transparent 70%),
-    var(--bg-soft);
+  position: relative;
+  padding: 28px 22px 32px;
+  background-color: var(--bg-soft);
+  background-image:
+    radial-gradient(ellipse 78% 46% at 50% -8%, var(--accent-wash), transparent 70%),
+    radial-gradient(circle, color-mix(in srgb, var(--accent) 42%, transparent) 1px, transparent 1.35px);
+  background-size: auto, 22px 22px;
+  background-position: center top, center top;
 }
 
 /* Package mode: one compact row, not a card-sized hole in the page. */
@@ -15968,9 +16160,12 @@ button.am-node:hover .am-edit-cue,
 }
 
 .review-page .am-map-card {
-  background:
-    radial-gradient(1200px 240px at 50% -40px, var(--accent-wash), transparent 70%),
-    var(--bg-elevated);
+  background-color: var(--bg-elevated);
+  background-image:
+    radial-gradient(ellipse 90% 48% at 50% -12%, var(--accent-wash), transparent 72%),
+    radial-gradient(circle, color-mix(in srgb, var(--accent) 40%, transparent) 1px, transparent 1.35px);
+  background-size: auto, 22px 22px;
+  background-position: center top, center top;
 }
 
 .am-followup-status {
@@ -15997,6 +16192,7 @@ button.am-node:hover .am-edit-cue,
 }
 
 .am-wait-node {
+  --node-accent: #7b8494;
   background: var(--bg-elevated);
   border-style: dashed;
 }
@@ -16014,9 +16210,10 @@ button.am-node:hover .am-edit-cue,
 }
 
 .am-condition {
+  --node-accent: var(--warning);
   background:
     linear-gradient(180deg, var(--warning-wash), var(--bg-elevated));
-  border-color: rgba(196, 137, 0, 0.35);
+  border-color: color-mix(in srgb, var(--warning) 40%, var(--border));
 }
 
 .am-condition .am-glyph {
@@ -16089,9 +16286,11 @@ button.am-node:hover .am-edit-cue,
 }
 
 .am-insert-line {
+  position: relative;
+  overflow: visible;
   width: 2px;
-  height: 13px;
-  background: linear-gradient(180deg, var(--accent), rgba(0, 212, 232, 0.15));
+  height: 16px;
+  background: color-mix(in srgb, var(--accent) 32%, var(--border));
   border-radius: 2px;
 }
 
@@ -16180,7 +16379,7 @@ button.am-node:hover .am-edit-cue,
 
 /* Touch and keyboard-only devices never get the hover, so the buttons stay
    put and the + gets out of the way. */
-@media (hover: none) {
+@media (hover: none) and (pointer: coarse) {
   .am-insert-plus {
     display: none;
   }
@@ -16198,6 +16397,60 @@ button.am-node:hover .am-edit-cue,
 @media (max-width: 720px) {
   .am-fork {
     grid-template-columns: 1fr;
+  }
+}
+
+@keyframes am-rise {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+.am-root > .am-node:not(.is-editing),
+.am-step > .am-node:not(.is-editing),
+.am-fork-col {
+  animation: am-rise 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.am-step:nth-child(2) > .am-node { animation-delay: 0.04s; }
+.am-step:nth-child(3) > .am-node { animation-delay: 0.08s; }
+.am-step:nth-child(4) > .am-node { animation-delay: 0.12s; }
+.am-step:nth-child(5) > .am-node { animation-delay: 0.16s; }
+.am-step:nth-child(6) > .am-node { animation-delay: 0.2s; }
+.am-step:nth-child(7) > .am-node { animation-delay: 0.24s; }
+.am-step:nth-child(8) > .am-node { animation-delay: 0.28s; }
+.am-step:nth-child(n + 9) > .am-node { animation-delay: 0.32s; }
+
+.am-step:nth-child(4n) > .am-rail::after,
+.am-insert:nth-child(odd) .am-insert-line::after {
+  animation-delay: -0.9s;
+}
+
+:root[data-theme="dark"] .am-wait-node {
+  --node-accent: #9a9aa3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .am-rail::after,
+  .am-insert-line::after {
+    animation: none;
+    opacity: 0;
+  }
+
+  .am-root > .am-node,
+  .am-step > .am-node,
+  .am-fork-col,
+  .am-preview-modal,
+  .am-preview-layer {
+    animation: none;
+  }
+
+  button.am-node,
+  button.am-node:hover,
+  .am-glyph,
+  button.am-node:hover .am-glyph {
+    transition: none;
+    translate: none;
+    scale: none;
   }
 }
 

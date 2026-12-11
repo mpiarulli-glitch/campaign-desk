@@ -14,6 +14,7 @@ import { AutomationMap } from "@/components/AutomationMap";
 import {
   approvalChannelForAssets,
   clientApproveCta,
+  kindLabel,
   kindNoun,
   kindUsesSubjects,
   packageItemCountLabel,
@@ -778,10 +779,14 @@ export default function ReviewPage() {
 
         {isAutomation && !previewOpen ? null : (
         <div
-          className={isAutomation ? "modal-backdrop" : undefined}
+          className={isAutomation ? "modal-backdrop am-preview-layer" : undefined}
           role={isAutomation ? "dialog" : undefined}
           aria-modal={isAutomation ? true : undefined}
-          aria-label={isAutomation ? "Email preview" : undefined}
+          aria-label={
+            isAutomation
+              ? `${kindLabel((activeEmail.kind ?? "email") as AssetKind)} preview`
+              : undefined
+          }
           onClick={isAutomation ? () => setPreviewOpen(false) : undefined}
         >
           <div
@@ -792,7 +797,7 @@ export default function ReviewPage() {
               <div className="am-preview-head">
                 <div>
                   <p className="eyebrow" style={{ margin: 0 }}>
-                    Email preview
+                    {kindLabel((activeEmail.kind ?? "email") as AssetKind)} preview
                   </p>
                   <h2 className="h2" style={{ margin: "4px 0 0" }}>
                     {activeEmail.title}
