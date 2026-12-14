@@ -453,6 +453,8 @@ export function renderDeskMarkdown(source: string): string {
 export {
   importClientDeskDocs,
   parseDeskImportBody,
+  previewClientDeskImport,
+  type DeskImportDryRun,
   type DeskImportResult,
   type ImportClient,
 } from "./client-desk-docs";
