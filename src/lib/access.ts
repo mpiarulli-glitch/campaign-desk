@@ -123,8 +123,6 @@ export const PAGES: Capability[] = [
     key: "page.klaviyo",
     label: "Klaviyo",
     group: "page",
-    href: "/admin/klaviyo",
-    icon: "bars",
     blurb: "Bookings, forms, and email revenue across every Klaviyo account.",
   },
   {
@@ -155,8 +153,6 @@ export const PAGES: Capability[] = [
     key: "page.website",
     label: "Website Ops",
     group: "page",
-    href: "/admin/website",
-    icon: "globe",
     blurb:
       "Websites and landing pages: what's overdue, due this week, and waiting. On for the web team. Grant it here for anyone else.",
   },
@@ -164,8 +160,6 @@ export const PAGES: Capability[] = [
     key: "page.onboarding",
     label: "Onboarding",
     group: "page",
-    href: "/admin/onboarding",
-    icon: "check",
     blurb: "New client setup board and its steps.",
   },
   {
@@ -210,8 +204,6 @@ export const PAGES: Capability[] = [
     key: "page.bot_activity",
     label: "Bot Activity",
     group: "page",
-    href: "/admin/bot-activity",
-    icon: "bot",
     blurb: "Where the bots are. Owner only, and not grantable.",
     fixed: true,
   },

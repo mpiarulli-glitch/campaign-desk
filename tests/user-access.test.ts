@@ -76,8 +76,8 @@ test("per-person access", async (t) => {
     assert.equal(access.allows(jack, "page.snapshot"), true);
   });
 
-  await t.test("Reports and Social QA stay off the sidebar", () => {
-    for (const key of ["page.reports", "page.social_qa"] as const) {
+  await t.test("unlinked pages stay off the sidebar", () => {
+    for (const key of ["page.reports", "page.social_qa", "page.klaviyo", "page.website", "page.onboarding", "page.bot_activity"] as const) {
       const cap = access.capability(key);
       assert.ok(cap, `${key} should exist`);
       assert.equal(cap!.href, undefined);
