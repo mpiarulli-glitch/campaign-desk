@@ -8,6 +8,8 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { currentPeriod, periodLabel, shiftPeriod } from "@/lib/period";
 import { EMAIL_PLATFORMS, type EmailPlatform } from "@/lib/email-launch";
 import { FollowUpButton } from "./FollowUpButton";
+import { OwnerChip, OwnerFilter } from "@/components/EmailOwner";
+import { matchesOwnerFilter } from "@/lib/email-owner";
 import type { BoardCard, BoardColumn, ClientRef } from "./types";
 
 /** Where cards wait before anyone picks them up. Not part of the pipeline. */
@@ -127,6 +129,7 @@ function Card({ card, ...h }: { card: BoardCard } & CardHandlers) {
         >
           <b>{card.clientName}</b>
         </button>
+        <OwnerChip slug={card.emailOwner || ""} compact />
         <span className={`hud-board-count is-${state}`}>
           {card.quota > 0 ? `${card.delivered}/${card.quota}` : card.delivered || "—"}
         </span>
@@ -363,6 +366,7 @@ export function BoardPanel({ clients }: { clients: ClientRef[] }) {
   const [openCards, setOpenCards] = useState<Set<string>>(new Set());
   const [triageOpen, setTriageOpen] = useState(true);
   const [search, setSearch] = useState("");
+  const [ownerFilter, setOwnerFilter] = useState("all");
 
   const toggleCard = useCallback((id: string) => {
     setOpenCards((prev) => {
@@ -401,15 +405,20 @@ export function BoardPanel({ clients }: { clients: ClientRef[] }) {
     [columns]
   );
 
+  const visibleCards = useMemo(
+    () => cards.filter((card) => matchesOwnerFilter(card.emailOwner || "", ownerFilter)),
+    [cards, ownerFilter]
+  );
+
   const cardsByColumn = useMemo(() => {
     const map = new Map<string, BoardCard[]>();
-    for (const c of cards) {
+    for (const c of visibleCards) {
       const list = map.get(c.columnKey) ?? [];
       list.push(c);
       map.set(c.columnKey, list);
     }
     return map;
-  }, [cards]);
+  }, [visibleCards]);
 
   const triageCards = useMemo(() => {
     const all = cardsByColumn.get(TRIAGE) ?? [];
@@ -418,11 +427,11 @@ export function BoardPanel({ clients }: { clients: ClientRef[] }) {
   }, [cardsByColumn, search]);
 
   const totals = useMemo(() => {
-    const quota = cards.reduce((n, c) => n + c.quota, 0);
-    const delivered = cards.reduce((n, c) => n + c.delivered, 0);
-    const inPlay = cards.filter((c) => c.columnKey !== TRIAGE).length;
+    const quota = visibleCards.reduce((n, c) => n + c.quota, 0);
+    const delivered = visibleCards.reduce((n, c) => n + c.delivered, 0);
+    const inPlay = visibleCards.filter((c) => c.columnKey !== TRIAGE).length;
     return { quota, delivered, inPlay };
-  }, [cards]);
+  }, [visibleCards]);
 
   const availableClients = useMemo(() => {
     const carded = new Set(cards.map((c) => c.clientId));
@@ -612,6 +621,12 @@ export function BoardPanel({ clients }: { clients: ClientRef[] }) {
           <button className="hud-btn hud-btn-quiet" onClick={() => setPeriod((p) => shiftPeriod(p, 1))}>
             ›
           </button>
+          <OwnerFilter
+            mode="filter"
+            value={ownerFilter}
+            ariaLabel="Filter by owner"
+            onChange={setOwnerFilter}
+          />
           {period !== currentPeriod() ? (
             <button className="hud-link" onClick={() => setPeriod(currentPeriod())}>
               This month

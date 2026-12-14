@@ -7,6 +7,7 @@
  */
 
 import { rowOmitsArchivedClient } from "./active-clients";
+import { normalizeStoredEmailOwner } from "./email-owner";
 import { getDb, nowIso, type BusinessModel } from "./db";
 import {
   EMAIL_LAUNCH_LIST,
@@ -179,6 +180,8 @@ export interface HubClient {
   campaigns: HubCampaign[];
   activity: HubActivity[];
   memberIds: string[];
+  /** Email Team owner slug, or "" when unassigned. */
+  emailOwner: string;
   logoUrl: string | null;
   category: string;
   description: string;
@@ -592,7 +595,8 @@ function toHubClient(
   rev: RevClient | null,
   ghlLinked: boolean,
   deliverables: HubLaunchTodo[],
-  automations: HubLaunchTodo[]
+  automations: HubLaunchTodo[],
+  emailOwner: string
 ): HubClient {
   const currentMonth = today.slice(0, 7);
   const totalDays = daysInPeriod(period);
@@ -628,6 +632,7 @@ function toHubClient(
     campaigns,
     activity: buildActivity(sends, campaigns),
     memberIds: group.memberIds,
+    emailOwner,
     logoUrl: rev ? resolveClientLogoUrl(rev) : null,
     category: rev ? clientCategory(rev) : "",
     description: hubDescription({
@@ -690,6 +695,14 @@ export function buildLifecycleHub(
       const ghlLinked = group.memberIds.some((id) =>
         Boolean((revById.get(id)?.ghl_location_id || "").trim())
       );
+      const ownerSlugs = group.memberIds
+        .map((id) => normalizeStoredEmailOwner(revById.get(id)?.email_owner))
+        .filter(Boolean);
+      const uniqueOwners = [...new Set(ownerSlugs)];
+      const emailOwner =
+        uniqueOwners.length === 1
+          ? uniqueOwners[0]
+          : normalizeStoredEmailOwner(revById.get(group.primary.clientId)?.email_owner);
       return toHubClient(
         group,
         today,
@@ -702,7 +715,8 @@ export function buildLifecycleHub(
         revById.get(group.primary.clientId) ?? null,
         ghlLinked,
         collectForIds(extraDeliverables, group.memberIds),
-        collectForIds(automationTodos, group.memberIds)
+        collectForIds(automationTodos, group.memberIds),
+        emailOwner
       );
     })
     .sort((a, b) => sortKey(a) - sortKey(b) || a.name.localeCompare(b.name));

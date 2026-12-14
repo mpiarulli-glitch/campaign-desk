@@ -27,6 +27,7 @@ function summary(card: MonthDeskCard) {
     name: card.name,
     logoUrl: card.logoUrl,
     website: card.website,
+    emailOwner: card.emailOwner,
     target: card.target,
     thisMonth: card.thisMonth,
     nextMonth: card.nextMonth,

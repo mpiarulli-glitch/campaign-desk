@@ -21,6 +21,7 @@ import {
   type MonthDeskClientInput,
 } from "./campaign-month-desk";
 import { getDb } from "./db";
+import { normalizeStoredEmailOwner } from "./email-owner";
 import type { CampaignKindScope } from "./people";
 import { loadLifecycleLogoDomains } from "./client-logo-domain";
 import { clientLogoPublicUrl, faviconPublicUrl, readCachedFavicon } from "./client-logos";
@@ -40,9 +41,10 @@ type ClientRow = {
   logo_path: string | null;
   updated_at: string;
   archived_at?: string | null;
+  email_owner?: string | null;
 };
 
-const CLIENT_COLUMNS = `id, name, active, monthly_email_quota, website, logo_path, updated_at, archived_at`;
+const CLIENT_COLUMNS = `id, name, active, monthly_email_quota, website, logo_path, updated_at, archived_at, email_owner`;
 
 function rowToDeskClient(row: ClientRow, domains: Map<string, { host: string }>): MonthDeskClientInput {
   return {
@@ -52,6 +54,7 @@ function rowToDeskClient(row: ClientRow, domains: Map<string, { host: string }>)
     monthly_email_quota: row.monthly_email_quota || 0,
     website: row.website || "",
     logoUrl: logoUrlForRow(row, domains.get(row.id)?.host || ""),
+    emailOwner: normalizeStoredEmailOwner(row.email_owner),
   };
 }
 

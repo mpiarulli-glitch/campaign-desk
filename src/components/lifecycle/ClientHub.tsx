@@ -11,6 +11,8 @@ import {
   type PaceStatus,
 } from "@/lib/email-launch";
 import { hasOwnerToolsAccess } from "@/lib/people";
+import { matchesOwnerFilter } from "@/lib/email-owner";
+import { OwnerChip, OwnerFilter } from "@/components/EmailOwner";
 import { currentPeriod, shiftPeriod } from "@/lib/period";
 import { AccountPlaybookPanels } from "./AccountPlaybookPanels";
 import { ChannelAnalyticsPanel } from "./ChannelAnalyticsPanel";
@@ -80,6 +82,7 @@ type HubClient = {
   campaigns: HubCampaign[];
   activity: HubActivity[];
   memberIds: string[];
+  emailOwner: string;
   logoUrl: string | null;
   category: string;
   description: string;
@@ -364,6 +367,7 @@ function ClientCards({
                       <ClientLogo name={c.name} logoUrl={c.logoUrl} />
                       <div className="snap-pick-card-title">
                         <h3>{c.name}</h3>
+                        <OwnerChip slug={c.emailOwner || ""} />
                         {c.category ? <p className="snap-pick-card-cat">{c.category}</p> : null}
                       </div>
                       <PaceDot pace={c.pace} launching={c.launch.open > 0} />
@@ -674,6 +678,8 @@ function ClientDetail({
   const [logging, setLogging] = useState(false);
   const [logError, setLogError] = useState("");
   const [quotaError, setQuotaError] = useState("");
+  const [ownerError, setOwnerError] = useState("");
+  const [ownerSaving, setOwnerSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [removeError, setRemoveError] = useState("");
@@ -698,6 +704,24 @@ function ClientDetail({
     setQuotaDraft(String(client.quota || ""));
     setQuotaError("");
   }, [client.id, client.quota]);
+
+  async function saveOwner(next: string) {
+    if (next === (client.emailOwner || "")) return;
+    setOwnerSaving(true);
+    setOwnerError("");
+    const res = await fetch(`/api/lifecycle/hub/${client.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ emailOwner: next }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    setOwnerSaving(false);
+    if (!res.ok) {
+      setOwnerError(data.error || "Could not save the owner.");
+      return;
+    }
+    onChanged();
+  }
 
   async function saveQuota(raw: string) {
     const next = Math.max(0, Math.round(Number(raw || 0)));
@@ -809,7 +833,21 @@ function ClientDetail({
           <h2>{client.name}</h2>
           {headerBits.length ? <p className="muted">{headerBits.join(" · ")}</p> : null}
         </div>
-        <span className={`lh-pace is-${client.pace}`}>{client.paceLabel}</span>
+        <div className="lh-detail-side">
+          <label className="lh-owner-set">
+            <span>Owner</span>
+            <OwnerFilter
+              mode="assign"
+              align="end"
+              value={client.emailOwner || ""}
+              ariaLabel="Account owner"
+              disabled={ownerSaving}
+              onChange={(next) => void saveOwner(next)}
+            />
+          </label>
+          {ownerError ? <p className="lh-error">{ownerError}</p> : null}
+          <span className={`lh-pace is-${client.pace}`}>{client.paceLabel}</span>
+        </div>
       </header>
 
       <AccountPlaybookPanels
@@ -1070,6 +1108,7 @@ export function ClientHub({
   const [urlReady, setUrlReady] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [ownerFilter, setOwnerFilter] = useState("all");
   const [sortOrder, setSortOrder] = useState<SortOrder>("pace");
   const [period, setPeriod] = useState<string>(() => currentPeriod());
   const [removingId, setRemovingId] = useState("");
@@ -1121,6 +1160,7 @@ export function ClientHub({
     const q = query.trim().toLowerCase();
     const list = data.clients.filter((c) => {
       if (q && !c.name.toLowerCase().includes(q)) return false;
+      if (!matchesOwnerFilter(c.emailOwner || "", ownerFilter)) return false;
       if (filter === "behind") return c.pace === "behind";
       if (filter === "on_track") return c.pace === "on_track" || c.pace === "met";
       if (filter === "launching") return c.launch.open > 0;
@@ -1142,7 +1182,7 @@ export function ClientHub({
       });
     }
     return list;
-  }, [data, query, filter, sortOrder]);
+  }, [data, query, filter, ownerFilter, sortOrder]);
 
   useEffect(() => {
     if (!data || !urlReady || !selectedId) return;
@@ -1256,6 +1296,15 @@ export function ClientHub({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <label className="lh-owner-filter">
+          <span className="sr-only">Owner</span>
+          <OwnerFilter
+            mode="filter"
+            value={ownerFilter}
+            ariaLabel="Filter by owner"
+            onChange={setOwnerFilter}
+          />
+        </label>
         <label className="lh-sort-pick">
           <span className="sr-only">Sort clients</span>
           <select

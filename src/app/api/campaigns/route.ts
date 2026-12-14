@@ -24,6 +24,8 @@ import {
 } from "@/lib/campaigns";
 import { pickDisplayedSendAt } from "@/lib/send-display";
 import { slugForName, teamLabel } from "@/lib/team";
+import { emailOwnerDisplay } from "@/lib/email-owner";
+import { listEmailOwnersByClient } from "@/lib/email-owner-assign";
 import { coerceKind, coerceFormat } from "@/lib/asset-kinds";
 import { kindAllowedForCampaignScope } from "@/lib/people";
 import {
@@ -62,6 +64,7 @@ export async function GET(request: Request) {
 
   const emailSends = listEmailScheduledInstants();
   const managers = listClientAccountManagers();
+  const emailOwners = listEmailOwnersByClient();
   const now = new Date().toISOString();
   const session = await getSession();
   const viewerSlug =
@@ -84,6 +87,9 @@ export async function GET(request: Request) {
       now
     );
     const owner = ownerFields(c.client_id ? managers.get(c.client_id) || "" : "");
+    const emailOwner = emailOwnerDisplay(
+      c.client_id ? emailOwners.get(c.client_id) || "" : ""
+    );
     const { client_account_manager, ...campaign } = c;
     void client_account_manager;
     return {
@@ -97,6 +103,10 @@ export async function GET(request: Request) {
       next_send_upcoming: send.upcoming,
       owner: owner.owner,
       owner_key: owner.owner_key,
+      // Email Team owner. The Owner filter and column use these. owner_key
+      // stays the account manager so the review queue fallback is unchanged.
+      email_owner: emailOwner.label,
+      email_owner_key: emailOwner.key,
       review_assignee: (c.internal_review_assignee || "").trim(),
     };
   });

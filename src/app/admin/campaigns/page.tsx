@@ -35,6 +35,8 @@ import { ASSET_KINDS, isAssetKind, packageItemCountLabel, type AssetKind } from 
 import type { CampaignKindScope } from "@/lib/people";
 import { isCampaignKindScope } from "@/lib/people";
 import { CampaignMonthDesk } from "@/components/CampaignMonthDesk";
+import { OwnerChip, OwnerFilter } from "@/components/EmailOwner";
+import { coerceOwnerFilter, matchesOwnerFilter } from "@/lib/email-owner";
 import { waitingParty, waitingPartyLabel, type WaitingParty } from "@/lib/review-flow";
 
 type CampaignRow = {
@@ -59,6 +61,8 @@ type CampaignRow = {
   next_send_upcoming?: boolean;
   owner?: string;
   owner_key?: string;
+  email_owner?: string;
+  email_owner_key?: string;
   review_assignee?: string;
 };
 
@@ -169,7 +173,7 @@ function sortValue(c: CampaignRow, key: SortKey): string {
   if (key === "client") return (c.client_name.trim() || "No client").toLowerCase();
   if (key === "title") return c.title.toLowerCase();
   if (key === "status") return c.status;
-  if (key === "owner") return (c.owner || "Unassigned").toLowerCase();
+  if (key === "owner") return (c.email_owner || "Unassigned").toLowerCase();
   return c.next_send_at || c.scheduled_send_at || "\uffff";
 }
 
@@ -333,7 +337,8 @@ function sendChip(
 
 function BoardCard({ c }: { c: CampaignRow }) {
   const client = c.client_name.trim() || "No client";
-  const owner = c.owner || "Unassigned";
+  const ownerSlug =
+    c.email_owner_key && c.email_owner_key !== "unassigned" ? c.email_owner_key : "";
   const kinds = Array.from(new Set(c.email_kinds || []));
   const sendAt = c.next_send_at || c.scheduled_send_at || null;
   const upcoming = c.next_send_at ? Boolean(c.next_send_upcoming) : false;
@@ -370,14 +375,7 @@ function BoardCard({ c }: { c: CampaignRow }) {
         ) : (
           <span />
         )}
-        <span
-          className="cboard-owner"
-          data-tone={avatarTone(owner)}
-          title={owner}
-          aria-label={`Owner ${owner}`}
-        >
-          {initials(owner)}
-        </span>
+        <OwnerChip slug={ownerSlug} compact />
       </span>
       {chip && chipLabel ? (
         <span className={`cboard-send is-${chip.tone}`}>
@@ -532,7 +530,12 @@ function CampaignRowView({
         </span>
         {queueNote ? <span className="clist-status-note">{queueNote}</span> : null}
       </span>
-      <span className="clist-owner" title={c.owner || "Unassigned"}>{c.owner || "Unassigned"}</span>
+      <span className="clist-owner">
+        <OwnerChip
+          compact
+          slug={c.email_owner_key && c.email_owner_key !== "unassigned" ? c.email_owner_key : ""}
+        />
+      </span>
       <span className="clist-send">
         {sendAt ? (
           <>
@@ -648,10 +651,9 @@ export default function AdminPage() {
     clientFilter === "all"
       ? dated
       : dated.filter((c) => clientKey(c.client_name) === clientFilter);
-  const owned =
-    ownerFilter === "all"
-      ? cliented
-      : cliented.filter((c) => (c.owner_key || "unassigned") === ownerFilter);
+  const owned = cliented.filter((c) =>
+    matchesOwnerFilter(c.email_owner_key || "", ownerFilter)
+  );
   const typed = owned.filter((c) => campaignMatchesType(c, typeFilter));
   const q = query.trim().toLowerCase();
   const searched = q
@@ -659,6 +661,7 @@ export default function AdminPage() {
         (c) =>
           c.title.toLowerCase().includes(q) ||
           c.client_name.toLowerCase().includes(q) ||
+          (c.email_owner || "").toLowerCase().includes(q) ||
           (c.owner || "").toLowerCase().includes(q)
       )
     : typed;
@@ -683,21 +686,6 @@ export default function AdminPage() {
     if (isAssetKind(typeFilter)) present.add(typeFilter);
     return ASSET_KINDS.filter((kind) => present.has(kind.kind));
   }, [pool, typeFilter]);
-
-  const owners = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of pool) {
-      const key = c.owner_key || "unassigned";
-      if (!map.has(key)) map.set(key, c.owner || "Unassigned");
-    }
-    if (ownerFilter !== "all" && !map.has(ownerFilter)) {
-      map.set(
-        ownerFilter,
-        ownerFilter === "unassigned" ? "Unassigned" : ownerFilter
-      );
-    }
-    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
-  }, [pool, ownerFilter]);
 
   function rememberFilters(next: CampaignListFilterState) {
     filtersRef.current = next;
@@ -907,7 +895,7 @@ export default function AdminPage() {
     }
     const nextType = resolveListKindFilter(params.get("kind"), saved.type);
     const nextClient = saved.client || "all";
-    const nextOwner = saved.owner || "all";
+    const nextOwner = coerceOwnerFilter(saved.owner);
     const nextUpdated: DatePreset = saved.updated ?? "any";
     setStatusFilter(nextStatus);
     setTypeFilter(nextType);
@@ -1121,19 +1109,12 @@ export default function AdminPage() {
             </label>
             <label className="clist-field">
               <span>Owner</span>
-              <select
-                className="campaign-filter-select"
-                aria-label="Filter by owner"
+              <OwnerFilter
+                mode="filter"
                 value={ownerFilter}
-                onChange={(e) => chooseOwner(e.target.value)}
-              >
-                <option value="all">Any owner</option>
-                {owners.map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Filter by owner"
+                onChange={chooseOwner}
+              />
             </label>
             <label className="clist-field">
               <span>Type</span>

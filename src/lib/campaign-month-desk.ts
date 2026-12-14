@@ -9,6 +9,7 @@
 // board, or Forecast. Status meanings elsewhere stay as they are.
 
 import { operatorStatusLabel, operatorStatusValue } from "./campaign-status";
+import { normalizeStoredEmailOwner } from "./email-owner";
 import { countsAsDeliverableMet } from "./deliverable-met";
 import { APP_TIME_ZONE, currentPeriod, isValidPeriod, periodLabel, shiftPeriod } from "./period";
 import { pickDisplayedSendAt } from "./send-display";
@@ -119,6 +120,8 @@ export type MonthDeskClientInput = {
   monthly_email_quota: number;
   website?: string | null;
   logoUrl?: string | null;
+  /** Email Team owner slug, or "" when unassigned. */
+  emailOwner?: string | null;
 };
 
 export type MonthDeskStatusCount = {
@@ -171,6 +174,8 @@ export type MonthDeskCard = {
   name: string;
   logoUrl: string | null;
   website: string;
+  /** Email Team owner slug, or "" when unassigned. */
+  emailOwner: string;
   target: number;
   thisMonth: MonthDeskProgress;
   nextMonth: MonthDeskProgress & {
@@ -483,6 +488,7 @@ export function buildMonthDesk(input: {
     logoUrl: string | null;
     website: string;
     target: number;
+    emailOwner: string;
     active: boolean;
     campaigns: MonthDeskCampaignInput[];
   };
@@ -505,6 +511,7 @@ export function buildMonthDesk(input: {
         logoUrl: client.logoUrl || null,
         website: (client.website || "").trim(),
         target: Math.max(0, client.monthly_email_quota || 0),
+        emailOwner: normalizeStoredEmailOwner(client.emailOwner),
         active: true,
         campaigns: [],
       });
@@ -526,6 +533,7 @@ export function buildMonthDesk(input: {
       logoUrl: linked?.logoUrl || null,
       website: (linked?.website || "").trim(),
       target: Math.max(0, linked?.monthly_email_quota || 0),
+      emailOwner: normalizeStoredEmailOwner(linked?.emailOwner),
       active: linked ? linked.active : true,
       campaigns: [],
     });
@@ -616,6 +624,7 @@ export function buildMonthDesk(input: {
       name: bucket.name,
       logoUrl: bucket.logoUrl,
       website: bucket.website,
+      emailOwner: bucket.emailOwner,
       target: bucket.target,
       thisMonth,
       nextMonth: {

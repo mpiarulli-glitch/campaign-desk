@@ -30771,3 +30771,194 @@ a.cmd-check-title:hover {
   font-weight: 600;
   color: var(--text-muted);
 }
+
+/* Email Team owner. Tone is pinned to the person, and each pair is written
+   for both themes so the chip stays readable on a light page and a dark one. */
+.eo-chip {
+  --eo-wash: var(--bg-soft);
+  --eo-ink: var(--text-muted);
+  --eo-fill: var(--border-strong);
+  --eo-on: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 8px 2px 2px;
+  border-radius: 999px;
+  background: var(--eo-wash);
+  color: var(--eo-ink);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  vertical-align: middle;
+}
+.eo-chip.is-compact {
+  padding: 0;
+  background: transparent;
+}
+.eo-chip.is-unassigned {
+  --eo-wash: var(--bg-soft);
+  --eo-ink: var(--text-muted);
+  --eo-fill: var(--border-strong);
+  --eo-on: var(--text-muted);
+}
+.eo-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--eo-fill);
+  color: var(--eo-on);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.eo-mark.is-all {
+  background: var(--bg-soft);
+  color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+.eo-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eo-chip[data-tone="0"] { --eo-wash: #e6f6f3; --eo-ink: #0c5c54; --eo-fill: #0f766e; --eo-on: #f4fffc; }
+.eo-chip[data-tone="1"] { --eo-wash: #f3e8ff; --eo-ink: #5b21b6; --eo-fill: #7c3aed; --eo-on: #faf5ff; }
+.eo-chip[data-tone="2"] { --eo-wash: #e7f0fe; --eo-ink: #1d4ed8; --eo-fill: #2563eb; --eo-on: #f8fbff; }
+.eo-chip[data-tone="3"] { --eo-wash: #fde8ef; --eo-ink: #9f1239; --eo-fill: #e11d48; --eo-on: #fff5f7; }
+.eo-chip[data-tone="4"] { --eo-wash: #e8f6ee; --eo-ink: #166534; --eo-fill: #15803d; --eo-on: #f3fff6; }
+.eo-chip[data-tone="5"] { --eo-wash: #fff1e6; --eo-ink: #9a3412; --eo-fill: #ea580c; --eo-on: #fff7ed; }
+.eo-chip[data-tone="6"] { --eo-wash: #eef2ff; --eo-ink: #3730a3; --eo-fill: #4f46e5; --eo-on: #f5f7ff; }
+.eo-chip[data-tone="7"] { --eo-wash: #fce7f3; --eo-ink: #9d174d; --eo-fill: #db2777; --eo-on: #fff5fa; }
+
+:root[data-theme="dark"] .eo-chip[data-tone="0"] { --eo-wash: #12332f; --eo-ink: #99f6e4; --eo-fill: #2dd4bf; --eo-on: #042f2e; }
+:root[data-theme="dark"] .eo-chip[data-tone="1"] { --eo-wash: #2e1065; --eo-ink: #ddd6fe; --eo-fill: #a78bfa; --eo-on: #1e1b4b; }
+:root[data-theme="dark"] .eo-chip[data-tone="2"] { --eo-wash: #172554; --eo-ink: #bfdbfe; --eo-fill: #60a5fa; --eo-on: #0f172a; }
+:root[data-theme="dark"] .eo-chip[data-tone="3"] { --eo-wash: #4c0519; --eo-ink: #fecdd3; --eo-fill: #fb7185; --eo-on: #4c0519; }
+:root[data-theme="dark"] .eo-chip[data-tone="4"] { --eo-wash: #052e16; --eo-ink: #bbf7d0; --eo-fill: #4ade80; --eo-on: #052e16; }
+:root[data-theme="dark"] .eo-chip[data-tone="5"] { --eo-wash: #431407; --eo-ink: #fed7aa; --eo-fill: #fb923c; --eo-on: #431407; }
+:root[data-theme="dark"] .eo-chip[data-tone="6"] { --eo-wash: #1e1b4b; --eo-ink: #c7d2fe; --eo-fill: #818cf8; --eo-on: #1e1b4b; }
+:root[data-theme="dark"] .eo-chip[data-tone="7"] { --eo-wash: #500724; --eo-ink: #fbcfe8; --eo-fill: #f472b6; --eo-on: #500724; }
+
+.eo-filter {
+  position: relative;
+  min-width: 0;
+}
+.eo-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 32px 8px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: left;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238a94a6' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+.eo-filter-btn:focus {
+  outline: none;
+  border-color: rgba(0, 212, 232, 0.55);
+}
+.eo-filter-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.eo-filter-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eo-filter-list {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: max(100%, 220px);
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lift);
+}
+.eo-filter.is-end .eo-filter-list {
+  left: auto;
+  right: 0;
+}
+.eo-filter-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.eo-filter-list button:hover,
+.eo-filter-list button.is-on {
+  background: var(--bg-soft);
+}
+.eo-filter.is-assign .eo-filter-btn {
+  border-radius: var(--radius-sm);
+  padding: 7px 28px 7px 8px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.lh-owner-filter {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 168px;
+}
+.lh-owner-set {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.lh-owner-set .eo-filter {
+  min-width: 180px;
+}
+.lh-detail-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex: none;
+}
+.snap-pick-card-title .eo-chip {
+  margin-top: 4px;
+}

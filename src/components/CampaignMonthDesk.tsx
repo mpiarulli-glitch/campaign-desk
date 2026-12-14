@@ -15,6 +15,8 @@ import {
 } from "@/lib/campaign-month-desk";
 import type { DeskExtra } from "@/lib/campaign-month-desk-actions";
 import { formatPacificSend, isValidPeriod } from "@/lib/period";
+import { matchesOwnerFilter } from "@/lib/email-owner";
+import { OwnerChip, OwnerFilter } from "@/components/EmailOwner";
 
 type SummaryCard = Omit<MonthDeskCard, "months">;
 
@@ -174,6 +176,7 @@ export function CampaignMonthDesk() {
   const [clientKey, setClientKey] = useState("");
   const [month, setMonth] = useState("");
   const [query, setQuery] = useState("");
+  const [ownerFilter, setOwnerFilter] = useState("all");
   const [listing, setListing] = useState<ClientListing>("attention");
   const [canArchive, setCanArchive] = useState(false);
   const [clientArchived, setClientArchived] = useState(false);
@@ -269,9 +272,12 @@ export function CampaignMonthDesk() {
 
   const visibleCards = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const matched = q ? cards.filter((card) => card.name.toLowerCase().includes(q)) : cards;
+    const matched = cards.filter((card) => {
+      if (q && !card.name.toLowerCase().includes(q)) return false;
+      return matchesOwnerFilter(card.emailOwner || "", ownerFilter);
+    });
     return sortDeskCards(matched, listing === "name" ? "name" : "attention");
-  }, [cards, query, listing]);
+  }, [cards, query, listing, ownerFilter]);
 
   async function deskAction(body: Record<string, unknown>): Promise<boolean> {
     setBusy(true);
@@ -964,6 +970,15 @@ export function CampaignMonthDesk() {
           />
         </label>
         <label className="clist-field">
+          <span>Owner</span>
+          <OwnerFilter
+            mode="filter"
+            value={ownerFilter}
+            ariaLabel="Filter by owner"
+            onChange={setOwnerFilter}
+          />
+        </label>
+        <label className="clist-field">
           <span>Show</span>
           <select
             className="campaign-filter-select"
@@ -1016,6 +1031,7 @@ export function CampaignMonthDesk() {
                     <ClientMark name={card.name} logoUrl={card.logoUrl} />
                     <div className="snap-pick-card-title">
                       <h3>{card.name}</h3>
+                      <OwnerChip slug={card.emailOwner || ""} />
                     </div>
                   </div>
                   <ProgressFigure
