@@ -4644,6 +4644,44 @@ function migrate(database: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_client_desk_inspiration_client
       ON client_desk_inspiration(client_id, created_at);
+
+    -- Native strategy, questionnaire, and brand-guide documents. Empty until
+    -- someone writes one or an admin runs the import. Nothing is imported here.
+    CREATE TABLE IF NOT EXISTS client_desk_docs (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      section TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      doc_date TEXT NOT NULL DEFAULT '',
+      content_md TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL DEFAULT '',
+      source_key TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_desk_docs_client
+      ON client_desk_docs(client_id, section, sort_order);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_client_desk_docs_source
+      ON client_desk_docs(client_id, section, source_key)
+      WHERE source_key != '';
+
+    CREATE TABLE IF NOT EXISTS client_desk_brand (
+      client_id TEXT PRIMARY KEY,
+      colors_json TEXT NOT NULL DEFAULT '[]',
+      fonts_json TEXT NOT NULL DEFAULT '[]',
+      voice TEXT NOT NULL DEFAULT '',
+      dos_json TEXT NOT NULL DEFAULT '[]',
+      donts_json TEXT NOT NULL DEFAULT '[]',
+      audience TEXT NOT NULL DEFAULT '',
+      messaging TEXT NOT NULL DEFAULT '',
+      other_md TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL DEFAULT '',
+      source_key TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
   `);
 }
 

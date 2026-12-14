@@ -24,30 +24,43 @@ test("google docs and drive links preview, and share one key across url shapes",
 const SAMPLE = [
   {
     client: "Pipe It Right Plumbing, LLC",
-    brand_guide: [
-      { label: "Brand Guide (Google Doc)", url: `https://docs.google.com/document/d/${DOC}/edit` },
+    docs: [
       {
-        label: "Client-facing version",
-        url: `https://drive.google.com/file/d/${FILE}/view?usp=sharing`,
+        section: "strategy",
+        title: "Q1 strategy",
+        doc_date: "2026-10-01",
+        source_url: "https://docs.google.com/document/d/strat123456789012345678901234/edit?usp=sharing",
+        content_md: "## This quarter\n\nKeep the recall series.",
+      },
+      {
+        section: "questionnaire",
+        title: "Intake",
+        doc_date: "2026-09-12",
+        source_url: "https://docs.google.com/document/d/quest12345678901234567890123/edit",
+        content_md: "**Who buys?** Homeowners.",
       },
     ],
-    strategy: [
-      {
-        label: "Q1 strategy",
-        url: "https://docs.google.com/document/d/strat123456789012345678901234/edit?usp=sharing",
-      },
-    ],
-    questionnaire: [
-      {
-        label: "Intake",
-        url: "https://docs.google.com/document/d/quest12345678901234567890123/edit",
-      },
-    ],
+    brand: {
+      colors: [{ name: "Soapstone", hex: "#F5EEE4", usage: "Backgrounds" }],
+      fonts: [{ name: "Georgia", role: "Headlines", usage: "Campaign titles" }],
+      voice: "Local and direct.",
+      dos: ["Lead with the job"],
+      donts: ["Hard sell"],
+      audience: "Homeowners",
+      messaging: "One partner for the whole job.",
+      other_md: "",
+      source_url: `https://docs.google.com/document/d/${DOC}/edit`,
+    },
   },
   {
     client: "Not A Real Client",
-    brand_guide: [
-      { label: "Missing", url: "https://docs.google.com/document/d/missing123456789012345678901/edit" },
+    docs: [
+      {
+        section: "strategy",
+        title: "Missing",
+        source_url: "https://docs.google.com/document/d/missing123456789012345678901/edit",
+        content_md: "Nope",
+      },
     ],
   },
 ];
@@ -83,15 +96,30 @@ test("bulk import matches folded names, skips duplicates, and does not run witho
   assert.equal(parsed.ok, true);
   if (!parsed.ok) return;
 
-  const first = desk.importClientDeskLinks([
+  const docs = await import("../src/lib/client-desk-docs");
+  const first = docs.importClientDeskDocs([
     ...parsed.entries,
     {
       client: "tom and jerry llc",
-      strategy: [{ label: "Welcome plan", url: "https://docs.google.com/document/d/tomdoc1234567890123456789012/edit" }],
+      docs: [
+        {
+          section: "strategy",
+          title: "Welcome plan",
+          source_url: "https://docs.google.com/document/d/tomdoc1234567890123456789012/edit",
+          content_md: "Hello",
+        },
+      ],
     },
     {
       client: "Acme",
-      brand_guide: [{ label: "Kit", url: "https://docs.google.com/document/d/acmedoc123456789012345678901/edit" }],
+      docs: [
+        {
+          section: "brand_guide",
+          title: "Kit",
+          source_url: "https://docs.google.com/document/d/acmedoc123456789012345678901/edit",
+          content_md: "Kit",
+        },
+      ],
     },
   ]);
 
@@ -103,29 +131,40 @@ test("bulk import matches folded names, skips duplicates, and does not run witho
   assert.equal(first.skipped.some((row) => row.client === "Acme"), true);
   const pipe = first.matched.find((row) => row.clientId === "cl_pipe");
   assert.ok(pipe);
-  assert.deepEqual(pipe.added, { brand_guide: 2, strategy: 1, questionnaire: 1 });
+  assert.equal(pipe.added, 3);
 
-  const again = desk.importClientDeskLinks(parsed.entries);
-  const pipeAgain = again.matched.find((row) => row.clientId === "cl_pipe");
-  assert.ok(pipeAgain);
-  assert.deepEqual(pipeAgain.added, { brand_guide: 0, strategy: 0, questionnaire: 0 });
-  assert.equal(
-    again.skipped.filter((row) => row.reason === "Already on the client.").length,
-    4
-  );
+  const again = docs.importClientDeskDocs(parsed.entries);
+  assert.equal(again.matched.length, 0);
+  assert.equal(again.updated.length, 0);
+  assert.equal(again.skipped.filter((row) => row.reason === "Already current.").length, 3);
+
+  const revised = docs.importClientDeskDocs([
+    {
+      client: "Pipe It Right Plumbing",
+      docs: [
+        {
+          section: "strategy",
+          title: "Q1 strategy",
+          doc_date: "2026-10-01",
+          source_url: "https://docs.google.com/document/d/strat123456789012345678901234/edit",
+          content_md: "## This quarter\n\nUpdated.",
+        },
+      ],
+    },
+  ]);
+  assert.equal(revised.updated[0]?.updated, 1);
 
   const loaded = desk.loadClientDesk("cl_pipe");
   assert.ok(loaded);
-  assert.equal(loaded.brand.links.length, 2);
-  const guide = loaded.brand.links.find((link) => link.label === "Brand Guide (Google Doc)");
-  assert.ok(guide);
-  assert.equal(guide.previewUrl, `https://docs.google.com/document/d/${DOC}/preview`);
-  assert.equal(loaded.strategy.links[0].label, "Q1 strategy");
-  assert.equal(loaded.questionnaire.links[0].label, "Intake");
+  assert.equal(loaded.strategy[0]?.title, "Q1 strategy");
+  assert.equal(loaded.strategy[0]?.contentMd.includes("Updated."), true);
+  assert.equal(loaded.questionnaire.docs[0]?.title, "Intake");
+  assert.equal(loaded.brand.colors[0]?.hex, "#F5EEE4");
+  assert.equal(loaded.brand.voice, "Local and direct.");
   const count = db
-    .prepare(`SELECT COUNT(*) AS n FROM client_desk_entries WHERE client_id = ?`)
+    .prepare(`SELECT COUNT(*) AS n FROM client_desk_docs WHERE client_id = ?`)
     .get("cl_pipe") as { n: number };
-  assert.equal(count.n, 4);
+  assert.equal(count.n, 2);
 });
 
 test("deliverables use the same met rule as the hub, and a note can be saved", async (t) => {
@@ -182,12 +221,17 @@ test("deliverables use the same met rule as the hub, and a note can be saved", a
      VALUES ('st_harbor', 'pr_harbor', 'Questionnaire Completed', 'manual', 1, ?, 6, ?, ?)`
   ).run(now, now, now);
 
-  const saved = desk.saveDeskText("cl_harbor", "strategy", "## This quarter\n\nKeep the recall series.");
+  const docs = await import("../src/lib/client-desk-docs");
+  const saved = docs.saveDeskDoc("cl_harbor", {
+    section: "strategy",
+    title: "Recall series",
+    contentMd: "## This quarter\n\nKeep the recall series.",
+  });
   assert.equal(saved.ok, true);
 
   const loaded = desk.loadClientDesk("cl_harbor", period);
   assert.ok(loaded);
-  assert.equal(loaded.strategy.body.includes("recall series"), true);
+  assert.equal(loaded.strategy[0]?.contentMd.includes("recall series"), true);
   assert.equal(loaded.deliverables.quota, 4);
   assert.equal(loaded.deliverables.delivered, 1);
   assert.equal(loaded.deliverables.items.length, 2);

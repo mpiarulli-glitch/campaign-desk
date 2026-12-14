@@ -37,6 +37,10 @@ const noIndexHeaders = [
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["better-sqlite3"],
+  // The Email Department import can carry a dozen long documents.
+  experimental: {
+    proxyClientMaxBodySize: "16mb",
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

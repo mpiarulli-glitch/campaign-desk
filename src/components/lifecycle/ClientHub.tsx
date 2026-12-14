@@ -17,7 +17,7 @@ import { matchesOwnerFilter } from "@/lib/email-owner";
 import { OwnerChip, OwnerFilter } from "@/components/EmailOwner";
 import { currentPeriod, shiftPeriod } from "@/lib/period";
 import { AccountPlaybookPanels } from "./AccountPlaybookPanels";
-import { ChannelAnalyticsPanel } from "./ChannelAnalyticsPanel";
+import { LinkedInAnalyticsPanel } from "./LinkedInAnalyticsPanel";
 import { ClientIntegrationsPanel } from "./ClientIntegrationsPanel";
 import { ChecklistBlock } from "./ChecklistBlock";
 import { ClientWorkflowsPanel } from "./ClientWorkflowsPanel";
@@ -461,14 +461,6 @@ function ClientDetail({
   const [removing, setRemoving] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [removeError, setRemoveError] = useState("");
-  const [crmLinked, setCrmLinked] = useState(false);
-  const [analyticsTick, setAnalyticsTick] = useState(0);
-  const handleCrmChange = useCallback((linked: boolean) => {
-    setCrmLinked((prev) => {
-      if (prev !== linked) setAnalyticsTick((n) => n + 1);
-      return linked;
-    });
-  }, []);
   const automations = client.automations || [];
   const automationDone = automations.filter((a) => a.status === "done").length;
   const emailPct =
@@ -676,15 +668,14 @@ function ClientDetail({
 
       {!studioOpen ? (
       <div className="lh-detail-layout">
-      <ChannelAnalyticsPanel
-        key={`email-${client.id}-${analyticsTick}`}
+      <LinkedInAnalyticsPanel
+        key={`li-${client.id}`}
         clientId={client.id}
         memberIds={client.memberIds || []}
-        ghlLinked={Boolean(client.ghlLinked)}
-        crmLinked={crmLinked}
-        businessModel={client.businessModel || "home_service"}
-        onOpenTools={onOpenTools}
       />
+      <p className="lh-card-note">
+        <Link href={`/admin/lifecycle/clients/${client.id}`}>Strategy, brand, and designs</Link>
+      </p>
 
       <HubFoldCard className="lh-quota" title="Deliverables">
         {client.quota > 0 ? (
@@ -869,7 +860,6 @@ function ClientDetail({
       <ClientIntegrationsPanel
         key={`crm-${client.id}`}
         clientId={client.id}
-        onChange={handleCrmChange}
       />
       </div>
       ) : null}

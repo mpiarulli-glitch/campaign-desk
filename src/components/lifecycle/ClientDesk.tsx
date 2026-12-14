@@ -1,38 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent, type ClipboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { EmailPreview } from "@/components/EmailPreview";
 import { OwnerChip } from "@/components/EmailOwner";
-import { mdToHtml } from "@/lib/asset-kinds";
-import { htmlClipboardToMarkdown, looksLikeRichHtml } from "@/lib/html-to-markdown";
+import { BrandGuide, DocSection, type DeskBrand, type DeskDoc } from "./ClientDeskDocs";
 import { shiftPeriod } from "@/lib/period";
-
-type LinkCard = { id: string; label: string; url: string; previewUrl: string | null };
-type FileCard = { id: string; label: string; filename: string; mime: string; href: string };
-type SectionName = "strategy" | "questionnaire" | "brand";
 
 type Desk = {
   client: { id: string; name: string; emailOwner: string; logoUrl: string | null };
   period: string;
   periodLabel: string;
-  strategy: { body: string; links: LinkCard[]; files: FileCard[] };
+  strategy: DeskDoc[];
   questionnaire: {
-    body: string;
-    links: LinkCard[];
-    files: FileCard[];
+    docs: DeskDoc[];
     onboardingCompletedAt: string | null;
   };
-  brand: {
-    colors: string;
-    fonts: string;
-    voice: string;
-    dos: string;
-    source: "saved" | "guide" | "empty";
-    assetUrl: string | null;
-    links: LinkCard[];
-    files: FileCard[];
-  };
+  brand: DeskBrand;
   deliverables: {
     quota: number;
     delivered: number;
@@ -52,6 +36,7 @@ type Desk = {
     kind: string;
     statusLabel: string;
     hasPreview: boolean;
+    html: string;
   }>;
   inspiration: Array<{ id: string; kind: string; href: string; note: string; image: boolean }>;
 };
@@ -81,22 +66,6 @@ function initials(name: string): string {
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();
 }
 
-function swatches(colors: string): string[] {
-  const found = colors.match(/#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g) || [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of found) {
-    const hex =
-      raw.length === 4
-        ? `#${raw[1]}${raw[1]}${raw[2]}${raw[2]}${raw[3]}${raw[3]}`.toUpperCase()
-        : raw.toUpperCase();
-    if (seen.has(hex)) continue;
-    seen.add(hex);
-    out.push(hex);
-  }
-  return out;
-}
-
 function when(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -122,83 +91,39 @@ function Mark({ name, logoUrl, large = false }: { name: string; logoUrl: string 
   );
 }
 
-function prose(body: string): string {
-  return mdToHtml(body);
+function thumbDocument(html: string): string {
+  const trimmed = html.trim();
+  if (/^<!doctype html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) return trimmed;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#fff}</style></head><body>${trimmed}</body></html>`;
 }
 
-function LinkList({
-  links,
-  files,
-  assetUrl,
-  busyId,
-  onRemove,
-}: {
-  links: LinkCard[];
-  files: FileCard[];
-  assetUrl?: string | null;
-  busyId: string;
-  onRemove: (id: string) => void;
-}) {
-  if (!links.length && !files.length && !assetUrl) return null;
+const EMAIL_WIDTH = 600;
+
+function DesignThumb({ html }: { html: string }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const [scale, setScale] = useState(0.36);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const apply = () => {
+      const width = el.clientWidth;
+      if (width > 0) setScale(width / EMAIL_WIDTH);
+    };
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div className="cdk-links">
-      {assetUrl ? (
-        <article className="cdk-link">
-          <a href={assetUrl} target="_blank" rel="noreferrer">
-            Logo and assets
-          </a>
-        </article>
-      ) : null}
-      {links.map((link) => (
-        <article key={link.id} className="cdk-link">
-          <div className="cdk-link-bar">
-            <a href={link.url} target="_blank" rel="noreferrer">
-              {link.label}
-            </a>
-            <button
-              type="button"
-              className="cdk-quiet"
-              disabled={busyId === link.id}
-              onClick={() => onRemove(link.id)}
-            >
-              Remove
-            </button>
-          </div>
-          {link.previewUrl ? (
-            <iframe
-              className="cdk-embed"
-              title={link.label}
-              src={link.previewUrl}
-              loading="lazy"
-            />
-          ) : null}
-        </article>
-      ))}
-      {files.map((file) => (
-        <article key={file.id} className="cdk-link">
-          <div className="cdk-link-bar">
-            <a href={file.href} target="_blank" rel="noreferrer">
-              {file.label}
-            </a>
-            <button
-              type="button"
-              className="cdk-quiet"
-              disabled={busyId === file.id}
-              onClick={() => onRemove(file.id)}
-            >
-              Remove
-            </button>
-          </div>
-          {file.mime === "application/pdf" ? (
-            <iframe className="cdk-embed" title={file.label} src={file.href} />
-          ) : null}
-          {file.mime.startsWith("image/") ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img className="cdk-file-img" src={file.href} alt="" />
-          ) : null}
-        </article>
-      ))}
-    </div>
+    <span className="cdk-thumb" ref={frame} aria-hidden="true">
+      <iframe
+        title=""
+        srcDoc={thumbDocument(html)}
+        loading="eager"
+        tabIndex={-1}
+        style={{ transform: `scale(${scale})` }}
+      />
+    </span>
   );
 }
 
@@ -213,7 +138,6 @@ export function ClientDesk({
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
-  const [busyId, setBusyId] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
 
   const load = useCallback(
@@ -268,12 +192,17 @@ export function ClientDesk({
     void load(next);
   }
 
-  async function removeEntry(id: string) {
-    setBusyId(id);
-    const res = await fetch(`/api/lifecycle/clients/${clientId}/entries/${id}`, { method: "DELETE" });
-    setBusyId("");
+  async function uploadLogo(file: File) {
+    if (file.size > 2 * 1024 * 1024) {
+      setError("Logo must be 2 MB or smaller.");
+      return;
+    }
+    const body = new FormData();
+    body.append("logo", file);
+    const res = await fetch(`/api/revenue/clients/${clientId}/logo`, { method: "POST", body });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
-      setError("Could not remove that.");
+      setError(data.error || "Could not upload that logo.");
       return;
     }
     await load(desk?.period || "");
@@ -335,29 +264,22 @@ export function ClientDesk({
 
       {error ? <p className="cdk-error">{error}</p> : null}
 
-      <NoteSection
+      <DocSection
         id="strategy"
         title="Strategy"
-        body={desk.strategy.body}
-        empty="Paste the strategy, or add the Google Doc."
-        clientId={clientId}
+        empty="No strategy yet."
         section="strategy"
-        links={desk.strategy.links}
-        files={desk.strategy.files}
-        busyId={busyId}
+        docs={desk.strategy}
+        clientId={clientId}
         onChanged={() => void load(desk.period)}
-        onRemove={(id) => void removeEntry(id)}
       />
 
-      <NoteSection
+      <DocSection
         id="questionnaire"
         title="Questionnaire"
-        body={desk.questionnaire.body}
-        empty="Paste the answers, or add the questionnaire."
-        clientId={clientId}
+        empty="No questionnaire yet."
         section="questionnaire"
-        links={desk.questionnaire.links}
-        files={desk.questionnaire.files}
+        docs={desk.questionnaire.docs}
         note={
           desk.questionnaire.onboardingCompletedAt
             ? `Questionnaire marked complete on onboarding${
@@ -367,33 +289,18 @@ export function ClientDesk({
               }.`
             : ""
         }
-        busyId={busyId}
+        clientId={clientId}
         onChanged={() => void load(desk.period)}
-        onRemove={(id) => void removeEntry(id)}
       />
 
-      <section className="cdk-section" id="brand">
-        <h2>Brand guide</h2>
-        <BrandFields
-          clientId={clientId}
-          name={desk.client.name}
-          logoUrl={desk.client.logoUrl}
-          colors={desk.brand.colors}
-          fonts={desk.brand.fonts}
-          voice={desk.brand.voice}
-          dos={desk.brand.dos}
-          source={desk.brand.source}
-          onChanged={() => void load(desk.period)}
-        />
-        <LinkList
-          links={desk.brand.links}
-          files={desk.brand.files}
-          assetUrl={desk.brand.assetUrl}
-          busyId={busyId}
-          onRemove={(id) => void removeEntry(id)}
-        />
-        <EntryAttach clientId={clientId} section="brand" onAdded={() => void load(desk.period)} />
-      </section>
+      <BrandGuide
+        clientId={clientId}
+        name={desk.client.name}
+        logoUrl={desk.client.logoUrl}
+        brand={desk.brand}
+        onChanged={() => void load(desk.period)}
+        onLogo={(file) => void uploadLogo(file)}
+      />
 
       <section className="cdk-section" id="deliverables">
         <div className="cdk-section-head">
@@ -445,17 +352,13 @@ export function ClientDesk({
           <div className="cdk-designs">
             {desk.designs.map((item) => (
               <article key={item.id} className="cdk-design">
-                <span className="cdk-thumb" aria-hidden="true">
-                  {item.hasPreview ? (
-                    <iframe
-                      title=""
-                      src={`/api/lifecycle/clients/${clientId}/designs/${item.id}?frame=1`}
-                      tabIndex={-1}
-                    />
-                  ) : (
+                {item.hasPreview && item.html.trim() ? (
+                  <DesignThumb html={item.html} />
+                ) : (
+                  <span className="cdk-thumb">
                     <span className="cdk-thumb-empty">No preview</span>
-                  )}
-                </span>
+                  </span>
+                )}
                 <button
                   type="button"
                   className="cdk-design-open"
@@ -521,329 +424,6 @@ export function ClientDesk({
           </div>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function NoteSection({
-  id,
-  title,
-  body,
-  empty,
-  note,
-  clientId,
-  section,
-  links,
-  files,
-  busyId,
-  onChanged,
-  onRemove,
-}: {
-  id: string;
-  title: string;
-  body: string;
-  empty: string;
-  note?: string;
-  clientId: string;
-  section: "strategy" | "questionnaire";
-  links: LinkCard[];
-  files: FileCard[];
-  busyId: string;
-  onChanged: () => void;
-  onRemove: (id: string) => void;
-}) {
-  const [editing, setEditing] = useState(!body.trim());
-  const [draft, setDraft] = useState(body);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    setDraft(body);
-    setEditing(!body.trim());
-  }, [body]);
-
-  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    const html = event.clipboardData.getData("text/html");
-    if (!html || !looksLikeRichHtml(html)) return;
-    event.preventDefault();
-    const markdown = htmlClipboardToMarkdown(html);
-    const target = event.currentTarget;
-    const start = target.selectionStart;
-    const end = target.selectionEnd;
-    const next = draft.slice(0, start) + markdown + draft.slice(end);
-    setDraft(next);
-  }
-
-  async function save() {
-    setSaving(true);
-    setError("");
-    const res = await fetch(`/api/lifecycle/clients/${clientId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section, body: draft }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    setSaving(false);
-    if (!res.ok) {
-      setError(data.error || "Could not save.");
-      return;
-    }
-    onChanged();
-  }
-
-  return (
-    <section className="cdk-section" id={id}>
-      <div className="cdk-section-head">
-        <h2>{title}</h2>
-        {body.trim() && !editing ? (
-          <button type="button" className="cdk-quiet" onClick={() => setEditing(true)}>
-            Edit
-          </button>
-        ) : null}
-      </div>
-      {note ? <p className="cdk-note">{note}</p> : null}
-      {editing ? (
-        <div className="cdk-editor">
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onPaste={onPaste}
-            placeholder={empty}
-            aria-label={title}
-            rows={8}
-          />
-          <button type="button" className="btn btn-sm" disabled={saving} onClick={() => void save()}>
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
-      ) : (
-        <div className="cdk-prose" dangerouslySetInnerHTML={{ __html: prose(body) }} />
-      )}
-      {error ? <p className="cdk-error">{error}</p> : null}
-      {!editing && !body.trim() && !links.length && !files.length ? <p className="cdk-empty">{empty}</p> : null}
-      <LinkList links={links} files={files} busyId={busyId} onRemove={onRemove} />
-      <EntryAttach clientId={clientId} section={section} onAdded={onChanged} />
-    </section>
-  );
-}
-
-function EntryAttach({
-  clientId,
-  section,
-  onAdded,
-}: {
-  clientId: string;
-  section: SectionName;
-  onAdded: () => void;
-}) {
-  const [label, setLabel] = useState("");
-  const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function addLink(e: FormEvent) {
-    e.preventDefault();
-    if (!url.trim() || busy) return;
-    setBusy(true);
-    setError("");
-    const res = await fetch(`/api/lifecycle/clients/${clientId}/entries`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section, label, url }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string; duplicate?: boolean };
-    setBusy(false);
-    if (!res.ok) {
-      setError(data.error || "Could not add that link.");
-      return;
-    }
-    if (data.duplicate) setError("That link is already here.");
-    setLabel("");
-    setUrl("");
-    onAdded();
-  }
-
-  async function addFile(file: File) {
-    setBusy(true);
-    setError("");
-    const body = new FormData();
-    body.set("section", section);
-    body.set("label", label.trim() || file.name);
-    body.set("file", file);
-    const res = await fetch(`/api/lifecycle/clients/${clientId}/entries`, { method: "POST", body });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    setBusy(false);
-    if (!res.ok) {
-      setError(data.error || "Could not attach that file.");
-      return;
-    }
-    setLabel("");
-    onAdded();
-  }
-
-  return (
-    <div className="cdk-attach">
-      <form className="cdk-add" onSubmit={(e) => void addLink(e)}>
-        <input
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          placeholder="Label"
-          aria-label={`${section} link label`}
-          disabled={busy}
-        />
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="Google Doc or Drive link"
-          aria-label={`${section} link`}
-          disabled={busy}
-        />
-        <button type="submit" className="btn btn-sm" disabled={busy || !url.trim()}>
-          {busy ? "Adding…" : "Add link"}
-        </button>
-      </form>
-      <label className="edh-logo-upload cdk-file">
-        Attach a file
-        <input
-          type="file"
-          disabled={busy}
-          accept=".pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.gif,application/pdf,image/*"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void addFile(file);
-          }}
-        />
-      </label>
-      {error ? <p className="cdk-error">{error}</p> : null}
-    </div>
-  );
-}
-
-function BrandFields({
-  clientId,
-  name,
-  logoUrl,
-  colors,
-  fonts,
-  voice,
-  dos,
-  source,
-  onChanged,
-}: {
-  clientId: string;
-  name: string;
-  logoUrl: string | null;
-  colors: string;
-  fonts: string;
-  voice: string;
-  dos: string;
-  source: "saved" | "guide" | "empty";
-  onChanged: () => void;
-}) {
-  const [colorDraft, setColorDraft] = useState(colors);
-  const [fontDraft, setFontDraft] = useState(fonts);
-  const [logoError, setLogoError] = useState("");
-  const [logoSaving, setLogoSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    setColorDraft(colors);
-    setFontDraft(fonts);
-  }, [colors, fonts]);
-
-  async function saveBrand() {
-    if (colorDraft === colors && fontDraft === fonts) return;
-    setError("");
-    const res = await fetch(`/api/lifecycle/clients/${clientId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ colors: colorDraft, fonts: fontDraft }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) {
-      setError(data.error || "Could not save the brand guide.");
-      return;
-    }
-    onChanged();
-  }
-
-  async function uploadLogo(file: File) {
-    if (file.size > 2 * 1024 * 1024) {
-      setLogoError("Logo must be 2 MB or smaller.");
-      return;
-    }
-    setLogoSaving(true);
-    setLogoError("");
-    const body = new FormData();
-    body.append("logo", file);
-    const res = await fetch(`/api/revenue/clients/${clientId}/logo`, { method: "POST", body });
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
-    setLogoSaving(false);
-    if (!res.ok) {
-      setLogoError(data.error || "Could not upload that logo.");
-      return;
-    }
-    onChanged();
-  }
-
-  const chips = swatches(colorDraft);
-
-  return (
-    <div className="cdk-brand">
-      <div className="cdk-brand-logo">
-        <Mark name={name} logoUrl={logoUrl} large />
-        <label className="edh-logo-upload">
-          {logoSaving ? "Saving…" : "Logo"}
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg"
-            disabled={logoSaving}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (file) void uploadLogo(file);
-            }}
-          />
-        </label>
-        {logoError ? <p className="cdk-error">{logoError}</p> : null}
-      </div>
-      <div className="cdk-brand-fields">
-        {source === "guide" ? <p className="cdk-note">From the uploaded brand guide.</p> : null}
-        {chips.length ? (
-          <div className="cdk-swatches">
-            {chips.map((hex) => (
-              <span key={hex}>
-                <i style={{ background: hex }} />
-                {hex}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <label>
-          <span>Colors</span>
-          <input
-            value={colorDraft}
-            onChange={(e) => setColorDraft(e.target.value)}
-            onBlur={() => void saveBrand()}
-            placeholder="#111111 · #F5F5F5"
-            aria-label="Brand colors"
-          />
-        </label>
-        <label>
-          <span>Fonts</span>
-          <input
-            value={fontDraft}
-            onChange={(e) => setFontDraft(e.target.value)}
-            onBlur={() => void saveBrand()}
-            placeholder="Headlines, body"
-            aria-label="Brand fonts"
-          />
-        </label>
-        {voice ? <p className="cdk-voice">{voice}</p> : null}
-        {dos ? <p className="cdk-voice">{dos}</p> : null}
-        {error ? <p className="cdk-error">{error}</p> : null}
-      </div>
     </div>
   );
 }
