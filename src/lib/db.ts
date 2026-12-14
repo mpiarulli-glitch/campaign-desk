@@ -4603,6 +4603,48 @@ function migrate(database: Database.Database) {
   ensureWebsiteOpsSchema(database);
   // Cached Basecamp to-dos and the Home command queue. Additive only.
   ensureHubWorkSchema(database);
+
+  // Email Department client page: strategy, questionnaire, and brand-guide
+  // notes, Drive links, and files, plus the inspiration board. Empty tables
+  // only. Nothing is imported here.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS client_desk_entries (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      section TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      url_key TEXT NOT NULL DEFAULT '',
+      stored_name TEXT NOT NULL DEFAULT '',
+      mime TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_desk_entries_client
+      ON client_desk_entries(client_id, section, kind);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_client_desk_entry_link
+      ON client_desk_entries(client_id, section, url_key)
+      WHERE kind = 'link' AND url_key != '';
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_client_desk_entry_text
+      ON client_desk_entries(client_id, section)
+      WHERE kind = 'text';
+
+    CREATE TABLE IF NOT EXISTS client_desk_inspiration (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      url TEXT NOT NULL DEFAULT '',
+      stored_name TEXT NOT NULL DEFAULT '',
+      mime TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_desk_inspiration_client
+      ON client_desk_inspiration(client_id, created_at);
+  `);
 }
 
 // Insert a login row for every person in the code roster who does not have one

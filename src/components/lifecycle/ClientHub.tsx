@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { operatorStatusLabel } from "@/lib/campaign-status";
 import {
@@ -957,6 +958,7 @@ export function ClientHub({
   const [sortOrder, setSortOrder] = useState<SortOrder>("pace");
   const [period, setPeriod] = useState<string>(() => currentPeriod());
   const [removingId, setRemovingId] = useState("");
+  const router = useRouter();
 
   const load = useCallback(async (targetPeriod = period) => {
     const res = await fetch(`/api/lifecycle/hub?period=${encodeURIComponent(targetPeriod)}`);
@@ -1226,7 +1228,12 @@ export function ClientHub({
       <ClientCards
         clients={filtered}
         removingId={removingId}
-        onSelect={select}
+        onSelect={(id) => {
+          const q = new URLSearchParams();
+          if (period) q.set("period", period);
+          const search = q.toString();
+          router.push(`/admin/lifecycle/clients/${id}${search ? `?${search}` : ""}`);
+        }}
         onRemove={(c) => void removeCard(c)}
       />
     </div>
