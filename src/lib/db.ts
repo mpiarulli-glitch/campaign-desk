@@ -4603,6 +4603,86 @@ function migrate(database: Database.Database) {
   ensureWebsiteOpsSchema(database);
   // Cached Basecamp to-dos and the Home command queue. Additive only.
   ensureHubWorkSchema(database);
+
+  // Email Department client page: strategy, questionnaire, and brand-guide
+  // notes, Drive links, and files, plus the inspiration board. Empty tables
+  // only. Nothing is imported here.
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS client_desk_entries (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      section TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      label TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      url_key TEXT NOT NULL DEFAULT '',
+      stored_name TEXT NOT NULL DEFAULT '',
+      mime TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_desk_entries_client
+      ON client_desk_entries(client_id, section, kind);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_client_desk_entry_link
+      ON client_desk_entries(client_id, section, url_key)
+      WHERE kind = 'link' AND url_key != '';
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_client_desk_entry_text
+      ON client_desk_entries(client_id, section)
+      WHERE kind = 'text';
+
+    CREATE TABLE IF NOT EXISTS client_desk_inspiration (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      url TEXT NOT NULL DEFAULT '',
+      stored_name TEXT NOT NULL DEFAULT '',
+      mime TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_desk_inspiration_client
+      ON client_desk_inspiration(client_id, created_at);
+
+    -- Native strategy, questionnaire, and brand-guide documents. Empty until
+    -- someone writes one or an admin runs the import. Nothing is imported here.
+    CREATE TABLE IF NOT EXISTS client_desk_docs (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      section TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      doc_date TEXT NOT NULL DEFAULT '',
+      content_md TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL DEFAULT '',
+      source_key TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_desk_docs_client
+      ON client_desk_docs(client_id, section, sort_order);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_client_desk_docs_source
+      ON client_desk_docs(client_id, section, source_key)
+      WHERE source_key != '';
+
+    CREATE TABLE IF NOT EXISTS client_desk_brand (
+      client_id TEXT PRIMARY KEY,
+      colors_json TEXT NOT NULL DEFAULT '[]',
+      fonts_json TEXT NOT NULL DEFAULT '[]',
+      voice TEXT NOT NULL DEFAULT '',
+      dos_json TEXT NOT NULL DEFAULT '[]',
+      donts_json TEXT NOT NULL DEFAULT '[]',
+      audience TEXT NOT NULL DEFAULT '',
+      messaging TEXT NOT NULL DEFAULT '',
+      other_md TEXT NOT NULL DEFAULT '',
+      source_url TEXT NOT NULL DEFAULT '',
+      source_key TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
+    );
+  `);
 }
 
 // Insert a login row for every person in the code roster who does not have one

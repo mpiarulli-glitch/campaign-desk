@@ -20,7 +20,7 @@ test("archiving a client hides them and can be undone", async (t) => {
   const campaigns = await import("../src/lib/campaigns");
   const snapshot = await import("../src/lib/snapshot");
   const calendar = await import("../src/lib/calendar");
-  const route = await import("../src/app/api/revenue/clients/[id]/archive/route");
+  const route = await import("../src/lib/client-archive");
 
   t.after(() => closeDbForTests());
 
