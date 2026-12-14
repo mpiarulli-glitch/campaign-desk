@@ -1,3 +1,4 @@
+import "./hub.css";
 import { requirePage } from "@/lib/page-gate";
 
 // Covers this page and everything nested under it. See src/lib/page-gate.ts for

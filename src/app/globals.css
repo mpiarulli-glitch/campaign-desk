@@ -31072,9 +31072,17 @@ a.cmd-check-title:hover {
 .edh-card-menu button:hover {
   background: var(--bg-soft);
 }
+.edh-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.edh-totals > div {
+  display: flex; flex-wrap: wrap; gap: 5px 14px; padding: 14px;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px;
+  font-size: 14px;
+}
+.edh-totals strong { width: 100%; }
+.edh-totals span + span { color: var(--text-muted); }
 .edh-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: 12px;
 }
 .edh-card {
@@ -31087,6 +31095,16 @@ a.cmd-check-title:hover {
   border-radius: 14px;
   background: var(--bg-elevated);
 }
+.edh-card-body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.edh-months { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.edh-month {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 8px; border-radius: 9px; background: var(--bg-soft);
+  font-size: 12px; color: inherit; text-decoration: none;
+}
+.edh-month small { font-size: 11px; font-weight: 650; color: var(--text-muted); }
+.edh-month progress { width: 100%; height: 5px; accent-color: var(--accent-ink); }
+a.edh-month:hover, .cdk-summary:hover { box-shadow: inset 0 0 0 1px var(--accent-ink); }
 .edh-card-open {
   flex: 1;
   min-width: 0;
@@ -31265,9 +31283,18 @@ a.cmd-check-title:hover {
   height: 40px;
   border-radius: 10px;
 }
+.cdk-summary {
+  margin-top: 16px; display: flex; align-items: center; flex-wrap: wrap;
+  gap: 8px 16px; padding: 14px 18px; background: var(--bg-elevated);
+  color: var(--text); border: 1px solid var(--border); border-radius: 12px;
+  text-decoration: none; font-size: 14px;
+}
+.cdk-summary span:last-child { margin-left: auto; color: var(--accent-ink); font-weight: 600; }
 .cdk-nav {
   display: flex;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding-top: 10px;
   gap: 6px 14px;
   margin: 14px 0 6px;
   padding-bottom: 10px;
@@ -31285,6 +31312,7 @@ a.cmd-check-title:hover {
 }
 .cdk-nav a:hover { color: var(--text); }
 .cdk-section {
+  scroll-margin-top: 100px;
   padding: 22px 0 8px;
   border-bottom: 1px solid var(--border);
 }
@@ -31297,6 +31325,7 @@ a.cmd-check-title:hover {
 }
 .cdk-section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -31368,7 +31397,17 @@ a.cmd-check-title:hover {
 .cdk-prose th { background: var(--bg-soft); }
 .cdk-switch { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; max-width: 420px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
 .cdk-switch select { padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-elevated); color: var(--text); font: inherit; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; }
-.cdk-doc { margin-top: 14px; }
+.cdk-doc {
+  margin-top: 14px; padding: clamp(14px, 3vw, 30px);
+  border: 1px solid var(--border); border-radius: 14px; background: var(--bg-elevated);
+}
+.cdk-doc .cdk-prose { max-width: 100%; overflow-x: auto; line-height: 1.65; }
+.cdk-doc .cdk-prose :is(p, ul, ol) { max-width: 76ch; }
+.cdk-doc .cdk-prose :is(th, td) { min-width: 9rem; padding: 10px 12px; }
+.cdk-doc .cdk-prose tr:nth-child(even) { background: var(--bg-soft); }
+.cdk-doc header { border-bottom: 1px solid var(--border); padding-bottom: 14px; }
+.cdk-section .cdk-switch { max-width: 100%; }
+.cdk-switch select { min-width: 0; width: 100%; }
 .cdk-doc header h3 { margin: 0; font-size: 18px; }
 .cdk-doc header p { margin: 4px 0 0; color: var(--text-muted); font-size: 13px; }
 .cdk-source { margin: 14px 0 0; font-size: 13px; }

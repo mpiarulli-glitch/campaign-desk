@@ -10,7 +10,7 @@ export default async function ClientDeskPage({
   const { clientId } = await params;
   const query = await searchParams;
   return (
-    <div className="lh-page stark">
+    <div className="lh-page email-hub">
       <ClientDesk clientId={clientId} initialPeriod={query.period || ""} />
     </div>
   );

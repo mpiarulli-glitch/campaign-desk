@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { operatorStatusLabel } from "@/lib/campaign-status";
 import {
   EMAIL_PLATFORMS,
@@ -14,8 +14,8 @@ import {
 } from "@/lib/email-launch";
 import { hasOwnerToolsAccess } from "@/lib/people";
 import { matchesOwnerFilter } from "@/lib/email-owner";
-import { OwnerChip, OwnerFilter } from "@/components/EmailOwner";
-import { currentPeriod, shiftPeriod } from "@/lib/period";
+import { OwnerFilter } from "@/components/EmailOwner";
+import { currentPeriod, periodLabel, shiftPeriod } from "@/lib/period";
 import { AccountPlaybookPanels } from "./AccountPlaybookPanels";
 import { LinkedInAnalyticsPanel } from "./LinkedInAnalyticsPanel";
 import { ClientIntegrationsPanel } from "./ClientIntegrationsPanel";
@@ -108,7 +108,7 @@ type HubPayload = {
   available: Array<{ id: string; name: string }>;
 };
 
-type Filter = "all" | "behind" | "on_track" | "launching";
+type Filter = "met" | "all" | "behind" | "on_track" | "launching";
 type SortOrder = "pace" | "remaining" | "next_send" | "alpha";
 
 function prettyDate(ymd: string): string {
@@ -133,15 +133,7 @@ function matchesClient(c: HubClient, id: string): boolean {
 }
 
 function metricLabel(c: HubClient): string {
-  if (c.quota > 0) return `${c.delivered} of ${c.quota}`;
-  const autos = c.automations || [];
-  if (autos.length > 0) {
-    const done = autos.filter((a) => a.status === "done").length;
-    return `${done} of ${autos.length}`;
-  }
-  if (c.campaigns.length === 1) return "1 Campaign";
-  if (c.campaigns.length > 1) return `${c.campaigns.length} Campaigns`;
-  return "No quota";
+  return c.quota > 0 ? `${c.delivered} of ${c.quota}` : "No quota";
 }
 
 function markInitials(name: string): string {
@@ -206,45 +198,130 @@ async function requestRemoveFromLifecycle(
   return { ok: true };
 }
 
+function MonthProgress({ client, period }: { client: HubClient; period: string }) {
+  const status = client.quota ? paceStatus(client) : { label: "No quota", tone: "is-muted" };
+  const label = periodLabel(period);
+  return (
+    <Link className={`edh-month ${status.tone}`} aria-label={`${client.name} · ${label} · ${metricLabel(client)} · ${status.label}`}
+      href={`/admin/lifecycle/clients/${client.id}?period=${period}#deliverables`}>
+      <small>{label.slice(0, 3)} {period.slice(0, 4)}</small>
+      <strong className="edh-card-progress">{metricLabel(client)}</strong>
+      {client.quota > 0 && <progress aria-label={label} value={Math.min(client.delivered, client.quota)} max={client.quota} />}
+      {status.label !== metricLabel(client) && (
+        <span className={`edh-card-status ${status.tone}`}>{status.label}</span>
+      )}
+    </Link>
+  );
+}
+
+type FlowFilter = "all" | "open" | "late" | "undated" | "live" | "empty";
+
+function matchesFlow(item: HubLaunchTodo, filter: FlowFilter, today: string) {
+  if (filter === "live") return item.status === "done";
+  if (item.status === "done") return false;
+  if (filter === "late") return Boolean(item.dueDate && item.dueDate < today);
+  if (filter === "undated") return !item.dueDate;
+  return filter === "open";
+}
+
+function AccountOwner({ client, refresh }: { client: HubClient; refresh: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function assign(emailOwner: string) {
+    if (emailOwner === client.emailOwner) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/lifecycle/hub/${client.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emailOwner }),
+      });
+      if (!response.ok) throw new Error();
+      await refresh();
+    } catch {
+      setError("Could not save owner. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="hub-account-owner">
+      <OwnerFilter mode="assign" value={client.emailOwner || ""} disabled={busy}
+        ariaLabel={`Assign owner for ${client.name}`} onChange={value => void assign(value)} />
+      {error && <span role="alert">{error}</span>}
+    </div>
+  );
+}
+
 function ClientCards({
+  period, following, today, refresh,
   clients,
   removingId,
   onSelect,
   onRemove,
 }: {
+  period: string;
+  following: HubPayload | null;
+  today: string;
+  refresh: () => Promise<void>;
   clients: HubClient[];
   removingId: string;
   onSelect: (id: string) => void;
   onRemove: (client: HubClient) => void;
 }) {
+  const nextPeriod = shiftPeriod(period, 1);
+  const byId = new Map(following?.clients.map(client => [client.id, client]));
   if (clients.length === 0) {
     return <p className="lh-empty">No clients match.</p>;
   }
 
   return (
     <div className="edh-grid">
+      <div className="hub-columns" aria-hidden="true">
+        <span>Client</span><span>{periodLabel(period)}</span><span>{periodLabel(nextPeriod)}</span>
+      </div>
       {clients.map((c) => {
-        const status = paceStatus(c);
-        const progress =
-          c.quota > 0
-            ? `${c.delivered} of ${c.quota}`
-            : c.automations.length > 0
-              ? metricLabel(c)
-              : "No quota";
+        const next = byId.get(c.id);
+        const flows = c.automations || [];
+        const live = flows.filter(item => item.status === "done").length;
+        const late = flows.filter(item => matchesFlow(item, "late", today)).length;
         const context = cardContext(c);
         const removing = removingId === c.id;
         return (
           <article key={c.id} className={`edh-card is-${c.pace}`}>
-            <button type="button" className="edh-card-open" onClick={() => onSelect(c.id)}>
-              <span className="edh-card-top">
-                <ClientLogo name={c.name} logoUrl={c.logoUrl} />
-                <span className="edh-card-name">{c.name}</span>
-              </span>
-              <OwnerChip slug={c.emailOwner || ""} />
-              <span className="edh-card-progress">{progress}</span>
-              <span className={`edh-card-status ${status.tone}`}>{status.label}</span>
-              {context ? <span className="edh-card-context">{context}</span> : null}
-            </button>
+            <div className="edh-card-body">
+              <div className="hub-account">
+              <button type="button" className="edh-card-open" onClick={() => onSelect(c.id)}>
+                <span className="edh-card-top">
+                  <ClientLogo name={c.name} logoUrl={c.logoUrl} />
+                  <span className="edh-card-name">{c.name}</span>
+                </span>
+
+                {context && <span className="edh-card-context">{context}</span>}
+              </button>
+              <AccountOwner client={c} refresh={refresh} />
+              </div>
+              <div className="edh-months">
+                <MonthProgress client={c} period={period} />
+                {next ? <MonthProgress client={next} period={nextPeriod} /> : (
+                  <span className="edh-month">
+                    <small>{periodLabel(nextPeriod)}</small>
+                    {following ? "Not listed" : "Unavailable"}
+                  </span>
+                )}
+              </div>
+            </div>
+            <details className="hub-flows">
+              <summary>
+                Automations{flows.length ? ` · ${live} of ${flows.length} live` : ""}
+                {late > 0 && <strong> · {late} overdue</strong>}
+              </summary>
+              <ChecklistBlock kind="automation" accountName={c.name} items={flows} clientId={c.id} today={today}
+                empty="No flows yet."
+                addLabel="Add automations" placeholder={"Welcome flow\nAbandoned cart\nPost-purchase follow-up"}
+                onChanged={refresh} />
+            </details>
             <details className="edh-card-menu">
               <summary aria-label={`Actions for ${c.name}`}>···</summary>
               <button type="button" disabled={removing} onClick={() => onRemove(c)}>
@@ -759,6 +836,7 @@ function ClientDetail({
           <div className="lh-quota-block">
             <span className="lh-log-label">Automations to set up</span>
             <ChecklistBlock
+              accountName={client.name}
               items={automations}
               empty="Add each automation this account is contracted for — welcome series, abandoned cart, and so on. Paste one per line."
               addLabel="Add automations"
@@ -902,37 +980,10 @@ function ActivityRow({
   );
 }
 
-const HUB_TOOLS: Array<{ id: HubTool; label: string }> = [
-  { id: "wins", label: "Email & SMS wins" },
-  { id: "conversions", label: "Conversion log" },
-  { id: "subjects", label: "Subject lines" },
-  { id: "automations", label: "Automations" },
-  { id: "report", label: "Account report" },
-  { id: "tools", label: "GHL tools" },
-  { id: "sops", label: "Playbooks" },
-  { id: "knowledge", label: "Knowledge" },
-  { id: "notes", label: "Notes" },
-  { id: "linkedin", label: "LinkedIn" },
-];
-
-type HubTool =
-  | "subjects"
-  | "linkedin"
-  | "automations"
-  | "sops"
-  | "knowledge"
-  | "notes"
-  | "report"
-  | "tools"
-  | "wins"
-  | "conversions";
-
 export function ClientHub({
   onOpenTools,
-  onOpenTool,
 }: {
   onOpenTools?: () => void;
-  onOpenTool?: (tool: HubTool) => void;
 } = {}) {
   const [data, setData] = useState<HubPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -942,22 +993,31 @@ export function ClientHub({
   const [urlReady, setUrlReady] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [flowFilter, setFlowFilter] = useState<FlowFilter>("all");
   const [ownerFilter, setOwnerFilter] = useState("all");
   const [adding, setAdding] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
   const [sortOrder, setSortOrder] = useState<SortOrder>("pace");
   const [period, setPeriod] = useState<string>(() => currentPeriod());
   const [removingId, setRemovingId] = useState("");
   const router = useRouter();
 
+  const [following, setFollowing] = useState<HubPayload | null>(null);
+  const request = useRef(0);
   const load = useCallback(async (targetPeriod = period) => {
-    const res = await fetch(`/api/lifecycle/hub?period=${encodeURIComponent(targetPeriod)}`);
-    if (res.status === 401) {
-      setDenied(true);
-      setLoading(false);
-      return;
+    const ticket = ++request.current;
+    async function read(month: string): Promise<HubPayload | null> {
+      try {
+        const res = await fetch(`/api/lifecycle/hub?period=${encodeURIComponent(month)}`);
+        if (res.status === 401 && ticket === request.current) setDenied(true);
+        return res.ok ? await res.json() : null;
+      } catch {
+        return null;
+      }
     }
-    if (res.ok) setData(await res.json());
+    const [primary, next] = await Promise.all([read(targetPeriod), read(shiftPeriod(targetPeriod, 1))]);
+    if (ticket !== request.current) return;
+    setData(primary);
+    setFollowing(next);
     setLoading(false);
   }, [period]);
 
@@ -992,12 +1052,13 @@ export function ClientHub({
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  const filtered = useMemo(() => {
+  const scopedClients = useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
     const list = data.clients.filter((c) => {
       if (q && !c.name.toLowerCase().includes(q)) return false;
       if (!matchesOwnerFilter(c.emailOwner || "", ownerFilter)) return false;
+      if (filter === "met") return c.pace === "met";
       if (filter === "behind") return c.pace === "behind";
       if (filter === "on_track") return c.pace === "on_track";
       if (filter === "launching") return c.launch.open > 0;
@@ -1057,7 +1118,7 @@ export function ClientHub({
   if (denied) {
     return <p className="lh-empty">Sign in to see clients.</p>;
   }
-  if (loading) {
+  if (loading || (data && data.period !== period)) {
     return <p className="lh-empty">Loading clients…</p>;
   }
   if (!data) {
@@ -1084,6 +1145,14 @@ export function ClientHub({
     );
   }
 
+  const allFlows = scopedClients.flatMap(c => c.automations || []);
+  const filtered = scopedClients.filter(c => {
+    const flows = c.automations || [];
+    if (flowFilter === "empty") return !flows.length;
+    return flowFilter === "all" || flows.some(item => matchesFlow(item, flowFilter, data.today));
+  });
+  const visibleIds = new Set(filtered.map(client => client.id));
+  const months = [data, following].filter((month): month is HubPayload => month !== null);
   const nowPeriod = currentPeriod();
   const counts = paceCounts(
     filtered.map((client) => ({ pace: client.pace, launchOpen: client.launch.open }))
@@ -1091,7 +1160,8 @@ export function ClientHub({
 
   return (
     <div className="lh lh-grid-page">
-      <div className="edh-toolbar">
+      <div className="hub-heading">
+        <h2>Monthly deliverables</h2>
         <div className="lh-month-switch">
           <button
             type="button"
@@ -1118,10 +1188,47 @@ export function ClientHub({
             </button>
           ) : null}
         </div>
+      </div>
+      <div className="edh-totals" aria-label="Campaign emails for visible clients">
+        {months.map(month => {
+          const clients = month.clients.filter(c => visibleIds.has(c.id) && c.quota > 0);
+          const delivered = clients.reduce((sum, c) => sum + c.delivered, 0);
+          const quota = clients.reduce((sum, c) => sum + c.quota, 0);
+          const remaining = clients.reduce((sum, c) => sum + Math.max(0, c.quota - c.delivered), 0);
+          const covered = quota ? (quota - remaining) / quota : 0;
+          const percent = remaining ? Math.min(99, Math.round(covered * 100)) : 100;
+          return (
+            <div key={month.period}>
+              <strong>{month.periodLabel}</strong>
+              {quota ? (
+                <>
+                  <span><b>{delivered}</b> of {quota} delivered</span>
+                  <span>{remaining} remaining</span>
+                  <div className="hub-ring" role="img" aria-label={`${percent}% of client quotas covered`}>
+                    <svg viewBox="0 0 100 100" aria-hidden="true">
+                      <circle cx="50" cy="50" r="45" />
+                      <circle cx="50" cy="50" r="45" pathLength="100"
+                        strokeDasharray={`${covered * 100} 100`} strokeLinecap={covered ? "round" : "butt"} />
+                    </svg>
+                    {percent}%
+                  </div>
+                </>
+              ) : <span>No quota</span>}
+            </div>
+          );
+        })}
+      </div>
+      <div className="hub-heading">
+        <h2>Clients <span>{filtered.length}</span></h2>
+        <button className="hub-add" type="button" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+          {adding ? "Cancel" : "+ Add client"}
+        </button>
+      </div>
+      <div className="edh-toolbar">
         <input
           className="lh-search edh-search"
           type="search"
-          placeholder="Find a client"
+          placeholder="Search clients"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Find a client"
@@ -1145,6 +1252,7 @@ export function ClientHub({
             <option value="all">All</option>
             <option value="behind">Behind</option>
             <option value="on_track">On track</option>
+            <option value="met">Met</option>
             <option value="launching">Launching</option>
           </select>
         </label>
@@ -1161,50 +1269,31 @@ export function ClientHub({
             <option value="alpha">A–Z</option>
           </select>
         </label>
-        <div className="edh-more">
-          <button
-            type="button"
-            className="edh-more-btn"
-            aria-expanded={moreOpen}
-            aria-haspopup="menu"
-            onClick={() => setMoreOpen((open) => !open)}
-          >
-            More
-          </button>
-          {moreOpen ? (
-            <div className="edh-more-panel" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMoreOpen(false);
-                  setAdding((open) => !open);
-                }}
-              >
-                {adding ? "Close add client" : "Add a client"}
-                {data.available.length ? ` · ${data.available.length}` : ""}
-              </button>
-              {HUB_TOOLS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    onOpenTool?.(item.id);
-                  }}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
       </div>
-      <p className="edh-counts">
-        {counts.behind} behind · {counts.onTrack} on track · {counts.met} met
-        {counts.launching ? ` · ${counts.launching} launching` : ""}
-      </p>
+      <div className="hub-flow-bar" role="group" aria-label="Filter clients by automation status">
+        <strong>Automations</strong>
+        {([["all", "All clients"], ["open", "Open"], ["late", "Overdue"], ["undated", "No due date"],
+          ["live", "Live"], ["empty", "No flows"]] as const).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={flowFilter === key}
+            onClick={() => setFlowFilter(key)}>
+            {label} {key === "all" ? scopedClients.length : key === "empty"
+              ? scopedClients.filter(c => !c.automations?.length).length
+              : allFlows.filter(item => matchesFlow(item, key, data.today)).length}
+          </button>
+        ))}
+      </div>
+      <div className="edh-counts" aria-live="polite">
+        <span>{data.periodLabel}</span>
+        <span className="behind">{counts.behind} behind</span>
+        <span className="active">{counts.onTrack} on track</span>
+        <span className="met">{counts.met} met</span>
+        {counts.launching > 0 && <span className="launch">{counts.launching} launching</span>}
+        {(flowFilter !== "all" || query || filter !== "all" || ownerFilter !== "all") && (
+          <button type="button" onClick={() => { setFlowFilter("all"); setQuery(""); setFilter("all"); setOwnerFilter("all"); }}>
+            Clear filters
+          </button>
+        )}
+      </div>
       {adding ? (
         <AddClientForm
           available={data.available}
@@ -1215,7 +1304,12 @@ export function ClientHub({
           }}
         />
       ) : null}
+      {!following && <p role="status">Could not load {periodLabel(shiftPeriod(period, 1))}. <button type="button" onClick={() => void load()}>Retry</button></p>}
       <ClientCards
+        period={period}
+        following={following}
+        today={data.today}
+        refresh={load}
         clients={filtered}
         removingId={removingId}
         onSelect={(id) => {

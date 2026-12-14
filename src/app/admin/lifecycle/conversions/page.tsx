@@ -3,7 +3,7 @@ import { ConversionLogPanel } from "@/components/lifecycle/ConversionLogPanel";
 
 export default function LifecycleConversionsPage() {
   return (
-    <div className="lh-page">
+    <div className="lh-page email-hub">
       <header className="lh-page-bar">
         <div>
           <p className="lh-kicker">

@@ -872,9 +872,11 @@ export function addHubChecklistItems(
   clientId: string,
   kind: HubChecklistKind,
   titles: string | string[],
-  createdBy = "michael"
+  createdBy = "michael",
+  dueDate: string | null = null
 ): { ok: true; items: HubLaunchTodo[] } | { ok: false; error: string } {
-  if (!getRevClient(clientId)) return { ok: false, error: "Unknown client." };
+  const account = getRevClient(clientId);
+  if (!account) return { ok: false, error: "Unknown client." };
   const list = splitChecklistTitles(titles);
   if (!list.length) return { ok: false, error: "Add a name." };
   const meta = hubChecklistMeta(kind);
@@ -882,7 +884,8 @@ export function addHubChecklistItems(
     const todo = createTodo({
       title,
       clientId,
-      assignee: createdBy,
+      assignee: kind === "automation" ? normalizeStoredEmailOwner(account.email_owner) || createdBy : createdBy,
+      dueDate,
       priority: "important",
       source: meta.source,
       listName: meta.listName,

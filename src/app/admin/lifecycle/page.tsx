@@ -27,6 +27,19 @@ type Tool =
   | "wins"
   | "conversions";
 
+const HUB_TOOLS: Array<{ id: Tool; label: string }> = [
+  { id: "wins", label: "Email & SMS wins" },
+  { id: "conversions", label: "Conversion log" },
+  { id: "subjects", label: "Subject lines" },
+  { id: "automations", label: "Automations" },
+  { id: "report", label: "Account report" },
+  { id: "tools", label: "GHL tools" },
+  { id: "sops", label: "Playbooks" },
+  { id: "knowledge", label: "Knowledge" },
+  { id: "notes", label: "Notes" },
+  { id: "linkedin", label: "LinkedIn" },
+];
+
 export default function LifecyclePage() {
   const router = useRouter();
   const [tool, setTool] = useState<Tool | null>(null);
@@ -68,7 +81,7 @@ export default function LifecyclePage() {
   const refresh = useCallback(() => void loadTools(false), [loadTools]);
 
   return (
-    <div className="lh-page stark">
+    <div className="lh-page email-hub">
       <header className="edh-bar">
         <h1>Email Department Hub</h1>
         {tool ? (
@@ -82,17 +95,26 @@ export default function LifecyclePage() {
                 {syncing ? "Syncing" : "Resync"}
               </button>
             ) : null}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTool(null)}>
-              Clients
-            </button>
+
           </div>
         ) : null}
       </header>
+      <nav className="hub-nav" aria-label="Email department">
+        <button type="button" aria-pressed={!tool} onClick={() => setTool(null)}>Clients</button>
+        {HUB_TOOLS.slice(0, 2).map(item => (
+          <button key={item.id} type="button" aria-pressed={tool === item.id} onClick={() => setTool(item.id)}>
+            {item.label}
+          </button>
+        ))}
+        <select aria-label="More sections" value={HUB_TOOLS.slice(0, 2).some(item => item.id === tool) ? "" : tool || ""} onChange={event => setTool(event.target.value as Tool)}>
+          <option value="" disabled>More sections</option>
+          {HUB_TOOLS.slice(2).map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </nav>
 
       {tool === null ? (
         <ClientHub
           onOpenTools={() => setTool("tools")}
-          onOpenTool={(next) => setTool(next)}
         />
       ) : null}
 

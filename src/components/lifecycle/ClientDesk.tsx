@@ -183,12 +183,19 @@ export function ClientDesk({
     return () => window.removeEventListener("keydown", onKey);
   }, [preview]);
 
+  const ready = Boolean(desk) && !loading;
+  useEffect(() => {
+    if (ready && window.location.hash === "#deliverables") {
+      document.getElementById("deliverables")?.scrollIntoView();
+    }
+  }, [ready]);
+
   function shiftMonth(delta: number) {
     if (!desk) return;
     const next = shiftPeriod(desk.period, delta);
     const url = new URL(window.location.href);
     url.searchParams.set("period", next);
-    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
     void load(next);
   }
 
@@ -254,6 +261,11 @@ export function ClientDesk({
         <OwnerChip slug={desk.client.emailOwner || ""} />
       </header>
 
+      <a href="#deliverables" className="cdk-summary">
+        <span>{desk.periodLabel} deliverables</span>
+        <strong>{count ? `${count} delivered` : "No quota"}</strong>
+        <span>View campaigns ↓</span>
+      </a>
       <nav className="cdk-nav" aria-label="Client sections">
         {SECTIONS.map((section) => (
           <a key={section.id} href={`#${section.id}`}>

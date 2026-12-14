@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 export type ChecklistItem = {
   id: string;
@@ -11,6 +11,8 @@ export type ChecklistItem = {
 
 export function ChecklistBlock({
   items,
+  today,
+  accountName,
   empty,
   addLabel,
   placeholder,
@@ -19,6 +21,8 @@ export function ChecklistBlock({
   onChanged,
 }: {
   items: ChecklistItem[];
+  today?: string;
+  accountName?: string;
   empty: string;
   addLabel: string;
   placeholder: string;
@@ -26,6 +30,8 @@ export function ChecklistBlock({
   clientId: string;
   onChanged: () => void;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [dueDate, setDueDate] = useState("");
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,7 +52,7 @@ export function ChecklistBlock({
       const res = await fetch(`/api/lifecycle/hub/${clientId}/checklist`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, title: next }),
+        body: JSON.stringify({ kind, title: next, dueDate: dueDate || null }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -55,41 +61,59 @@ export function ChecklistBlock({
       }
       setTitle("");
       setAdding(false);
-      onChanged();
+      dialog.current?.close();
+      await onChanged();
+    } catch {
+      setError("Could not add that. Try again.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function toggle(item: ChecklistItem) {
-    const next = item.status === "done" ? "open" : "done";
-    await fetch(`/api/todos/${item.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: next }),
-    });
-    onChanged();
+  async function update(item: ChecklistItem, patch: { status?: string; dueDate?: string | null; title?: string }) {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/todos/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error();
+      await onChanged();
+    } catch {
+      setError("Could not save changes. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function saveTitle(item: ChecklistItem) {
     const next = editTitle.trim();
     setEditingId("");
     if (!next || next === item.title) return;
-    await fetch(`/api/todos/${item.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: next }),
-    });
-    onChanged();
+    await update(item, { title: next });
   }
 
   async function remove(item: ChecklistItem) {
-    await fetch(`/api/todos/${item.id}`, { method: "DELETE" });
-    onChanged();
+    if (!window.confirm(`Remove “${item.title}” from this checklist?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/todos/${item.id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      await onChanged();
+    } catch {
+      setError("Could not remove this item. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <div className="lh-checklist">
+      {error && !dialog.current?.open && <p role="alert" className="lh-error">{error}</p>}
+      {kind === "automation" && items.length > 0 && <p className="lh-card-note">Check a flow only after verifying it’s live in the sending platform.</p>}
       {items.length === 0 && !adding ? (
         <p className="lh-card-note">{empty}</p>
       ) : (
@@ -99,8 +123,9 @@ export function ChecklistBlock({
               <input
                 type="checkbox"
                 checked={item.status === "done"}
-                onChange={() => void toggle(item)}
-                aria-label={`Mark ${item.title} ${item.status === "done" ? "open" : "done"}`}
+                disabled={busy}
+                onChange={() => void update(item, { status: item.status === "done" ? "open" : "done" })}
+                aria-label={`Mark ${item.title} ${item.status === "done" ? "open" : kind === "automation" ? "live" : "done"}`}
               />
               {editingId === item.id ? (
                 <input
@@ -130,7 +155,22 @@ export function ChecklistBlock({
                   {item.title}
                 </button>
               )}
+              {kind === "automation" && (
+                <label className="flow-date">
+                  <span>{item.status === "done" ? "Live" : !item.dueDate ? "No due date"
+                    : today && item.dueDate < today ? "Overdue" : item.dueDate === today ? "Due today" : "Due"}</span>
+                  {item.status !== "done" && (
+                    <input type="date" aria-label={`Due date for ${item.title}`} disabled={busy}
+                      key={item.dueDate || "none"} defaultValue={item.dueDate || ""}
+                      onBlur={e => {
+                        const date = e.currentTarget.value || null;
+                        if (date !== item.dueDate) void update(item, { dueDate: date });
+                      }} />
+                  )}
+                </label>
+              )}
               <button
+                disabled={busy}
                 type="button"
                 className="lh-todo-remove"
                 onClick={() => void remove(item)}
@@ -143,18 +183,46 @@ export function ChecklistBlock({
         </ul>
       )}
 
-      {adding ? (
+      {kind === "automation" ? (
+        <>
+          <button type="button" className="flow-trigger" onClick={() => {
+            setError("");
+            dialog.current?.showModal();
+          }}>+ Add flow</button>
+          <dialog ref={dialog} className="flow-dialog" aria-label="Add automation"
+            onCancel={event => { if (busy) event.preventDefault(); }}
+            onClose={() => { setTitle(""); setDueDate(""); setError(""); }}>
+            <form onSubmit={e => void addItem(e)}>
+              <header>
+                <h3>Add flow</h3>
+                {accountName && <p>{accountName}</p>}
+              </header>
+              <label>Flow name
+                <textarea autoFocus required rows={title.includes("\n") ? 3 : 1}
+                  placeholder="Enter a name or choose below" value={title}
+                  onChange={event => setTitle(event.target.value)} />
+              </label>
+              <div className="flow-picks">
+                {["Welcome flow", "Abandoned cart", "Post-purchase", "Win-back"].map(name => (
+                  <button key={name} type="button" aria-pressed={title === name}
+                    onClick={() => setTitle(name)}>{name}</button>
+                ))}
+              </div>
+              <label>Due date
+                <input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} />
+              </label>
+              {error && <p role="alert" className="lh-error">{error}</p>}
+              <footer>
+                <button type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+                <button type="submit" disabled={busy || !title.trim()}>
+                  {busy ? "Saving…" : title.trim().includes("\n") ? "Add flows" : "Add flow"}
+                </button>
+              </footer>
+            </form>
+          </dialog>
+        </>
+      ) : adding ? (
         <form className="lh-checklist-form" onSubmit={(e) => void addItem(e)}>
-          {kind === "automation" ? (
-            <textarea
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={placeholder}
-              aria-label={addLabel}
-              rows={4}
-              autoFocus
-            />
-          ) : (
             <input
               type="text"
               value={title}
@@ -163,7 +231,6 @@ export function ChecklistBlock({
               aria-label={addLabel}
               autoFocus
             />
-          )}
           <div className="lh-actions">
             <button type="submit" className="btn btn-sm" disabled={busy}>
               {busy ? "Adding…" : "Add"}
@@ -180,7 +247,7 @@ export function ChecklistBlock({
               Cancel
             </button>
           </div>
-          {error ? <p className="lh-error">{error}</p> : null}
+
         </form>
       ) : (
         <button type="button" className="lh-link lh-checklist-add" onClick={() => setAdding(true)}>
