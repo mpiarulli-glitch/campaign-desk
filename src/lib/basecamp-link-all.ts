@@ -30,6 +30,7 @@ import {
   type MatchProject,
 } from "./basecamp-client-match";
 import { getDb, nowIso } from "./db";
+import { clientNameIsTaken } from "./client-duplicates";
 import { createRevClient, listRevClients, updateRevClient } from "./revenue";
 
 export const LINK_ALL_REPORT_KEY = "basecamp_link_all_report";
@@ -756,6 +757,7 @@ async function runLinkAll(opts?: {
         )
         .get(row.projectId) as { id: string } | undefined;
       if (existing) return "";
+      if (clientNameIsTaken(row.client)) return "";
       const createdRow = createRevClient({ name: row.client, businessModel: "home_service" });
       updateRevClient(createdRow.id, {
         basecampProjectId: row.projectId,

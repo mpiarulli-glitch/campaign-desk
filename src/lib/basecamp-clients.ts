@@ -22,6 +22,7 @@ import {
   matchUnlinkedClients,
   normalizeClientMatchKey,
 } from "./basecamp-client-match";
+import { activeClientsForForecastPicker } from "./client-duplicates";
 
 // Client projects are named "<Client> Growth OS - Powered by the Empire
 // Method(tm)", so the suffix has to come off before a project name can be
@@ -292,6 +293,18 @@ export function bindForecastClientToExactProject(
       linked: false,
     };
   }
+  const wantedKey = normalizeClientMatchKey(name);
+  const byKey = wantedKey
+    ? clients.find((c) => normalizeClientMatchKey(c.name) === wantedKey)
+    : undefined;
+  if (byKey) {
+    return {
+      clientId: byKey.id,
+      clientName: byKey.name,
+      created: false,
+      linked: false,
+    };
+  }
   const created = createRevClient({ name, businessModel: "home_service" });
   updateRevClient(created.id, {
     basecampProjectId: pid,
@@ -466,6 +479,7 @@ export function buildForecastPicker(
   const seen = new Set<string>();
   const unlinked: ForecastPickerClient[] = [];
   const internals: Array<{ id: string; name: string }> = [];
+  const clientNames = new Set(clientOptions.map((row) => row.name.toLowerCase()));
   for (const project of projects) {
     const id = String(project.id ?? "").trim();
     const name = (project.name || "").trim();
@@ -475,28 +489,18 @@ export function buildForecastPicker(
     // skip refuse to create clients for them; that skip must not hide them here.
     if (isForecastPickerAllowlisted(name)) {
       internals.push({ id, name });
-    } else {
+    } else if (!clientNames.has(name.toLowerCase())) {
+      // A Basecamp project with the exact client name is that account, not a
+      // second choice. A longer title (the Growth OS suffix) still shows.
       unlinked.push({ id: `${FORECAST_UNLINKED_PREFIX}${id}`, name, unlinked: true });
     }
   }
   unlinked.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   internals.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 
-  const names = new Map<string, number>();
-  for (const row of [...clientOptions, ...unlinked, ...internals]) {
-    names.set(row.name, (names.get(row.name) ?? 0) + 1);
-  }
-  const label = (row: { id: string; name: string }) => {
-    if ((names.get(row.name) ?? 0) < 2) return row.name;
-    const projectId = forecastPickerProjectId(row.id) || row.id;
-    return `${row.name} (#${projectId})`;
-  };
   return {
-    clients: [
-      ...clientOptions.map((row) => ({ ...row, name: label(row) })),
-      ...unlinked.map((row) => ({ ...row, name: label(row) })),
-    ],
-    internals: internals.map((row) => ({ ...row, name: label(row) })),
+    clients: [...clientOptions, ...unlinked],
+    internals,
   };
 }
 
@@ -708,12 +712,14 @@ export async function forecastPickerForPerson(
   }
   const merged = await projectsForForecastPicker(projects, person, fresh);
   const picker = buildForecastPicker(
-    listRevClients(false).map((c) => ({
-      id: c.id,
-      name: c.name,
-      basecamp_project_id: c.basecamp_project_id || "",
-      active: c.active,
-    })),
+    activeClientsForForecastPicker(
+      listRevClients(false).map((c) => ({
+        id: c.id,
+        name: c.name,
+        basecamp_project_id: c.basecamp_project_id || "",
+        active: c.active,
+      }))
+    ),
     merged
   );
   return { ...picker, warning, fromCache, stale };
