@@ -143,6 +143,33 @@ function metricLabel(c: HubClient): string {
   return "No quota";
 }
 
+function markInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}
+
+function ClientLogo({ name, logoUrl }: { name: string; logoUrl: string | null }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [logoUrl]);
+  if (logoUrl && !failed) {
+    return (
+      <span className="edh-logo">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={logoUrl} alt="" width={32} height={32} onError={() => setFailed(true)} />
+      </span>
+    );
+  }
+  return (
+    <span className="edh-logo is-initials" aria-hidden="true">
+      {markInitials(name)}
+    </span>
+  );
+}
+
 function paceStatus(c: HubClient): { label: string; tone: string } {
   if (c.pace === "behind") return { label: "Behind", tone: "is-behind" };
   if (c.pace === "met") return { label: "Met", tone: "is-met" };
@@ -208,7 +235,10 @@ function ClientCards({
         return (
           <article key={c.id} className={`edh-card is-${c.pace}`}>
             <button type="button" className="edh-card-open" onClick={() => onSelect(c.id)}>
-              <span className="edh-card-name">{c.name}</span>
+              <span className="edh-card-top">
+                <ClientLogo name={c.name} logoUrl={c.logoUrl} />
+                <span className="edh-card-name">{c.name}</span>
+              </span>
               <OwnerChip slug={c.emailOwner || ""} />
               <span className="edh-card-progress">{progress}</span>
               <span className={`edh-card-status ${status.tone}`}>{status.label}</span>
@@ -425,6 +455,8 @@ function ClientDetail({
   const [quotaError, setQuotaError] = useState("");
   const [ownerError, setOwnerError] = useState("");
   const [ownerSaving, setOwnerSaving] = useState(false);
+  const [logoError, setLogoError] = useState("");
+  const [logoSaving, setLogoSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [removeError, setRemoveError] = useState("");
@@ -449,6 +481,28 @@ function ClientDetail({
     setQuotaDraft(String(client.quota || ""));
     setQuotaError("");
   }, [client.id, client.quota]);
+
+  async function uploadLogo(file: File) {
+    if (file.size > 2 * 1024 * 1024) {
+      setLogoError("Logo must be 2 MB or smaller.");
+      return;
+    }
+    setLogoSaving(true);
+    setLogoError("");
+    const body = new FormData();
+    body.append("logo", file);
+    const res = await fetch(`/api/revenue/clients/${client.id}/logo`, {
+      method: "POST",
+      body,
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    setLogoSaving(false);
+    if (!res.ok) {
+      setLogoError(data.error || "Could not upload that logo.");
+      return;
+    }
+    onChanged();
+  }
 
   async function saveOwner(next: string) {
     if (next === (client.emailOwner || "")) return;
@@ -574,9 +628,26 @@ function ClientDetail({
       </div>
       {removeError ? <p className="lh-error">{removeError}</p> : null}
       <header className="lh-detail-head">
-        <div>
-          <h2>{client.name}</h2>
-          {headerBits.length ? <p className="muted">{headerBits.join(" · ")}</p> : null}
+        <div className="edh-account-id">
+          <ClientLogo name={client.name} logoUrl={client.logoUrl} />
+          <div>
+            <h2>{client.name}</h2>
+            {headerBits.length ? <p className="muted">{headerBits.join(" · ")}</p> : null}
+            <label className="edh-logo-upload">
+              {logoSaving ? "Saving…" : "Logo"}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg"
+                disabled={logoSaving}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void uploadLogo(file);
+                }}
+              />
+            </label>
+            {logoError ? <p className="lh-error">{logoError}</p> : null}
+          </div>
         </div>
         <div className="lh-detail-side">
           <label className="lh-owner-set">
