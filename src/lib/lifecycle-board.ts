@@ -29,6 +29,7 @@ import {
 import { campaignCountsAsDeliveredSql } from "./deliverable-met";
 import { APP_TIME_ZONE, currentPeriod, shiftPeriod } from "./period";
 import { rowOmitsArchivedClient } from "./active-clients";
+import { normalizeStoredEmailOwner } from "./email-owner";
 import { listRevClients, updateRevClient } from "./revenue";
 
 export interface BoardColumn {
@@ -138,6 +139,8 @@ export interface BoardCard {
   quota: number;
   /** Emails sent to the client for approval against that quota this month. */
   delivered: number;
+  /** Email Team owner slug, or "" when unassigned. */
+  emailOwner: string;
   updatedAt: string;
 }
 
@@ -166,7 +169,8 @@ function toBoardCard(
   row: LifecycleBoardCard,
   clientName: string,
   quota: number,
-  campaigns: BoardCampaignItem[]
+  campaigns: BoardCampaignItem[],
+  emailOwner: string
 ): BoardCard {
   return {
     id: row.id,
@@ -179,6 +183,7 @@ function toBoardCard(
     campaigns: [...campaigns].sort((a, b) => a.title.localeCompare(b.title)),
     quota,
     delivered: deliveredEmailCount(campaigns),
+    emailOwner,
     updatedAt: row.updated_at,
   };
 }
@@ -238,6 +243,9 @@ export function listBoardCards(period: string): BoardCard[] {
   const allClients = listRevClients(true);
   const clientNames = new Map(allClients.map((c) => [c.id, c.name]));
   const clientQuotas = new Map(allClients.map((c) => [c.id, c.monthly_email_quota ?? 0]));
+  const clientOwners = new Map(
+    allClients.map((c) => [c.id, normalizeStoredEmailOwner(c.email_owner)])
+  );
 
   // This board tracks lifecycle sends only: emails and SMS. Blog posts, copy
   // decks and website mock-ups are ignored — a review package can hold any of
@@ -336,7 +344,8 @@ export function listBoardCards(period: string): BoardCard[] {
         row,
         clientName,
         clientQuotas.get(row.client_id) ?? 0,
-        campaignsByClient.get(row.client_id) ?? []
+        campaignsByClient.get(row.client_id) ?? [],
+        clientOwners.get(row.client_id) ?? ""
       );
     })
     .filter((c): c is BoardCard => c !== null)

@@ -17,6 +17,7 @@ export const PEOPLE = [
   { slug: "carlos", label: "Carlos", productionAccess: false, entryLevel: false },
   { slug: "roy", label: "Roy", productionAccess: false, entryLevel: true },
   { slug: "michael", label: "Michael", productionAccess: false, entryLevel: false },
+  { slug: "kristine_turner", label: "Kristine Turner", productionAccess: false, entryLevel: false },
   { slug: "jack", label: "Jack", productionAccess: true, entryLevel: true },
   { slug: "paula", label: "Paula", productionAccess: true, entryLevel: true },
   { slug: "nathan", label: "Nathan Box", productionAccess: true, entryLevel: true },
@@ -189,6 +190,7 @@ export function teamLabelFor(slug: string): string {
  * deliverable unscoped via isSnapshotAccountManager in snapshot fill.
  *
  *   michael      email
+ *   kristine_turner email
  *   abel         seo
  *   carlos       seo
  *   randi        social
@@ -202,6 +204,7 @@ export function teamLabelFor(slug: string): string {
  */
 export const PERSON_TEAM: Record<string, Team> = {
   michael: "email",
+  kristine_turner: "email",
   abel: "seo",
   carlos: "seo",
   randi: "social",

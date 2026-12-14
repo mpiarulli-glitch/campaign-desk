@@ -130,7 +130,7 @@ export function LinkedInAnalyticsPanel({
       {data && data.configured && data.assigned === 0 ? (
         <p className="lh-card-note">
           No Skylead campaigns are assigned to this account yet. Assign them from
-          Lifecycle → LinkedIn.
+          Email Department Hub → LinkedIn.
         </p>
       ) : null}
 
@@ -230,7 +230,7 @@ export function LinkedInAnalyticsPanel({
                 <li className="lh-rec is-watch">
                   <strong>{data.needsRefresh} need a refresh</strong>
                   <span>
-                    Check acceptance, replies, or lead count on Lifecycle → LinkedIn.
+                    Check acceptance, replies, or lead count on Email Department Hub → LinkedIn.
                   </span>
                 </li>
               ) : (

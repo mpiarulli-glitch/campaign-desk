@@ -238,6 +238,18 @@ export function automationPace(total: number, done: number): PaceResult {
   };
 }
 
+/** Counts for the hub header. Launching is separate from pace: a client can be both. */
+export function paceCounts(
+  clients: Array<{ pace: PaceStatus; launchOpen: number }>
+): { behind: number; onTrack: number; met: number; launching: number } {
+  return {
+    behind: clients.filter((client) => client.pace === "behind").length,
+    onTrack: clients.filter((client) => client.pace === "on_track").length,
+    met: clients.filter((client) => client.pace === "met").length,
+    launching: clients.filter((client) => client.launchOpen > 0).length,
+  };
+}
+
 export const PACE_RANK: Record<PaceStatus, number> = {
   behind: 0,
   on_track: 1,

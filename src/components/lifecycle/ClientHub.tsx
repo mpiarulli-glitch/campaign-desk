@@ -6,11 +6,14 @@ import { operatorStatusLabel } from "@/lib/campaign-status";
 import {
   EMAIL_PLATFORMS,
   emailPlatformLabel,
+  paceCounts,
   previewLaunchTodos,
   type EmailPlatform,
   type PaceStatus,
 } from "@/lib/email-launch";
 import { hasOwnerToolsAccess } from "@/lib/people";
+import { matchesOwnerFilter } from "@/lib/email-owner";
+import { OwnerChip, OwnerFilter } from "@/components/EmailOwner";
 import { currentPeriod, shiftPeriod } from "@/lib/period";
 import { AccountPlaybookPanels } from "./AccountPlaybookPanels";
 import { ChannelAnalyticsPanel } from "./ChannelAnalyticsPanel";
@@ -80,6 +83,7 @@ type HubClient = {
   campaigns: HubCampaign[];
   activity: HubActivity[];
   memberIds: string[];
+  emailOwner: string;
   logoUrl: string | null;
   category: string;
   description: string;
@@ -93,30 +97,6 @@ type HubClient = {
   deliverables: HubLaunchTodo[];
   automations: HubLaunchTodo[];
 };
-
-const AVATAR_COLORS = [
-  "#d98b2b",
-  "#3b82f6",
-  "#10b981",
-  "#8b5cf6",
-  "#ef4444",
-  "#0ea5e9",
-  "#f59e0b",
-  "#ec4899",
-];
-
-function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return "?";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
-}
-
-function avatarColor(name: string): string {
-  let sum = 0;
-  for (let i = 0; i < name.length; i++) sum += name.charCodeAt(i);
-  return AVATAR_COLORS[sum % AVATAR_COLORS.length];
-}
 
 type HubPayload = {
   period: string;
@@ -163,38 +143,39 @@ function metricLabel(c: HubClient): string {
   return "No quota";
 }
 
+function markInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}
+
+function ClientLogo({ name, logoUrl }: { name: string; logoUrl: string | null }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [logoUrl]);
+  if (logoUrl && !failed) {
+    return (
+      <span className="edh-logo">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={logoUrl} alt="" width={32} height={32} onError={() => setFailed(true)} />
+      </span>
+    );
+  }
+  return (
+    <span className="edh-logo is-initials" aria-hidden="true">
+      {markInitials(name)}
+    </span>
+  );
+}
+
 function paceStatus(c: HubClient): { label: string; tone: string } {
   if (c.pace === "behind") return { label: "Behind", tone: "is-behind" };
   if (c.pace === "met") return { label: "Met", tone: "is-met" };
   if (c.pace === "on_track") return { label: "On track", tone: "is-active" };
   if (c.launch.open > 0) return { label: "Launching", tone: "is-launch" };
   return { label: "No quota", tone: "is-muted" };
-}
-
-function ClientLogo({ name, logoUrl }: { name: string; logoUrl: string | null }) {
-  const [failed, setFailed] = useState(false);
-  if (logoUrl && !failed) {
-    return (
-      <span className="snap-pick-logo">
-        <img
-          src={logoUrl}
-          alt=""
-          width={40}
-          height={40}
-          onError={() => setFailed(true)}
-        />
-      </span>
-    );
-  }
-  return (
-    <span
-      className="snap-pick-logo is-initials"
-      style={{ background: avatarColor(name) }}
-      aria-hidden="true"
-    >
-      {initials(name)}
-    </span>
-  );
 }
 
 function readClientParam(): string {
@@ -209,14 +190,9 @@ function writeClientParam(id: string) {
   window.history.replaceState(null, "", `${url.pathname}${url.search}`);
 }
 
-function PaceDot({ pace, launching }: { pace: PaceStatus; launching: boolean }) {
-  const tone = launching && pace !== "behind" ? "launch" : pace;
-  return <span className={`lh-dot is-${tone}`} aria-hidden="true" />;
-}
-
 function confirmRemoveFromLifecycle(name: string): boolean {
   return confirm(
-    `Take ${name} off Lifecycle? They keep every record and you can add them back. This month and later months drop them; earlier months stay as they were.`
+    `Take ${name} off the Email Department Hub? They keep every record and you can add them back. This month and later months drop them; earlier months stay as they were.`
   );
 }
 
@@ -229,260 +205,64 @@ async function requestRemoveFromLifecycle(
   return { ok: true };
 }
 
-function monthCampaigns(c: HubClient): HubCampaign[] {
-  return c.campaigns.filter(
-    (camp) =>
-      camp.kind !== "automation" &&
-      camp.delivered === true &&
-      camp.countsOnPeriod !== false
-  );
-}
-
-function buildMonthlyRecap(c: HubClient, periodLabel: string): string {
-  const done = monthCampaigns(c);
-  const quotaPart =
-    c.quota > 0
-      ? `${c.delivered}/${c.quota} campaigns delivered in ${periodLabel}`
-      : `${done.length} campaign${done.length === 1 ? "" : "s"} delivered in ${periodLabel}`;
-  const names = done.length ? `: ${done.map((camp) => camp.title).join(", ")}` : ".";
-  const nextPart = c.nextSend
-    ? ` Next scheduled send: ${c.nextSend.title} (${prettyDate(c.nextSend.date)}).`
-    : "";
-  return `${c.name} — ${quotaPart}${names}${nextPart}`;
-}
-
 function ClientCards({
   clients,
-  period,
-  periodLabel,
   removingId,
   onSelect,
   onRemove,
-  onChanged,
 }: {
   clients: HubClient[];
-  period: string;
-  periodLabel: string;
   removingId: string;
   onSelect: (id: string) => void;
   onRemove: (client: HubClient) => void;
-  onChanged: () => void;
 }) {
-  const [copiedId, setCopiedId] = useState("");
-  const [loggingClientId, setLoggingClientId] = useState("");
-  const [quickTitle, setQuickTitle] = useState("");
-  const [quickSaving, setQuickSaving] = useState(false);
-
   if (clients.length === 0) {
     return <p className="lh-empty">No clients match.</p>;
   }
 
-  async function copyRecap(c: HubClient) {
-    try {
-      await navigator.clipboard.writeText(buildMonthlyRecap(c, periodLabel));
-      setCopiedId(c.id);
-      setTimeout(() => setCopiedId((prev) => (prev === c.id ? "" : prev)), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
-  }
-
-  async function submitQuickLog(e: FormEvent, clientId: string) {
-    e.preventDefault();
-    const title = quickTitle.trim();
-    if (!title) return;
-    setQuickSaving(true);
-    try {
-      const res = await fetch(`/api/lifecycle/hub/${clientId}/campaigns`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, status: "sent", period }),
-      });
-      if (res.ok) {
-        setQuickTitle("");
-        setLoggingClientId("");
-        onChanged();
-      }
-    } finally {
-      setQuickSaving(false);
-    }
-  }
-
   return (
-    <div className="snap-pick-grid">
+    <div className="edh-grid">
       {clients.map((c) => {
         const status = paceStatus(c);
-        const pct =
-          c.quota > 0 ? Math.min(100, Math.round((c.delivered / c.quota) * 100)) : 0;
-        const removing = removingId === c.id;
-        const done = monthCampaigns(c);
-        const needed =
+        const progress =
           c.quota > 0
             ? `${c.delivered} of ${c.quota}`
-            : done.length === 1
-              ? "1 campaign"
-              : done.length > 1
-                ? `${done.length} campaigns`
-                : "No campaign quota";
-        const paceLine =
-          c.quota <= 0
-            ? done.length === 0
-              ? "None logged this month"
-              : "Logged this month"
-            : c.remaining === 0
-              ? "Contract met"
-              : c.remaining === 1
-                ? "1 still needed"
-                : `${c.remaining} still needed`;
-        const isLogging = loggingClientId === c.id;
+            : c.automations.length > 0
+              ? metricLabel(c)
+              : "No quota";
+        const context = cardContext(c);
+        const removing = removingId === c.id;
         return (
-          <article
-            key={c.id}
-            className={`snap-pick-card lh-pick-card is-pace-${c.pace}${isLogging ? " is-flipped" : ""}`}
-          >
-            <div
-              role="button"
-              tabIndex={0}
-              className="lh-pick-open"
-              onClick={(e) => {
-                const target = e.target as HTMLElement | null;
-                if (target?.closest("a, button, input, form, select")) return;
-                onSelect(c.id);
-              }}
-              onKeyDown={(e) => {
-                if (e.target !== e.currentTarget) return;
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect(c.id);
-                }
-              }}
-            >
-              <div className="lh-pick-flip">
-                <div className="lh-pick-flip-inner">
-                  <div className="lh-pick-face lh-pick-front">
-                    <div className="snap-pick-card-head">
-                      <ClientLogo name={c.name} logoUrl={c.logoUrl} />
-                      <div className="snap-pick-card-title">
-                        <h3>{c.name}</h3>
-                        {c.category ? <p className="snap-pick-card-cat">{c.category}</p> : null}
-                      </div>
-                      <PaceDot pace={c.pace} launching={c.launch.open > 0} />
-                    </div>
-                    <p className="snap-pick-card-desc">{c.description}</p>
-                    {c.quota > 0 ? (
-                      <div
-                        className={`lh-pick-bar is-${c.pace}`}
-                        role="progressbar"
-                        aria-valuemin={0}
-                        aria-valuemax={c.quota}
-                        aria-valuenow={c.delivered}
-                        aria-label={`${c.delivered} of ${c.quota} emails done this month`}
-                      >
-                        <div className="lh-pick-bar-fill" style={{ width: `${pct}%` }} />
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="lh-pick-face lh-pick-back" aria-hidden="true">
-                    <div className="lh-pick-back-top">
-                      <p className="lh-pick-back-kicker">{periodLabel}</p>
-                      <button
-                        type="button"
-                        className="lh-pick-mini-btn"
-                        onClick={() => void copyRecap(c)}
-                        title="Copy monthly campaign recap"
-                      >
-                        {copiedId === c.id ? "Copied" : "Copy recap"}
-                      </button>
-                    </div>
-                    <p className="lh-pick-back-needed">{needed}</p>
-                    <p className="lh-pick-back-done">
-                      {paceLine}
-                      {done.length === 0 && c.quota > 0 ? " · none logged" : ""}
-                    </p>
-                    {done.length > 0 ? (
-                      <ul className="lh-pick-back-list">
-                        {done.map((camp) => (
-                          <li key={camp.id}>
-                            <Link
-                              href={`/admin/campaigns/${camp.id}`}
-                              className="lh-pick-camp-link"
-                            >
-                              {camp.title}
-                            </Link>
-                            <span className="lh-pick-camp-tag">
-                              {operatorStatusLabel(camp.status, camp.approvedChannel)}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
-                    {c.nextSend ? (
-                      <p className="lh-pick-back-next">
-                        Next up: <strong>{c.nextSend.title}</strong> ·{" "}
-                        {prettyDate(c.nextSend.date)}
-                      </p>
-                    ) : null}
-                    {isLogging ? (
-                      <form
-                        className="lh-pick-quicklog"
-                        onSubmit={(e) => void submitQuickLog(e, c.id)}
-                      >
-                        <input
-                          type="text"
-                          value={quickTitle}
-                          onChange={(e) => setQuickTitle(e.target.value)}
-                          placeholder="Campaign name…"
-                          autoFocus
-                        />
-                        <button type="submit" className="lh-pick-mini-btn" disabled={quickSaving}>
-                          {quickSaving ? "…" : "Save"}
-                        </button>
-                        <button
-                          type="button"
-                          className="lh-pick-mini-btn"
-                          onClick={() => {
-                            setLoggingClientId("");
-                            setQuickTitle("");
-                          }}
-                        >
-                          ×
-                        </button>
-                      </form>
-                    ) : (
-                      <div className="lh-pick-back-foot">
-                        <button
-                          type="button"
-                          className="lh-pick-mini-btn"
-                          onClick={() => {
-                            setLoggingClientId(c.id);
-                            setQuickTitle("");
-                          }}
-                        >
-                          + Log campaign
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="snap-pick-card-foot">
-              <span className={`snap-pick-metric is-${c.pace}`}>{metricLabel(c)}</span>
-              <span className={`snap-pick-status ${status.tone}`}>{status.label}</span>
-              <button
-                type="button"
-                className="lh-pick-remove"
-                disabled={removing}
-                onClick={() => onRemove(c)}
-              >
+          <article key={c.id} className={`edh-card is-${c.pace}`}>
+            <button type="button" className="edh-card-open" onClick={() => onSelect(c.id)}>
+              <span className="edh-card-top">
+                <ClientLogo name={c.name} logoUrl={c.logoUrl} />
+                <span className="edh-card-name">{c.name}</span>
+              </span>
+              <OwnerChip slug={c.emailOwner || ""} />
+              <span className="edh-card-progress">{progress}</span>
+              <span className={`edh-card-status ${status.tone}`}>{status.label}</span>
+              {context ? <span className="edh-card-context">{context}</span> : null}
+            </button>
+            <details className="edh-card-menu">
+              <summary aria-label={`Actions for ${c.name}`}>···</summary>
+              <button type="button" disabled={removing} onClick={() => onRemove(c)}>
                 {removing ? "Removing…" : "Remove"}
               </button>
-            </div>
+            </details>
           </article>
         );
       })}
     </div>
   );
+}
+
+function cardContext(c: HubClient): string {
+  if (c.nextSend) return `Next ${prettyDate(c.nextSend.date)}`;
+  if (c.launch.open > 0) {
+    return `${c.launch.open} of ${c.launch.total} to launch`;
+  }
+  return "";
 }
 
 function PlatformSelect({
@@ -532,7 +312,9 @@ function AddClientForm({
       ? Boolean(clientId && !busy)
       : Boolean(clientId && launchDate && platform && preview.length && !busy);
 
-  if (available.length === 0) return null;
+  if (available.length === 0) {
+    return <p className="edh-add-empty">Every client is already on the hub.</p>;
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -564,11 +346,8 @@ function AddClientForm({
   }
 
   return (
-    <details className="lh-card lh-fold lh-add">
-      <summary className="lh-card-head">
-        <span className="lh-fold-title">Add a client</span>
-        <span className="muted">{available.length} waiting</span>
-      </summary>
+    <section className="lh-card lh-fold lh-add edh-add">
+      <h2 className="edh-add-title">Add a client</h2>
       <form
         className={`lh-add-form${mode === "automations" ? " is-automations" : ""}`}
         onSubmit={(e) => void submit(e)}
@@ -642,13 +421,13 @@ function AddClientForm({
         ) : null}
         {mode === "automations" ? (
           <p className="lh-add-hint">
-            Adds them to Lifecycle with no launch to-dos. Open the client to pull live
+            Adds them with no launch to-dos. Open the client to pull live
             workflows.
           </p>
         ) : null}
         {error ? <p className="lh-error">{error}</p> : null}
       </form>
-    </details>
+    </section>
   );
 }
 
@@ -674,6 +453,10 @@ function ClientDetail({
   const [logging, setLogging] = useState(false);
   const [logError, setLogError] = useState("");
   const [quotaError, setQuotaError] = useState("");
+  const [ownerError, setOwnerError] = useState("");
+  const [ownerSaving, setOwnerSaving] = useState(false);
+  const [logoError, setLogoError] = useState("");
+  const [logoSaving, setLogoSaving] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [removeError, setRemoveError] = useState("");
@@ -698,6 +481,46 @@ function ClientDetail({
     setQuotaDraft(String(client.quota || ""));
     setQuotaError("");
   }, [client.id, client.quota]);
+
+  async function uploadLogo(file: File) {
+    if (file.size > 2 * 1024 * 1024) {
+      setLogoError("Logo must be 2 MB or smaller.");
+      return;
+    }
+    setLogoSaving(true);
+    setLogoError("");
+    const body = new FormData();
+    body.append("logo", file);
+    const res = await fetch(`/api/revenue/clients/${client.id}/logo`, {
+      method: "POST",
+      body,
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    setLogoSaving(false);
+    if (!res.ok) {
+      setLogoError(data.error || "Could not upload that logo.");
+      return;
+    }
+    onChanged();
+  }
+
+  async function saveOwner(next: string) {
+    if (next === (client.emailOwner || "")) return;
+    setOwnerSaving(true);
+    setOwnerError("");
+    const res = await fetch(`/api/lifecycle/hub/${client.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ emailOwner: next }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    setOwnerSaving(false);
+    if (!res.ok) {
+      setOwnerError(data.error || "Could not save the owner.");
+      return;
+    }
+    onChanged();
+  }
 
   async function saveQuota(raw: string) {
     const next = Math.max(0, Math.round(Number(raw || 0)));
@@ -800,16 +623,47 @@ function ClientDetail({
           disabled={removing}
           onClick={() => void removeFromLifecycle()}
         >
-          {removing ? "Removing…" : "Remove from Lifecycle"}
+          {removing ? "Removing…" : "Remove from hub"}
         </button>
       </div>
       {removeError ? <p className="lh-error">{removeError}</p> : null}
       <header className="lh-detail-head">
-        <div>
-          <h2>{client.name}</h2>
-          {headerBits.length ? <p className="muted">{headerBits.join(" · ")}</p> : null}
+        <div className="edh-account-id">
+          <ClientLogo name={client.name} logoUrl={client.logoUrl} />
+          <div>
+            <h2>{client.name}</h2>
+            {headerBits.length ? <p className="muted">{headerBits.join(" · ")}</p> : null}
+            <label className="edh-logo-upload">
+              {logoSaving ? "Saving…" : "Logo"}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.png,.jpg,.jpeg,.webp,.gif,.svg"
+                disabled={logoSaving}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void uploadLogo(file);
+                }}
+              />
+            </label>
+            {logoError ? <p className="lh-error">{logoError}</p> : null}
+          </div>
         </div>
-        <span className={`lh-pace is-${client.pace}`}>{client.paceLabel}</span>
+        <div className="lh-detail-side">
+          <label className="lh-owner-set">
+            <span>Owner</span>
+            <OwnerFilter
+              mode="assign"
+              align="end"
+              value={client.emailOwner || ""}
+              ariaLabel="Account owner"
+              disabled={ownerSaving}
+              onChange={(next) => void saveOwner(next)}
+            />
+          </label>
+          {ownerError ? <p className="lh-error">{ownerError}</p> : null}
+          <span className={`lh-pace is-${client.pace}`}>{client.paceLabel}</span>
+        </div>
       </header>
 
       <AccountPlaybookPanels
@@ -1057,10 +911,37 @@ function ActivityRow({
   );
 }
 
+const HUB_TOOLS: Array<{ id: HubTool; label: string }> = [
+  { id: "wins", label: "Email & SMS wins" },
+  { id: "conversions", label: "Conversion log" },
+  { id: "subjects", label: "Subject lines" },
+  { id: "automations", label: "Automations" },
+  { id: "report", label: "Account report" },
+  { id: "tools", label: "GHL tools" },
+  { id: "sops", label: "Playbooks" },
+  { id: "knowledge", label: "Knowledge" },
+  { id: "notes", label: "Notes" },
+  { id: "linkedin", label: "LinkedIn" },
+];
+
+type HubTool =
+  | "subjects"
+  | "linkedin"
+  | "automations"
+  | "sops"
+  | "knowledge"
+  | "notes"
+  | "report"
+  | "tools"
+  | "wins"
+  | "conversions";
+
 export function ClientHub({
   onOpenTools,
+  onOpenTool,
 }: {
   onOpenTools?: () => void;
+  onOpenTool?: (tool: HubTool) => void;
 } = {}) {
   const [data, setData] = useState<HubPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1070,6 +951,9 @@ export function ClientHub({
   const [urlReady, setUrlReady] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [ownerFilter, setOwnerFilter] = useState("all");
+  const [adding, setAdding] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [sortOrder, setSortOrder] = useState<SortOrder>("pace");
   const [period, setPeriod] = useState<string>(() => currentPeriod());
   const [removingId, setRemovingId] = useState("");
@@ -1121,8 +1005,9 @@ export function ClientHub({
     const q = query.trim().toLowerCase();
     const list = data.clients.filter((c) => {
       if (q && !c.name.toLowerCase().includes(q)) return false;
+      if (!matchesOwnerFilter(c.emailOwner || "", ownerFilter)) return false;
       if (filter === "behind") return c.pace === "behind";
-      if (filter === "on_track") return c.pace === "on_track" || c.pace === "met";
+      if (filter === "on_track") return c.pace === "on_track";
       if (filter === "launching") return c.launch.open > 0;
       return true;
     });
@@ -1142,7 +1027,7 @@ export function ClientHub({
       });
     }
     return list;
-  }, [data, query, filter, sortOrder]);
+  }, [data, query, filter, ownerFilter, sortOrder]);
 
   useEffect(() => {
     if (!data || !urlReady || !selectedId) return;
@@ -1188,7 +1073,6 @@ export function ClientHub({
   }
 
   const selected = data.clients.find((c) => matchesClient(c, selectedId)) || null;
-  const counts = data.counts;
 
   if (selected) {
     return (
@@ -1209,103 +1093,141 @@ export function ClientHub({
   }
 
   const nowPeriod = currentPeriod();
+  const counts = paceCounts(
+    filtered.map((client) => ({ pace: client.pace, launchOpen: client.launch.open }))
+  );
 
   return (
     <div className="lh lh-grid-page">
-      <div className="lh-grid-toolbar">
-        <div>
-          <div className="lh-month-switch">
-            <button
-              type="button"
-              className="lh-month-btn"
-              onClick={() => setPeriod((p) => shiftPeriod(p, -1))}
-              aria-label="Previous month"
-              title="Previous month"
-            >
-              ‹
+      <div className="edh-toolbar">
+        <div className="lh-month-switch">
+          <button
+            type="button"
+            className="lh-month-btn"
+            onClick={() => setPeriod((p) => shiftPeriod(p, -1))}
+            aria-label="Previous month"
+            title="Previous month"
+          >
+            ‹
+          </button>
+          <p className="lh-kicker">{data.periodLabel}</p>
+          <button
+            type="button"
+            className="lh-month-btn"
+            onClick={() => setPeriod((p) => shiftPeriod(p, 1))}
+            aria-label="Next month"
+            title="Next month"
+          >
+            ›
+          </button>
+          {data.period !== nowPeriod ? (
+            <button type="button" className="lh-month-today" onClick={() => setPeriod(nowPeriod)}>
+              This month
             </button>
-            <p className="lh-kicker">{data.periodLabel}</p>
-            <button
-              type="button"
-              className="lh-month-btn"
-              onClick={() => setPeriod((p) => shiftPeriod(p, 1))}
-              aria-label="Next month"
-              title="Next month"
-            >
-              ›
-            </button>
-            {data.period !== nowPeriod ? (
-              <button
-                type="button"
-                className="lh-month-today"
-                onClick={() => setPeriod(nowPeriod)}
-              >
-                This month
-              </button>
-            ) : null}
-          </div>
-          <p className="lh-counts">
-            {counts.behind} behind · {counts.onTrack} on track · {counts.met} met
-            {counts.launching ? ` · ${counts.launching} launching` : ""}
-          </p>
+          ) : null}
         </div>
         <input
-          className="lh-search"
+          className="lh-search edh-search"
           type="search"
           placeholder="Find a client"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
+          aria-label="Find a client"
         />
-        <label className="lh-sort-pick">
-          <span className="sr-only">Sort clients</span>
+        <label className="edh-field">
+          <span>Owner</span>
+          <OwnerFilter
+            mode="filter"
+            value={ownerFilter}
+            ariaLabel="Filter by owner"
+            onChange={setOwnerFilter}
+          />
+        </label>
+        <label className="edh-field">
+          <span>Status</span>
+          <select
+            value={filter}
+            onChange={(e) => setFilter(e.target.value as Filter)}
+            aria-label="Filter by status"
+          >
+            <option value="all">All</option>
+            <option value="behind">Behind</option>
+            <option value="on_track">On track</option>
+            <option value="launching">Launching</option>
+          </select>
+        </label>
+        <label className="edh-field">
+          <span>Sort</span>
           <select
             value={sortOrder}
             onChange={(e) => setSortOrder(e.target.value as SortOrder)}
             aria-label="Sort clients"
           >
-            <option value="pace">Sort: Pace (worst first)</option>
-            <option value="remaining">Sort: Most remaining</option>
-            <option value="next_send">Sort: Next send date</option>
-            <option value="alpha">Sort: A–Z</option>
+            <option value="pace">Pace</option>
+            <option value="remaining">Remaining</option>
+            <option value="next_send">Next send</option>
+            <option value="alpha">A–Z</option>
           </select>
         </label>
-        <div className="lh-filters" role="tablist" aria-label="Filter clients">
-          {(
-            [
-              ["all", "All"],
-              ["behind", "Behind"],
-              ["on_track", "On track"],
-              ["launching", "Launching"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={filter === id}
-              className={filter === id ? "on" : ""}
-              onClick={() => setFilter(id)}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="edh-more">
+          <button
+            type="button"
+            className="edh-more-btn"
+            aria-expanded={moreOpen}
+            aria-haspopup="menu"
+            onClick={() => setMoreOpen((open) => !open)}
+          >
+            More
+          </button>
+          {moreOpen ? (
+            <div className="edh-more-panel" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setAdding((open) => !open);
+                }}
+              >
+                {adding ? "Close add client" : "Add a client"}
+                {data.available.length ? ` · ${data.available.length}` : ""}
+              </button>
+              {HUB_TOOLS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onOpenTool?.(item.id);
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
+      </div>
+      <p className="edh-counts">
+        {counts.behind} behind · {counts.onTrack} on track · {counts.met} met
+        {counts.launching ? ` · ${counts.launching} launching` : ""}
+      </p>
+      {adding ? (
         <AddClientForm
           available={data.available}
           today={data.today}
           onAdded={(id) => {
+            setAdding(false);
             void load().then(() => select(id));
           }}
         />
-      </div>
+      ) : null}
       <ClientCards
         clients={filtered}
-        period={data.period}
-        periodLabel={data.periodLabel}
         removingId={removingId}
         onSelect={select}
         onRemove={(c) => void removeCard(c)}
-        onChanged={() => void load(data.period)}
       />
     </div>
   );

@@ -435,7 +435,11 @@ export interface RevClient {
   poc: string;
   // Account manager reaching out, tagged on the Basecamp scheduling card
   // (email or name, matched against the project's Basecamp people).
+  // Client Services. Not the Email Team owner.
   account_manager: string;
+  // Email Team member who owns this account. A roster slug, or "" when
+  // unassigned. One owner. Distinct from account_manager.
+  email_owner: string;
   // Manually-set account tier: ""|standard|premium|vip.
   tier: string;
   // Client website (bare domain or full URL). The Clients view can fetch a
@@ -3566,6 +3570,18 @@ function migrate(database: Database.Database) {
   if (revClientCols.length && !revClientCols.includes("account_manager")) {
     database.exec(
       `ALTER TABLE rev_clients ADD COLUMN account_manager TEXT NOT NULL DEFAULT ''`
+    );
+  }
+  // Email Team owner. Empty means unassigned. Kept out of the CREATE TABLE
+  // block: that block does not alter a live database.
+  if (revClientCols.length && !revClientCols.includes("email_owner")) {
+    database.exec(
+      `ALTER TABLE rev_clients ADD COLUMN email_owner TEXT NOT NULL DEFAULT ''`
+    );
+  }
+  if (revClientCols.length) {
+    database.exec(
+      `CREATE INDEX IF NOT EXISTS idx_rev_clients_email_owner ON rev_clients(email_owner)`
     );
   }
   if (revClientCols.length && !revClientCols.includes("basecamp_project_id")) {

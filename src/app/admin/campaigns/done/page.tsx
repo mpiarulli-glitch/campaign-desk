@@ -11,6 +11,8 @@ import {
   isDoneCampaignStatus,
 } from "@/lib/campaign-status";
 import { ASSET_KINDS, isAssetKind, packageItemCountLabel, type AssetKind } from "@/lib/asset-kinds";
+import { OwnerChip, OwnerFilter } from "@/components/EmailOwner";
+import { matchesOwnerFilter } from "@/lib/email-owner";
 
 type DoneRow = {
   id: string;
@@ -27,6 +29,8 @@ type DoneRow = {
   next_send_upcoming?: boolean;
   owner?: string;
   owner_key?: string;
+  email_owner?: string;
+  email_owner_key?: string;
 };
 
 type TypeFilter = "all" | AssetKind;
@@ -149,7 +153,12 @@ function DoneRowView({
       <span className="clist-status">
         <StatusBadge status={c.status} approvedChannel={c.approved_channel} />
       </span>
-      <span className="clist-owner">{c.owner || "Unassigned"}</span>
+      <span className="clist-owner">
+        <OwnerChip
+          compact
+          slug={c.email_owner_key && c.email_owner_key !== "unassigned" ? c.email_owner_key : ""}
+        />
+      </span>
       <span className="clist-send">
         {sentAt ? formatSend(sentAt) : <span className="clist-quiet">No send date</span>}
       </span>
@@ -240,10 +249,9 @@ export default function DoneCampaignsPage() {
   });
   const cliented =
     clientFilter === "all" ? dated : dated.filter((c) => clientKey(c.client_name) === clientFilter);
-  const owned =
-    ownerFilter === "all"
-      ? cliented
-      : cliented.filter((c) => (c.owner_key || "unassigned") === ownerFilter);
+  const owned = cliented.filter((c) =>
+    matchesOwnerFilter(c.email_owner_key || "", ownerFilter)
+  );
   const typed = owned.filter((c) => typeFilter === "all" || (c.email_kinds || []).includes(typeFilter));
   const q = query.trim().toLowerCase();
   const searched = q
@@ -251,6 +259,7 @@ export default function DoneCampaignsPage() {
         (c) =>
           c.title.toLowerCase().includes(q) ||
           c.client_name.toLowerCase().includes(q) ||
+          (c.email_owner || "").toLowerCase().includes(q) ||
           (c.owner || "").toLowerCase().includes(q)
       )
     : typed;
@@ -269,15 +278,6 @@ export default function DoneCampaignsPage() {
       for (const kind of c.email_kinds || []) present.add(kind);
     }
     return ASSET_KINDS.filter((kind) => present.has(kind.kind));
-  }, [done]);
-
-  const owners = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of done) {
-      const key = c.owner_key || "unassigned";
-      if (!map.has(key)) map.set(key, c.owner || "Unassigned");
-    }
-    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [done]);
 
   const filtersOn =
@@ -356,19 +356,12 @@ export default function DoneCampaignsPage() {
             </label>
             <label className="clist-field">
               <span>Owner</span>
-              <select
-                className="campaign-filter-select"
-                aria-label="Filter by owner"
+              <OwnerFilter
+                mode="filter"
                 value={ownerFilter}
-                onChange={(e) => setOwnerFilter(e.target.value)}
-              >
-                <option value="all">Any owner</option>
-                {owners.map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Filter by owner"
+                onChange={setOwnerFilter}
+              />
             </label>
             <label className="clist-field">
               <span>Type</span>

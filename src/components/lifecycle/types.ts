@@ -363,6 +363,8 @@ export interface BoardCard {
   campaigns: BoardCampaignItem[];
   quota: number;
   delivered: number;
+  /** Email Team owner slug, or "" when unassigned. */
+  emailOwner?: string;
   updatedAt: string;
 }
 

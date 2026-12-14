@@ -348,6 +348,11 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
   assert.ok(radar.lines.some((line) => line.kind === "approval" && line.href.includes(stale.id)));
   assert.ok(radar.lines.some((line) => line.kind === "thread"));
 
+  db.prepare(
+    `INSERT INTO forecast_tasks
+       (id, person, task_date, client, notes, hours, start_time, sort_order, created_at, updated_at)
+     VALUES ('kristine-full', 'kristine_turner', ?, '', 'Full week', 40, '', 0, ?, ?)`
+  ).run(WEEK, stamp, stamp);
   db.prepare(`UPDATE forecast_tasks SET hours = 10 WHERE person = 'michael' AND hours = 40`).run();
   const emailLead = hub.pickAssignee(WEEK);
   assert.equal(emailLead.slug, "michael");

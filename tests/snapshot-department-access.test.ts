@@ -108,7 +108,7 @@ test("weekly snapshot department assignments", async (t) => {
   await t.test("everyone else has no department", () => {
     assert.deepEqual(
       access.usersWithoutSnapshotDepartment().map((row) => row.slug),
-      ["kyle_onstott", "michael", "sylvia"]
+      ["kristine_turner", "kyle_onstott", "michael", "sylvia"]
     );
   });
 
