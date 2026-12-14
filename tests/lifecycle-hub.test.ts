@@ -398,6 +398,20 @@ test("hub extra deliverables and automations can be added and listed", async (t)
   assert.equal(client.deliverables[0].status, "open");
   assert.equal(client.automations.length, 1);
   assert.equal(client.automations[0].title, "Abandoned cart");
+
+  const { assignEmailOwner } = await import("../src/lib/email-owner-assign");
+  const { getTodo, updateTodo } = await import("../src/lib/todos");
+  const { shiftPeriod } = await import("../src/lib/period");
+  assert.ok(assignEmailOwner("cl_check", "kristine_turner").ok);
+  const flows = hub.addHubChecklistItems("cl_check", "automation", "Welcome flow", "michael", "2027-01-12");
+  assert.ok(flows.ok);
+  const id = flows.items[0].id;
+  assert.equal(getTodo(id)?.assignee, "kristine_turner");
+  const nextMonth = () => hub.buildLifecycleHub(shiftPeriod(snapshot.period, 1)).clients.find(c => c.id === "cl_check");
+  assert.equal(nextMonth()?.automations.find(item => item.id === id)?.dueDate, "2027-01-12");
+  updateTodo(id, { status: "done" });
+  assert.equal(nextMonth()?.automations.find(item => item.id === id)?.status, "done");
+  assert.equal(nextMonth()?.delivered, client.delivered);
 });
 
 test("automations-only hub clients track a set list as the deliverable", async (t) => {

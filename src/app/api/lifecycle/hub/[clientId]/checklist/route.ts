@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { can, getSession } from "@/lib/auth";
-import { type HubChecklistKind } from "@/lib/email-launch";
+import { isYmd, type HubChecklistKind } from "@/lib/email-launch";
 import { addHubChecklistItems } from "@/lib/lifecycle-hub";
 import { getRevClient } from "@/lib/revenue";
 
@@ -28,12 +28,18 @@ export async function POST(
       : typeof body.title === "string"
         ? body.title
         : "";
+  const dueDate = kind === "automation" ? body.dueDate ?? null : null;
+  if (dueDate !== null && (!isYmd(dueDate) || !Number.isFinite(Date.parse(dueDate)) ||
+      new Date(dueDate).toISOString().slice(0, 10) !== dueDate)) {
+    return NextResponse.json({ error: "Choose a valid date." }, { status: 400 });
+  }
   const session = await getSession();
   const result = addHubChecklistItems(
     clientId,
     kind,
     titles,
-    session?.person || "michael"
+    session?.person || "michael",
+    dueDate
   );
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 400 });
