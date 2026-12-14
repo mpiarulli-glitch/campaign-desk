@@ -69,7 +69,7 @@ test("bot activity", async (t) => {
     });
   }
 
-  await t.test("the page is in the owner menu and nowhere else", () => {
+  await t.test("the page is owner-only and off the sidebar", () => {
     assert.equal(gate.ownerPageAllowed(owner), true);
     assert.equal(gate.ownerPageAllowed(null), false);
     assert.equal(ba.actorMaySeeBotActivity(michael), true);
@@ -87,7 +87,8 @@ test("bot activity", async (t) => {
     }
 
     assert.equal(access.allows(owner, "page.bot_activity"), true);
-    assert.ok(access.visiblePages(owner).some((page) => page.href === "/admin/bot-activity"));
+    assert.equal(access.capability("page.bot_activity")?.href, undefined);
+    assert.ok(!access.visiblePages(owner).some((page) => page.href === "/admin/bot-activity"));
     assert.equal(access.isGrantable("page.bot_activity"), false);
     assert.equal(access.capability("page.bot_activity")?.fixed, true);
 
