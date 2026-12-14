@@ -7,7 +7,7 @@ export default function LifecycleConversionsPage() {
       <header className="lh-page-bar">
         <div>
           <p className="lh-kicker">
-            <Link href="/admin/lifecycle">Lifecycle</Link>
+            <Link href="/admin/lifecycle">Email Department Hub</Link>
             {" / Conversion log"}
           </p>
           <h1>Conversion log</h1>

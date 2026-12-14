@@ -27,24 +27,20 @@ type Tool =
   | "wins"
   | "conversions";
 
-/** Library / ops tools — attribution sits as first-class buttons, not here. */
-const TOOLS: Array<{ id: Tool; label: string }> = [
-  { id: "subjects", label: "Subject lines" },
-  { id: "automations", label: "Automations" },
-  { id: "report", label: "Account report" },
-  { id: "tools", label: "GHL tools" },
-  { id: "sops", label: "Playbooks" },
-  { id: "knowledge", label: "Knowledge" },
-  { id: "notes", label: "Notes" },
-  { id: "linkedin", label: "LinkedIn" },
-];
-
 export default function LifecyclePage() {
   const router = useRouter();
   const [tool, setTool] = useState<Tool | null>(null);
   const [data, setData] = useState<LifecycleDashboard | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [denied, setDenied] = useState(false);
+
+  useEffect(() => {
+    const previous = document.title;
+    document.title = "Email Department Hub · Campaign Desk";
+    return () => {
+      document.title = previous;
+    };
+  }, []);
 
   const loadTools = useCallback(async (force = false) => {
     if (force) setSyncing(true);
@@ -73,87 +69,31 @@ export default function LifecyclePage() {
 
   return (
     <div className="lh-page stark">
-      <header className="lh-page-bar stark-hero">
-        <div className="stark-title">
-          <div className="deck-core stark-core" aria-hidden="true">
-            <span className="deck-ring r1" />
-            <span className="deck-ring r2" />
-            <span className="deck-ring r3" />
-            <span className="deck-core-read">
-              <b>ON</b>
-              <span>live</span>
-            </span>
-          </div>
-          <div>
-          <p className="deck-kicker">
-            <span className="deck-live" aria-hidden />
-            Systems · Lifecycle
-          </p>
-          <h1>Lifecycle</h1>
-          <p className="muted">
-            Email cadence, attributed bookings and forms, and what still needs
-            to launch.
-          </p>
-          </div>
-        </div>
-        <div className="lh-page-bar-right">
-          {tool ? (
-            <>
-              {tool === "linkedin" || tool === "tools" ? (
-                <button
-                  className="btn btn-secondary"
-                  disabled={syncing}
-                  onClick={() => void loadTools(true)}
-                >
-                  {syncing ? "Syncing" : "Resync"}
-                </button>
-              ) : null}
-              <button type="button" className="btn btn-ghost" onClick={() => setTool(null)}>
-                Back to clients
+      <header className="edh-bar">
+        <h1>Email Department Hub</h1>
+        {tool ? (
+          <div className="edh-bar-actions">
+            {tool === "linkedin" || tool === "tools" ? (
+              <button
+                className="btn btn-ghost btn-sm"
+                disabled={syncing}
+                onClick={() => void loadTools(true)}
+              >
+                {syncing ? "Syncing" : "Resync"}
               </button>
-            </>
-          ) : (
-            <>
-              <div className="lh-attr-nav" role="group" aria-label="Attribution">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setTool("wins")}
-                >
-                  Email & SMS wins
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setTool("conversions")}
-                >
-                  Conversion log
-                </button>
-              </div>
-              <label className="lh-tools-pick">
-                <span className="sr-only">More tools</span>
-                <select
-                  value=""
-                  onChange={(e) => {
-                    const v = e.target.value as Tool;
-                    if (v) setTool(v);
-                  }}
-                >
-                  <option value="">More tools</option>
-                  {TOOLS.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
-          )}
-        </div>
+            ) : null}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTool(null)}>
+              Clients
+            </button>
+          </div>
+        ) : null}
       </header>
 
       {tool === null ? (
-        <ClientHub onOpenTools={() => setTool("tools")} />
+        <ClientHub
+          onOpenTools={() => setTool("tools")}
+          onOpenTool={(next) => setTool(next)}
+        />
       ) : null}
 
       {tool === "conversions" ? (

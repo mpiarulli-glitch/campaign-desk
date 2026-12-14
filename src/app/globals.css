@@ -30962,3 +30962,204 @@ a.cmd-check-title:hover {
 .snap-pick-card-title .eo-chip {
   margin-top: 4px;
 }
+
+.edh-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+}
+.edh-bar h1 {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.edh-bar-actions {
+  display: flex;
+  gap: 8px;
+}
+.edh-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+}
+.edh-search {
+  flex: 1 1 180px;
+  min-width: 160px;
+  max-width: 280px;
+}
+.edh-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 140px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.edh-field select {
+  min-width: 140px;
+  padding: 8px 28px 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.edh-counts {
+  margin: 10px 0 14px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.edh-more {
+  position: relative;
+  margin-left: auto;
+}
+.edh-more-btn,
+.edh-card-menu summary {
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.edh-more-panel,
+.edh-card-menu[open] {
+  position: absolute;
+  z-index: 30;
+}
+.edh-more-panel {
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lift);
+}
+.edh-more-panel button,
+.edh-card-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.edh-more-panel button:hover,
+.edh-card-menu button:hover {
+  background: var(--bg-soft);
+}
+.edh-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.edh-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 12px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+}
+.edh-card-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.edh-card-name {
+  font-family: var(--font-head);
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.edh-card-progress {
+  font-size: 14px;
+  font-weight: 700;
+}
+.edh-card-status {
+  font-size: 12px;
+  font-weight: 700;
+}
+.edh-card-status.is-behind { color: var(--danger-ink); }
+.edh-card-status.is-active { color: var(--success-ink); }
+.edh-card-status.is-met { color: var(--accent-ink); }
+.edh-card-status.is-launch { color: var(--warning-ink); }
+.edh-card-status.is-muted { color: var(--text-muted); }
+.edh-card-context {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.edh-card-menu {
+  position: relative;
+  flex: none;
+}
+.edh-card-menu summary {
+  padding: 2px 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+.edh-card-menu summary::-webkit-details-marker { display: none; }
+.edh-card-menu[open] > button,
+.edh-card-menu[open] button {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  width: max-content;
+  min-width: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-lift);
+}
+.edh-add-empty {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.edh-add {
+  margin: 0 0 14px;
+  padding: 14px;
+}
+.edh-add-title {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+}

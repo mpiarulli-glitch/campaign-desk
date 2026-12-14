@@ -113,11 +113,11 @@ export const PAGES: Capability[] = [
   },
   {
     key: "page.lifecycle",
-    label: "Lifecycle",
+    label: "Email Department Hub",
     group: "page",
     href: "/admin/lifecycle",
     icon: "cycle",
-    blurb: "Outreach, seats and per client economics.",
+    blurb: "Email accounts, monthly deliverables, and who owns each one.",
   },
   {
     key: "page.klaviyo",
