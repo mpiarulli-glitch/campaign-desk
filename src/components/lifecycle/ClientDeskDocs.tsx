@@ -502,7 +502,7 @@ export function BrandGuide({
               ) : null}
               {brand.donts.length ? (
                 <div>
-                  <h3>Don't</h3>
+                  <h3>{"Don't"}</h3>
                   <ul>{brand.donts.map((item) => <li key={item}>{item}</li>)}</ul>
                 </div>
               ) : null}
