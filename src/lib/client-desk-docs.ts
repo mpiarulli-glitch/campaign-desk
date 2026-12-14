@@ -340,12 +340,26 @@ export type DeskBrandInput = {
   sourceUrl?: string;
 };
 
-export function saveDeskBrand(
+type StoredBrand = {
+  colors: BrandColor[];
+  fonts: BrandFont[];
+  voice: string;
+  dos: string[];
+  donts: string[];
+  audience: string;
+  messaging: string;
+  otherMd: string;
+  sourceUrl: string;
+  sourceKey: string;
+};
+
+function composeDeskBrand(
   clientId: string,
-  input: DeskBrandInput
-): { ok: true } | { ok: false; error: string } {
+  input: DeskBrandInput,
+  currentOverride?: DeskBrand
+): { ok: false; error: string } | { ok: true; hadSavedRow: boolean; before: DeskBrand; stored: StoredBrand } {
   if (!getRevClient(clientId)) return { ok: false, error: "Unknown client." };
-  const current = loadDeskBrand(clientId, "");
+  const current = currentOverride ?? loadDeskBrand(clientId, "");
   const colors = input.colors !== undefined ? parseBrandColors(input.colors) : current.colors;
   const fonts = input.fonts !== undefined ? parseBrandFonts(input.fonts) : current.fonts;
   const voice = input.voice !== undefined ? clip(input.voice, TEXT_MAX) : current.voice;
@@ -364,7 +378,22 @@ export function saveDeskBrand(
       sourceUrl = href;
     }
   }
-  const key = sourceUrl ? deskUrlKey(sourceUrl) || "" : "";
+  const sourceKey = sourceUrl ? deskUrlKey(sourceUrl) || "" : "";
+  return {
+    ok: true,
+    hadSavedRow: current.source === "saved",
+    before: current,
+    stored: { colors, fonts, voice, dos, donts, audience, messaging, otherMd, sourceUrl, sourceKey },
+  };
+}
+
+export function saveDeskBrand(
+  clientId: string,
+  input: DeskBrandInput
+): { ok: true } | { ok: false; error: string } {
+  const composed = composeDeskBrand(clientId, input);
+  if (!composed.ok) return composed;
+  const stored = composed.stored;
   getDb()
     .prepare(
       `INSERT INTO client_desk_brand
@@ -385,16 +414,16 @@ export function saveDeskBrand(
     )
     .run(
       clientId,
-      JSON.stringify(colors),
-      JSON.stringify(fonts),
-      voice,
-      JSON.stringify(dos),
-      JSON.stringify(donts),
-      audience,
-      messaging,
-      otherMd,
-      sourceUrl,
-      key,
+      JSON.stringify(stored.colors),
+      JSON.stringify(stored.fonts),
+      stored.voice,
+      JSON.stringify(stored.dos),
+      JSON.stringify(stored.donts),
+      stored.audience,
+      stored.messaging,
+      stored.otherMd,
+      stored.sourceUrl,
+      stored.sourceKey,
       nowIso()
     );
   return { ok: true };
@@ -447,11 +476,31 @@ function brandFingerprint(brand: DeskBrand): string {
   });
 }
 
-function upsertImportedDoc(
-  clientId: string,
-  doc: ImportDoc
-): { status: "added" | "updated" | "unchanged" } | { status: "invalid"; reason: string } {
-  if (!isSection(String(doc.section || ""))) return { status: "invalid", reason: "Unknown section." };
+type DocShadowRow = { title: string; docDate: string; content: string };
+type DocShadow = Map<string, DocShadowRow>;
+
+type ClassifiedDoc =
+  | { status: "invalid"; reason: string }
+  | { status: "unchanged" }
+  | {
+      status: "added" | "updated";
+      section: DocSection;
+      title: string;
+      date: string;
+      content: string;
+      href: string;
+      key: string;
+      existingId: string | null;
+    };
+
+function docShadowKey(clientId: string, section: string, key: string): string {
+  return `${clientId}\0${section}\0${key}`;
+}
+
+function classifyImportedDoc(clientId: string, doc: ImportDoc, shadow?: DocShadow): ClassifiedDoc {
+  const sectionText = String(doc.section || "");
+  if (!isSection(sectionText)) return { status: "invalid", reason: "Unknown section." };
+  const section = sectionText;
   const title = clip(String(doc.title || ""), TITLE_MAX);
   if (!title) return { status: "invalid", reason: "Missing title." };
   const href = cleanDeskUrl(String(doc.source_url || ""));
@@ -459,33 +508,78 @@ function upsertImportedDoc(
   if (!href || !key) return { status: "invalid", reason: "Missing source link." };
   const content = clip(String(doc.content_md || ""), CONTENT_MAX);
   const date = ymd(String(doc.doc_date || ""));
-  const existing = getDb()
-    .prepare(
-      `SELECT id, title, doc_date, content_md FROM client_desk_docs
-        WHERE client_id = ? AND section = ? AND source_key = ?`
-    )
-    .get(clientId, doc.section, key) as
-    | { id: string; title: string; doc_date: string; content_md: string }
-    | undefined;
-  const ts = nowIso();
+  const shadowed = shadow?.get(docShadowKey(clientId, section, key));
+  const existing = shadowed
+    ? { id: null as string | null, title: shadowed.title, doc_date: shadowed.docDate, content_md: shadowed.content }
+    : (getDb()
+        .prepare(
+          `SELECT id, title, doc_date, content_md FROM client_desk_docs
+            WHERE client_id = ? AND section = ? AND source_key = ?`
+        )
+        .get(clientId, section, key) as
+        | { id: string; title: string; doc_date: string; content_md: string }
+        | undefined);
   if (!existing) {
+    return { status: "added", section, title, date, content, href, key, existingId: null };
+  }
+  if (existing.title === title && existing.doc_date === date && existing.content_md === content) {
+    return { status: "unchanged" };
+  }
+  return {
+    status: "updated",
+    section,
+    title,
+    date,
+    content,
+    href,
+    key,
+    existingId: existing.id,
+  };
+}
+
+function rememberDoc(shadow: DocShadow, clientId: string, doc: ClassifiedDoc): void {
+  if (doc.status !== "added" && doc.status !== "updated") return;
+  shadow.set(docShadowKey(clientId, doc.section, doc.key), {
+    title: doc.title,
+    docDate: doc.date,
+    content: doc.content,
+  });
+}
+
+function upsertImportedDoc(
+  clientId: string,
+  doc: ImportDoc
+): { status: "added" | "updated" | "unchanged" } | { status: "invalid"; reason: string } {
+  const decision = classifyImportedDoc(clientId, doc);
+  if (decision.status === "invalid" || decision.status === "unchanged") return decision;
+  const ts = nowIso();
+  if (decision.status === "added") {
     const sort = getDb()
       .prepare(
         `SELECT COALESCE(MAX(sort_order), -1) AS n FROM client_desk_docs
           WHERE client_id = ? AND section = ?`
       )
-      .get(clientId, doc.section) as { n: number };
+      .get(clientId, decision.section) as { n: number };
     getDb()
       .prepare(
         `INSERT INTO client_desk_docs
           (id, client_id, section, title, doc_date, content_md, source_url, source_key, sort_order, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(nanoid(12), clientId, doc.section, title, date, content, href, key, sort.n + 1, ts, ts);
+      .run(
+        nanoid(12),
+        clientId,
+        decision.section,
+        decision.title,
+        decision.date,
+        decision.content,
+        decision.href,
+        decision.key,
+        sort.n + 1,
+        ts,
+        ts
+      );
     return { status: "added" };
-  }
-  if (existing.title === title && existing.doc_date === date && existing.content_md === content) {
-    return { status: "unchanged" };
   }
   getDb()
     .prepare(
@@ -493,15 +587,12 @@ function upsertImportedDoc(
           SET title = ?, doc_date = ?, content_md = ?, source_url = ?, updated_at = ?
         WHERE id = ?`
     )
-    .run(title, date, content, href, ts, existing.id);
+    .run(decision.title, decision.date, decision.content, decision.href, ts, decision.existingId);
   return { status: "updated" };
 }
 
-function upsertImportedBrand(
-  clientId: string,
-  brand: ImportBrand
-): { status: "added" | "updated" | "unchanged" } | { status: "invalid"; reason: string } {
-  const next: DeskBrandInput = {
+function importBrandInput(brand: ImportBrand): DeskBrandInput {
+  return {
     colors: brand.colors,
     fonts: brand.fonts,
     voice: typeof brand.voice === "string" ? brand.voice : "",
@@ -512,6 +603,49 @@ function upsertImportedBrand(
     otherMd: typeof brand.other_md === "string" ? brand.other_md : "",
     sourceUrl: typeof brand.source_url === "string" ? brand.source_url : "",
   };
+}
+
+/** The brand a reload would see after saveDeskBrand wrote `stored`. */
+function brandAsSaved(stored: StoredBrand): DeskBrand {
+  return {
+    colors: parseBrandColors(JSON.parse(JSON.stringify(stored.colors))),
+    fonts: parseBrandFonts(JSON.parse(JSON.stringify(stored.fonts))),
+    voice: stored.voice,
+    dos: stringList(JSON.parse(JSON.stringify(stored.dos))),
+    donts: stringList(JSON.parse(JSON.stringify(stored.donts))),
+    audience: stored.audience,
+    messaging: stored.messaging,
+    otherMd: stored.otherMd,
+    sourceUrl: stored.sourceUrl,
+    source: "saved",
+  };
+}
+
+function classifyImportedBrand(
+  clientId: string,
+  brand: ImportBrand,
+  currentOverride?: DeskBrand
+):
+  | { status: "invalid"; reason: string }
+  | { status: "added" | "updated" | "unchanged"; next: DeskBrand } {
+  const next = importBrandInput(brand);
+  if (next.sourceUrl && !cleanDeskUrl(next.sourceUrl)) {
+    return { status: "invalid", reason: "Brand source must be an http or https link." };
+  }
+  const composed = composeDeskBrand(clientId, next, currentOverride);
+  if (!composed.ok) return { status: "invalid", reason: composed.error };
+  const after = brandAsSaved(composed.stored);
+  if (composed.hadSavedRow && brandFingerprint(composed.before) === brandFingerprint(after)) {
+    return { status: "unchanged", next: after };
+  }
+  return { status: composed.hadSavedRow ? "updated" : "added", next: after };
+}
+
+function upsertImportedBrand(
+  clientId: string,
+  brand: ImportBrand
+): { status: "added" | "updated" | "unchanged" } | { status: "invalid"; reason: string } {
+  const next = importBrandInput(brand);
   if (next.sourceUrl && !cleanDeskUrl(next.sourceUrl)) {
     return { status: "invalid", reason: "Brand source must be an http or https link." };
   }
@@ -524,13 +658,24 @@ function upsertImportedBrand(
   return { status: hadRow ? "updated" : "added" };
 }
 
+export type DeskImportDryRun = {
+  dry_run: true;
+  clients: { matched: number; unmatched: number };
+  /** Input names that matched no client. The live import returns this same list as `unmatched`. */
+  unmatched: string[];
+  /** Input names that matched more than one client. The live import lists these under `skipped`. */
+  ambiguous: string[];
+  docs: { insert: number; update: number; skip: number };
+  brands: { upsert: number };
+};
+
 export function parseDeskImportBody(
   body: unknown
-): { ok: true; entries: ImportClient[] } | { ok: false; error: string } {
+): { ok: true; entries: ImportClient[]; dryRun: boolean } | { ok: false; error: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { ok: false, error: 'Send { "confirm": "import", "entries": [ ... ] }.' };
   }
-  const record = body as { confirm?: unknown; entries?: unknown };
+  const record = body as { confirm?: unknown; entries?: unknown; dry_run?: unknown };
   if (record.confirm !== "import") {
     return { ok: false, error: 'Confirm with "import" before this runs.' };
   }
@@ -547,14 +692,10 @@ export function parseDeskImportBody(
       brand: row.brand && typeof row.brand === "object" ? row.brand : undefined,
     });
   }
-  return { ok: true, entries };
+  return { ok: true, entries, dryRun: record.dry_run === true };
 }
 
-/**
- * Match each client and write their documents. The same source URL updates
- * that document instead of inserting another. This does not run on startup.
- */
-export function importClientDeskDocs(entries: ImportClient[]): DeskImportResult {
+function clientsByMatchKey(): Map<string, RevClient[]> {
   const clients = listRevClients(true, { includeArchived: true });
   const byKey = new Map<string, RevClient[]>();
   for (const client of clients) {
@@ -564,6 +705,75 @@ export function importClientDeskDocs(entries: ImportClient[]): DeskImportResult 
     list.push(client);
     byKey.set(key, list);
   }
+  return byKey;
+}
+
+function skipUnwrittenDocs(preview: DeskImportDryRun, entry: ImportClient): void {
+  preview.docs.skip += (entry.docs || []).length;
+}
+
+/**
+ * Counts what importClientDeskDocs would write. Reads the current rows so a
+ * repeated source URL is an update or a skip, and does not insert or update.
+ */
+export function previewClientDeskImport(entries: ImportClient[]): DeskImportDryRun {
+  const byKey = clientsByMatchKey();
+  const preview: DeskImportDryRun = {
+    dry_run: true,
+    clients: { matched: 0, unmatched: 0 },
+    unmatched: [],
+    ambiguous: [],
+    docs: { insert: 0, update: 0, skip: 0 },
+    brands: { upsert: 0 },
+  };
+  const docShadow: DocShadow = new Map();
+  const brandShadow = new Map<string, DeskBrand>();
+  for (const entry of entries) {
+    const inputName = (entry.client || "").trim();
+    if (!inputName) {
+      skipUnwrittenDocs(preview, entry);
+      continue;
+    }
+    const key = normalizeClientMatchKey(inputName);
+    const found = key ? byKey.get(key) || [] : [];
+    if (!found.length) {
+      preview.clients.unmatched += 1;
+      preview.unmatched.push(inputName);
+      skipUnwrittenDocs(preview, entry);
+      continue;
+    }
+    if (found.length > 1) {
+      preview.ambiguous.push(inputName);
+      skipUnwrittenDocs(preview, entry);
+      continue;
+    }
+    const client = found[0];
+    preview.clients.matched += 1;
+    for (const doc of entry.docs || []) {
+      const decision = classifyImportedDoc(client.id, doc, docShadow);
+      if (decision.status === "added") preview.docs.insert += 1;
+      else if (decision.status === "updated") preview.docs.update += 1;
+      else preview.docs.skip += 1;
+      rememberDoc(docShadow, client.id, decision);
+    }
+    if (!entry.brand) continue;
+    const decision = classifyImportedBrand(client.id, entry.brand, brandShadow.get(client.id));
+    if (decision.status === "added" || decision.status === "updated") {
+      preview.brands.upsert += 1;
+      brandShadow.set(client.id, decision.next);
+    } else if (decision.status === "unchanged") {
+      brandShadow.set(client.id, decision.next);
+    }
+  }
+  return preview;
+}
+
+/**
+ * Match each client and write their documents. The same source URL updates
+ * that document instead of inserting another. This does not run on startup.
+ */
+export function importClientDeskDocs(entries: ImportClient[]): DeskImportResult {
+  const byKey = clientsByMatchKey();
 
   const result: DeskImportResult = { matched: [], updated: [], skipped: [], unmatched: [] };
   for (const entry of entries) {

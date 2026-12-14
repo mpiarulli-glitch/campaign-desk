@@ -225,6 +225,10 @@ Hooks are installed by `npm install`.
 | `CRON_SECRET` | Secret used by the daily production-reminder job |
 | `BASECAMP_VIDEO_EDITING_CAMPFIRE_URL` | Video Editing Team Campfire chatbot URL |
 
+### One-shot client document import
+
+`POST /api/lifecycle/clients/import` normally requires an admin session. To run it once from a script, set `CLIENT_IMPORT_TOKEN` on the Railway service (32 or more characters, for example `openssl rand -hex 32`), call the route with `Authorization: Bearer <token>` and `{ "confirm": "import", "entries": [...] }`, then remove the variable. Leave it unset the rest of the time: an empty or missing value disables token auth and the route accepts only an admin session. Add `"dry_run": true` to the same body to get match counts without writing. The token is not used by any other route.
+
 ## Workflow
 
 1. Sign in at `/login`

@@ -97,6 +97,10 @@ Generate a secret:
 openssl rand -hex 32
 ```
 
+### One-shot client document import
+
+`POST /api/lifecycle/clients/import` is admin-session only unless `CLIENT_IMPORT_TOKEN` is set. To import strategy, questionnaire, and brand records from a script: set `CLIENT_IMPORT_TOKEN` on this Railway service to a random string of at least 32 characters, send `Authorization: Bearer <token>` with `{ "confirm": "import", "entries": [...] }`, then remove the variable and redeploy. Leave the variable unset otherwise. `"dry_run": true` in that body returns counts and writes nothing. No other route reads this variable.
+
 After Railway gives you a public domain, set `NEXT_PUBLIC_APP_URL` to that exact URL (no trailing slash), then redeploy if needed.
 
 ### Skylead (LinkedIn) integration
