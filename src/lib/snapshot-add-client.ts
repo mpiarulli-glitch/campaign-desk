@@ -6,6 +6,7 @@
 
 import { canonicalBasecampProjectId, getBasecampProjectName } from "./basecamp";
 import { normalizePhoneE164 } from "./phone";
+import { clientCreateDecision } from "./client-duplicates";
 import { createRevClient, getRevClient, listRevClients, updateRevClient } from "./revenue";
 import { enrollSnapshotClient } from "./snapshot-enrollment";
 
@@ -80,7 +81,8 @@ export async function addSnapshotClient(
   const byProject = clients.find(
     (client) => (client.basecamp_project_id || "").trim() === looked.projectId
   );
-  const byName = clients.find((client) => client.name.trim().toLowerCase() === name.toLowerCase());
+  const named = clientCreateDecision(name);
+  const byName = named.action === "create" ? undefined : named.client;
   if (byProject && byName && byProject.id !== byName.id) {
     return {
       ok: false,

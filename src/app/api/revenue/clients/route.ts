@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { can, getSession } from "@/lib/auth";
+import { clientCreateDecision } from "@/lib/client-duplicates";
 import { createRevClient, listRevClientCards, listRevClients } from "@/lib/revenue";
 import type { BusinessModel } from "@/lib/db";
 
@@ -33,6 +34,18 @@ export async function POST(request: Request) {
     : "home_service";
   if (!name) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
+  }
+  const decision = clientCreateDecision(name);
+  if (decision.action === "archived") {
+    return NextResponse.json(
+      {
+        error: `${decision.client.name} is archived. Unarchive them instead of adding a new client.`,
+      },
+      { status: 409 }
+    );
+  }
+  if (decision.action === "reuse") {
+    return NextResponse.json({ client: decision.client, existing: true });
   }
   const client = createRevClient({
     name,
