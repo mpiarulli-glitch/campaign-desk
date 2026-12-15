@@ -2,6 +2,9 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
+import "./review.css";
+import { ReviewChanges } from "./ReviewChanges";
+import { subjectIsChosen } from "@/lib/review-flow";
 import { Brand } from "@/components/Brand";
 import { SkipLink } from "@/components/SkipLink";
 import { SendPlanDisclosure } from "@/components/SendPlanDisclosure";
@@ -209,6 +212,7 @@ export default function ReviewPage() {
   const [imgBusy, setImgBusy] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingId, setReplyingId] = useState<string | null>(null);
+  const [requesting, setRequesting] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   async function submitReply(commentId: string) {
@@ -352,11 +356,20 @@ export default function ReviewPage() {
   );
 
   function selectEmail(emailId: string) {
+    if (emailId !== activeEmailId) {
+      if ((body.trim() || images.length) && !confirm("Discard your unsent feedback and change items?")) return false;
+      setBody("");
+      setImages([]);
+      setFormMessage("");
+      setFormError("");
+      setRequesting(false);
+    }
     setActiveEmailId(emailId);
     setPreviewVariant("a");
     setOpenedIds((prev) => (prev.includes(emailId) ? prev : [...prev, emailId]));
     setActivePinId(null);
     setMode("general");
+    return true;
   }
 
   async function chooseSubject(emailId: string, subjectId: string) {
@@ -472,7 +485,8 @@ export default function ReviewPage() {
 
     setBody("");
     setImages([]);
-    setFormMessage("Feedback sent. Thank you.");
+    setRequesting(false);
+    setFormMessage("Feedback sent. The team can now review your note.");
     load(activeEmail.id, { silent: true });
   }
 
@@ -505,7 +519,8 @@ export default function ReviewPage() {
       return false;
     }
 
-    setFormMessage("Feedback sent. Thank you.");
+    setRequesting(false);
+    setFormMessage("Feedback sent. The team can now review your note.");
     setReplyNoteId(null);
     load(activeEmail.id, { silent: true });
     return true;
@@ -529,6 +544,12 @@ export default function ReviewPage() {
   }
 
   async function approveEmail() {
+    if (body.trim() || images.length) {
+      setFormError("Send or clear your unsent feedback before approving.");
+      if (campaign?.presentation === "automation") setPreviewOpen(true);
+      reveal("body");
+      return;
+    }
     const name = authorName.trim();
     const gate = finalApproveGate({
       items: emails.map((email) => ({
@@ -582,7 +603,8 @@ export default function ReviewPage() {
         ? "Got it. The team has been notified this is approved."
         : "Got it. The email team has been notified this is approved."
     );
-    load(activeEmailId, { silent: true });
+    await load(activeEmailId, { silent: true });
+    document.getElementById("review-start")?.scrollIntoView({block:"start"});
   }
 
   if (loading) {
@@ -640,6 +662,29 @@ export default function ReviewPage() {
     approverName: authorName,
   });
 
+  const seen = emails.filter(e=>openedIds.includes(e.id)).length;
+  const unopened = emails.find(e=>!openedIds.includes(e.id));
+  const undecided = emails.find(e=>!subjectIsChosen({id:e.id,title:e.title,subjects:e.subjects,chosenSubjectId:e.chosen_subject_id}));
+  const nextAction = unopened ? "Next item" : undecided ? "Choose subject" : !isFullName(authorName) ? "Add name" : "Review approval";
+  function reveal(id:string) {
+    requestAnimationFrame(()=>{
+      const el=document.getElementById(id);
+      el?.scrollIntoView({block:"center"});
+      el?.focus({preventScroll:true});
+    });
+  }
+  function proceed() {
+    const next=unopened || undecided;
+    if(next && next.id!==activeEmailId){
+      if (!selectEmail(next.id)) return;
+    }
+    if(isAutomation && (next||!isFullName(authorName))) {
+      setPreviewOpen(true);
+      if(!next && activeEmailId) selectEmail(activeEmailId);
+    }
+    reveal(unopened?"review-item":undecided?"review-subjects":!isFullName(authorName)?"name":"approve");
+  }
+
   return (
     <div className={`app-shell review-page${landingPreview ? " is-landing-preview" : ""}`}>
       <SkipLink />
@@ -649,25 +694,24 @@ export default function ReviewPage() {
       </header>
 
       <main id="main" className="container container-wide stack">
-        <div className="rv-hero">
+        <div className="rv-hero" id="review-start">
+          {campaign.client_name && <div className="cr-client"><span aria-hidden="true">{campaign.client_name.split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase()}</span>{campaign.client_name}</div>}
           <div>
             <p className="eyebrow">{isAutomation ? "Automation review" : "Review"}</p>
             <h1 className="h1">{campaign.title}</h1>
           </div>
           <p className="rv-meta">
-            {campaign.client_name ? (
-              <>
-                <span>{campaign.client_name}</span>
-                <span className="rv-meta-dot" aria-hidden />
-              </>
-            ) : null}
             <span>{packageCountLabel}</span>
             <span className="rv-meta-dot" aria-hidden />
             <span>
               Updated {formatAppDateTime(campaign.updated_at)}
             </span>
           </p>
-          <p className="rv-hero-desc">{facing.detail}</p>
+          {locked ? <div className="cr-receipt" role="status">
+            <strong>✓ Approval received{campaign.approved_by ? " from "+campaign.approved_by : ""}</strong>
+            <p>The team has your approval. You can return to this link to see the final work and comments.</p>
+          </div> : <p className="rv-hero-desc">{facing.detail}</p>}
+          {!locked && emails.length>1 && <div className="cr-progress"><progress value={seen} max={emails.length}/><span>{seen} of {emails.length} opened</span></div>}
           {campaign.description ? (
             <p className="rv-hero-desc">{campaign.description}</p>
           ) : null}
@@ -728,7 +772,7 @@ export default function ReviewPage() {
               previewHint
               onSelectStep={(_stepId, emailId) => {
                 if (!emailId) return;
-                selectEmail(emailId);
+                if (!selectEmail(emailId)) return;
                 setPreviewOpen(true);
               }}
             />
@@ -815,7 +859,7 @@ export default function ReviewPage() {
 
         <div className={`split-review${landingPreview ? " is-landing" : ""}`}>
           <div className="stack">
-            <div className="rv-asset-head">
+            <div className="rv-asset-head" id="review-item" tabIndex={-1}>
               <h2 className="h2">{activeEmail.title}</h2>
               {activeIsAb ? (
                 <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
@@ -855,6 +899,7 @@ export default function ReviewPage() {
               ) : null}
             </div>
 
+            <ReviewChanges key={activeEmail.id+previewVariant} token={String(token)} item={activeEmail} variant={previewVariant} />
             {activeIsAb ? (
               <AbVariantBar
                 hasB
@@ -928,7 +973,7 @@ export default function ReviewPage() {
             activeEmail.subjects.length > 0 ? (
               <div className="card card-pad stack">
                 <div>
-                  <h2 className="h2">Pick a subject line</h2>
+                  <h2 className="h2" id="review-subjects" tabIndex={-1}>Pick a subject line</h2>
                   <p className="rv-form-sub">
                     Choose the subject line and preview text you want to send.
                     {locked ? "" : " Tap one to select it."}
@@ -972,10 +1017,10 @@ export default function ReviewPage() {
             {!locked ? (
               <form className="card card-pad stack" onSubmit={submitComment}>
                 <div>
-                  <h2 className="h2">General feedback</h2>
+                  <h2 className="h2">{requesting ? "Request changes" : "General feedback"}</h2>
                   <p className="rv-form-sub">
-                    Overall thoughts on <strong>{activeEmail.title}</strong>.
-                    For a specific line, select it in the preview.
+                    Leave a note about <strong>{activeEmail.title}</strong>.
+                    Highlight text or pin a note directly on the preview for a specific change.
                   </p>
                 </div>
 
@@ -1067,7 +1112,7 @@ export default function ReviewPage() {
                   type="submit"
                   disabled={submitting || imgBusy}
                 >
-                  {submitting ? "Sending..." : "Send feedback"}
+                  {submitting ? "Sending..." : requesting ? "Send change request" : "Send feedback"}
                 </button>
               </form>
             ) : null}
@@ -1240,7 +1285,7 @@ export default function ReviewPage() {
         </div>
         )}
 
-        <section className="rv-approve rv-approve-summary" id="approve" aria-label="Approval">
+        <section className="rv-approve rv-approve-summary" id="approve" tabIndex={-1} aria-label="Approval">
           <div className="rv-approve-copy">
             <span className="rv-approve-title">
               {locked ? facing.label : emails.length > 1 ? "Approve the package" : "Approve"}
@@ -1284,6 +1329,17 @@ export default function ReviewPage() {
         {message ? <p className="rv-notice rv-notice-ok" role="status">{message}</p> : null}
         {error ? <p className="rv-notice rv-notice-bad" role="alert">{error}</p> : null}
       </main>
+      {!locked && !(isAutomation && previewOpen) && (
+        <nav className="cr-actions" aria-label="Review actions">
+          <span>{emails.length>1 ? packageCountLabel : activeEmail.title}</span>
+          <button type="button" className="btn btn-ghost" onClick={()=>{
+            setRequesting(true);
+            if(isAutomation){selectEmail(activeEmail.id);setPreviewOpen(true)}
+            reveal("body");
+          }}>Request changes</button>
+          <button type="button" className="btn cr-primary" onClick={proceed}>{nextAction} →</button>
+        </nav>
+      )}
     </div>
   );
 }
