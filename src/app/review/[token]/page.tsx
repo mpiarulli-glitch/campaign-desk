@@ -603,7 +603,6 @@ export default function ReviewPage() {
       setReady((prev) => ({ ...prev, [activeEmail.id]: "" }));
       if (isFlow) {
         await load(activeEmail.id, { silent: true });
-        returnToMap();
         return;
       }
       goToStep("Design");
@@ -645,7 +644,7 @@ export default function ReviewPage() {
     }
 
     setRequesting(false);
-    setMode("general");
+    if (!isFlow) setMode("general");
     setFormMessage("Feedback sent. The team can now review your note.");
     if (guided) {
       setReady((prev) => ({ ...prev, [activeEmail.id]: "" }));
@@ -653,7 +652,6 @@ export default function ReviewPage() {
     }
     setReplyNoteId(null);
     await load(activeEmail.id, { silent: true });
-    if (isFlow) returnToMap();
     return true;
   }
 
@@ -1229,8 +1227,9 @@ export default function ReviewPage() {
             </ol>
             {pendingFeedback && !activeEmail.approved_at && (
               <p role="status">
-                Feedback sent. This email will stay pending while the team
-                reviews your notes.
+                {isFlow
+                  ? "Feedback sent. Add more notes or choose Done with feedback to return to the map."
+                  : "Feedback sent. This email will stay pending while the team reviews your notes."}
               </p>
             )}
             {design && !activeEmail.approved_at && (
@@ -1256,7 +1255,7 @@ export default function ReviewPage() {
                       <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
                       <circle cx="12" cy="10" r="3" />
                     </svg>
-                    {mode === "pin" ? "Cancel pin" : "Pin feedback"}
+                    {mode === "pin" ? isFlow && pendingFeedback ? "Stop pinning" : "Cancel pin" : "Pin feedback"}
                   </button>
                   <button onClick={() => feedback()}>
                     <svg
@@ -1984,7 +1983,9 @@ export default function ReviewPage() {
         ) : null}
       {guided && !locked && !overview && !summary && !requesting && (
         <nav className="cr-actions mg-actions" aria-label="Email review">
-          {design ? (
+          {isFlow && pendingFeedback && design && !draftPending ? (
+            <span role="status">{mode === "pin" ? "Tap to add another pin" : "Feedback sent"}</span>
+          ) : design ? (
             <button
               disabled={draftPending || submitting}
               className="btn btn-ghost"
@@ -2024,7 +2025,7 @@ export default function ReviewPage() {
               className="btn cr-primary"
               onClick={advance}
             >
-              {isFlow ? "Return to map" : "Continue without approving →"}
+              {isFlow ? "Done with feedback" : "Continue without approving →"}
             </button>
           ) : (
             <button
