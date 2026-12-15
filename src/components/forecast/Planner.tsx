@@ -22,6 +22,7 @@ import {
   isRunning,
   isForecastMeeting,
   shouldAskToLogOnComplete,
+  trackedHours,
 } from "@/lib/forecast-timer";
 import { periodLabel, shiftPeriod } from "@/lib/period";
 import { DAILY_CAPACITY_HOURS as capacity } from "@/lib/forecast-capacity";
@@ -41,6 +42,8 @@ type Row = PlanFields & {
   basecamp_time_entry_id: string;
   basecamp_project_id: string;
   basecamp_todo_id: string;
+  basecamp_step_id: string;
+  basecamp_todolist_id?: string;
   basecamp_event_id: string;
   kind?: string;
   start_time: string;
@@ -77,7 +80,10 @@ function Sheet({
       ref={ref}
       className="fp fp-sheet"
       aria-label={title}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
     >
       <header>
         <h2>{title}</h2>
@@ -246,12 +252,83 @@ export function Planner<T extends Row>({
       ignore = true;
     };
   }, [mode, endpoint, month, canEmail, next, revision]);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [progress, setProgress] = useState("");
+  const eligible = open.filter(
+    (t) => !isForecastMeeting(t) && !isRunning(t) && t.basecamp_project_id,
+  );
+  const selected = eligible.filter((t) => picked[t.id] !== undefined);
+  const extra = (t: T) => Number(picked[t.id]);
+  const sum = selected.reduce((n, t) => n + extra(t), 0);
+  function suggested(t: T) {
+    const tracked = trackedHours(t, now);
+    return String(
+      tracked > 0
+        ? Math.max(0, Math.round((tracked - t.actual_hours) * 100) / 100)
+        : t.actual_hours > 0
+          ? 0
+          : t.hours,
+    );
+  }
+  function submitSelected() {
+    if (!selected.length || busy) return;
+    void run(async () => {
+      const failures: string[] = [];
+      for (const [index, t] of selected.entries()) {
+        setProgress("Sending " + (index + 1) + " of " + selected.length + "…");
+        try {
+          const res = await fetch(
+            "/api/forecast/" + person + "/" + encodeURIComponent(t.id),
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                finishSelected: {
+                  hours: extra(t),
+                  logged: t.actual_hours,
+                  date: day,
+                  project: t.basecamp_project_id,
+                  todo: t.basecamp_todo_id,
+                  step: t.basecamp_step_id,
+                },
+              }),
+            },
+          );
+          const data = await res.json();
+          if (!res.ok || !data.closed)
+            failures.push(
+              t.notes +
+                ": " +
+                (data.error || "Check Basecamp before retrying."),
+            );
+        } catch {
+          failures.push(
+            t.notes + ": Could not confirm. Check Basecamp before retrying.",
+          );
+        }
+      }
+      setProgress("");
+      setPicked({});
+      await refresh(week);
+      const summary =
+        selected.length -
+        failures.length +
+        " of " +
+        selected.length +
+        " closed in Basecamp.";
+      if (failures.length) setError([summary, ...failures].join(" "));
+      else setMessage(summary + " " + hours(sum) + " added.");
+    });
+  }
   function close() {
+    if (progress) return;
+    setPicked({});
     setMode(null);
     setError("");
     setMessage("");
   }
   function show(value: typeof mode) {
+    setPicked({});
     setMessage("");
     setError("");
     setMode(value);
@@ -788,6 +865,7 @@ export function Planner<T extends Row>({
                 {shouldAskToLogOnComplete(t, now) && (
                   <button
                     onClick={() => {
+                      if (busy) return;
                       close();
                       log(t);
                     }}
@@ -797,23 +875,138 @@ export function Planner<T extends Row>({
                 )}
               </div>
             ))}
-          <h3>Unfinished · {open.length}</h3>
-          {!open.length && <p>All clear for this day.</p>}
-          {open.map((t) => (
-            <div className="fp-item" key={t.id}>
-              {t.notes}
-              {isForecastMeeting(t) ? (
-                <small>Meeting</small>
-              ) : (
+          <form
+            className="fp-batch"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
+            }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitSelected();
+            }}
+          >
+            <div className="fp-batch-head">
+              <h3>Unfinished · {open.length}</h3>
+              {eligible.length > 0 && (
                 <button
-                  disabled={busy || isRunning(t)}
-                  onClick={() => carry(t)}
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    setPicked(
+                      selected.length === eligible.length
+                        ? {}
+                        : Object.fromEntries(
+                            eligible.map((t) => [
+                              t.id,
+                              picked[t.id] ?? suggested(t),
+                            ]),
+                          ),
+                    )
+                  }
                 >
-                  {day === today ? "Tomorrow" : "Move to " + dateLabel(next)}
+                  {selected.length === eligible.length
+                    ? "Clear selection"
+                    : "Select all (" + eligible.length + ")"}
                 </button>
               )}
             </div>
-          ))}
+            {!open.length && <p>All clear for this day.</p>}
+            {eligible.length > 0 && (
+              <p>
+                Check the hours before sending. Suggestions use timer time or
+                planned hours. Already logged time is excluded.
+              </p>
+            )}
+            {open.map((t) => {
+              const checked = picked[t.id] !== undefined;
+              const reason = isForecastMeeting(t)
+                ? "Meeting"
+                : isRunning(t)
+                  ? "Pause timer first"
+                  : !t.basecamp_project_id
+                    ? "Link a project first"
+                    : "";
+              return (
+                <div className="fp-batch-row" key={t.id}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={busy || !!reason}
+                      checked={checked}
+                      onChange={(e) => {
+                        const copy = { ...picked };
+                        if (e.target.checked) copy[t.id] = suggested(t);
+                        else delete copy[t.id];
+                        setPicked(copy);
+                      }}
+                    />
+                    <span>
+                      {t.notes}
+                      <small>
+                        {t.client} · {hours(t.actual_hours)} logged
+                        {reason
+                          ? " · " + reason
+                          : t.basecamp_step_id
+                            ? " · Subtask"
+                            : !t.basecamp_todo_id
+                              ? t.basecamp_todolist_id
+                                ? " · Creates to-do in chosen list"
+                                : " · Creates to-do in Tasks"
+                              : ""}
+                      </small>
+                    </span>
+                  </label>
+                  {checked ? (
+                    <label className="fp-extra">
+                      Add{" "}
+                      <input
+                        type="number"
+                        required
+                        min={
+                          t.actual_hours > 0 && t.basecamp_todo_id ? 0 : 0.01
+                        }
+                        max={24}
+                        step="0.01"
+                        aria-label={"Additional hours for " + t.notes}
+                        disabled={busy}
+                        value={picked[t.id]}
+                        onChange={(e) =>
+                          setPicked({ ...picked, [t.id]: e.target.value })
+                        }
+                      />{" "}
+                      h
+                    </label>
+                  ) : (
+                    !isForecastMeeting(t) && (
+                      <button
+                        type="button"
+                        disabled={busy || isRunning(t)}
+                        onClick={() => carry(t)}
+                      >
+                        {day === today
+                          ? "Tomorrow"
+                          : "Move to " + dateLabel(next)}
+                      </button>
+                    )
+                  )}
+                </div>
+              );
+            })}
+            {selected.length > 0 && (
+              <div className="fp-send">
+                <strong>
+                  {selected.length} selected · {hours(sum)} to add
+                </strong>
+                <button type="submit" className="fp-main-btn" disabled={busy}>
+                  {progress ||
+                    (sum
+                      ? "Log time & close selected"
+                      : "Close selected without adding time")}
+                </button>
+              </div>
+            )}
+            {notice}
+          </form>
           <h3>Time by client</h3>
           {clientHours.size ? (
             [...clientHours].map(([name, v]) => (
@@ -843,8 +1036,7 @@ export function Planner<T extends Row>({
           ) : (
             <p>No open tasks.</p>
           )}
-          {notice}
-          <button onClick={close} className="fp-main-btn">
+          <button disabled={busy} onClick={close} className="fp-main-btn">
             Done reviewing
           </button>
         </Sheet>

@@ -158,6 +158,55 @@ async function logTime(
   return { status: 200, body: { task: updated, entryId: result.entryId, appUrl: result.appUrl } };
 }
 
+// Serialize finish requests for the same row. The saved hours also guard
+// against a stale browser replay after time succeeds but completion fails.
+const finishing = new Set<string>();
+
+async function finishSelected(task: ForecastTask, input: Record<string, unknown>) {
+  const { id, person } = task;
+  const fail = (error: string, status = 409) => NextResponse.json({error}, {status});
+  if (finishing.has(id)) return fail("Already submitting this task.");
+  if (task.completed || task.timer_started_at || isForecastMeeting(task) ||
+      !task.basecamp_project_id || task.task_date !== input.date ||
+      task.actual_hours !== input.logged || task.basecamp_todo_id !== input.todo ||
+      task.basecamp_step_id !== input.step || task.basecamp_project_id !== input.project) {
+    return fail("Task changed or unavailable. Refresh and review it again.");
+  }
+  const hours = input.hours;
+  if (typeof hours !== "number" || !Number.isFinite(hours) || hours < 0 || hours > 24 ||
+      Math.round(hours * 100) / 100 !== hours ||
+      (!hours && !(task.actual_hours > 0 && task.basecamp_todo_id))) {
+    return fail("Check the additional hours.", 400);
+  }
+  if (!basecampConnected() || !hasConnection(person)) return fail("Connect your Basecamp account first.");
+  finishing.add(id);
+  let logged = false;
+  try {
+    if (hours) {
+      const result = await logTime(id, person, hours, task.task_date);
+      if (result.status !== 200) return NextResponse.json(result.body, {status: result.status});
+      logged = true;
+    }
+    const row = getTask(id);
+    if (!row?.basecamp_todo_id || row.person !== person ||
+        row.basecamp_project_id !== task.basecamp_project_id ||
+        row.basecamp_step_id !== task.basecamp_step_id ||
+        (task.basecamp_todo_id && row.basecamp_todo_id !== task.basecamp_todo_id)) {
+      return fail("Check the recorded time and Basecamp link before retrying.");
+    }
+    const result = row.basecamp_step_id
+      ? await setForecastStepCompletion(row.basecamp_project_id, row.basecamp_step_id, true, asPerson(person))
+      : await completeTodo(row.basecamp_project_id, row.basecamp_todo_id, asPerson(person));
+    if (!result.ok) return fail("Time saved. Could not close in Basecamp. Retry with zero additional hours.", 502);
+    updateTask(id, {completed:true});
+    return NextResponse.json({closed:true});
+  } catch {
+    return fail(logged ? "Time saved. Check completion in Basecamp." : "Could not confirm the update. Check Basecamp before retrying.", 502);
+  } finally {
+    finishing.delete(id);
+  }
+}
+
 export async function PATCH(request: Request, { params }: Params) {
   const { person, id } = await params;
   if (!(await isForecastAuthenticated(person))) {
@@ -168,6 +217,9 @@ export async function PATCH(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   const body = await request.json().catch(() => ({}));
+
+  if (body?.finishSelected) return finishSelected(existing, body.finishSelected);
+  if (finishing.has(id)) return NextResponse.json({error:"Task is being submitted."}, {status:409});
 
   async function bookMeetingIfNeeded(task: ForecastTask) {
     if (task.basecamp_event_id) return { ok: true as const, task };
