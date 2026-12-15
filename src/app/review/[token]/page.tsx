@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import "./review.css";
 import { ReviewChanges } from "./ReviewChanges";
 import { subjectIsChosen } from "@/lib/review-flow";
+import { formatAppDateTime } from "@/lib/format-time";
 import { Brand } from "@/components/Brand";
 import { SkipLink } from "@/components/SkipLink";
 import { SendPlanDisclosure } from "@/components/SendPlanDisclosure";
@@ -20,7 +21,6 @@ import {
   kindLabel,
   kindNoun,
   kindUsesSubjects,
-  packageItemCountLabel,
   renderAssetDoc,
   type AssetKind,
   type BodyFormat,
@@ -30,7 +30,7 @@ import { isCopyQuote } from "@/lib/copy-quote";
 import { AbVariantBar } from "@/components/AbVariantBar";
 import { abSplitNote, emailIsAb } from "@/lib/ab-test";
 import { formatPacificSend } from "@/lib/period";
-import { formatAppDateTime } from "@/lib/format-time";
+
 import {
   clientReviewCopy,
   finalApproveGate,
@@ -486,6 +486,7 @@ export default function ReviewPage() {
     setBody("");
     setImages([]);
     setRequesting(false);
+    setMode("general");
     setFormMessage("Feedback sent. The team can now review your note.");
     load(activeEmail.id, { silent: true });
   }
@@ -520,6 +521,7 @@ export default function ReviewPage() {
     }
 
     setRequesting(false);
+    setMode("general");
     setFormMessage("Feedback sent. The team can now review your note.");
     setReplyNoteId(null);
     load(activeEmail.id, { silent: true });
@@ -545,6 +547,7 @@ export default function ReviewPage() {
 
   async function approveEmail() {
     if (body.trim() || images.length) {
+      setRequesting(true);
       setFormError("Send or clear your unsent feedback before approving.");
       if (campaign?.presentation === "automation") setPreviewOpen(true);
       reveal("body");
@@ -629,7 +632,6 @@ export default function ReviewPage() {
   if (!campaign || !activeEmail) return null;
 
   const locked = campaign.status === "approved";
-  const activeIndex = emails.findIndex((e) => e.id === activeEmail.id);
   // Copy adapts per item so a blog/deck/mock-up isn't called an "email".
   const previewSource =
     previewVariant === "b" && activeIsAb
@@ -643,10 +645,6 @@ export default function ReviewPage() {
   const approvalChannel = approvalChannelForAssets(emails.map((e) => e.kind));
   const isBlogReview = approvalChannel === "blog";
   const approveCta = clientApproveCta(approvalChannel, emails.length);
-  const packageCountLabel = packageItemCountLabel(
-    emails.map((e) => e.kind),
-    { automation: isAutomation }
-  );
   const facing = clientReviewCopy(
     campaign.status,
     Boolean(campaign.internally_approved)
@@ -665,11 +663,11 @@ export default function ReviewPage() {
   const seen = emails.filter(e=>openedIds.includes(e.id)).length;
   const unopened = emails.find(e=>!openedIds.includes(e.id));
   const undecided = emails.find(e=>!subjectIsChosen({id:e.id,title:e.title,subjects:e.subjects,chosenSubjectId:e.chosen_subject_id}));
-  const nextAction = unopened ? "Next item" : undecided ? "Choose subject" : !isFullName(authorName) ? "Add name" : "Review approval";
+  const nextAction = unopened ? "Next item" : undecided ? "Choose subject" : "Review approval";
   function reveal(id:string) {
     requestAnimationFrame(()=>{
       const el=document.getElementById(id);
-      el?.scrollIntoView({block:"center"});
+      el?.scrollIntoView({block:id==="review-item"?"start":"center"});
       el?.focus({preventScroll:true});
     });
   }
@@ -678,15 +676,15 @@ export default function ReviewPage() {
     if(next && next.id!==activeEmailId){
       if (!selectEmail(next.id)) return;
     }
-    if(isAutomation && (next||!isFullName(authorName))) {
+    if(isAutomation && next) {
       setPreviewOpen(true);
-      if(!next && activeEmailId) selectEmail(activeEmailId);
+
     }
-    reveal(unopened?"review-item":undecided?"review-subjects":!isFullName(authorName)?"name":"approve");
+    reveal(unopened?"review-item":undecided?"review-subjects":!isFullName(authorName)?"approval-name":"approve");
   }
 
   return (
-    <div className={`app-shell review-page${landingPreview ? " is-landing-preview" : ""}`}>
+    <div className={`app-shell review-page${isAutomation?"":" cr-simple"}${requesting?" cr-editing":""}${landingPreview ? " is-landing-preview" : ""}`}>
       <SkipLink />
       <header className="topbar">
         <Brand />
@@ -700,50 +698,15 @@ export default function ReviewPage() {
             <p className="eyebrow">{isAutomation ? "Automation review" : "Review"}</p>
             <h1 className="h1">{campaign.title}</h1>
           </div>
-          <p className="rv-meta">
-            <span>{packageCountLabel}</span>
-            <span className="rv-meta-dot" aria-hidden />
-            <span>
-              Updated {formatAppDateTime(campaign.updated_at)}
-            </span>
-          </p>
           {locked ? <div className="cr-receipt" role="status">
             <strong>✓ Approval received{campaign.approved_by ? " from "+campaign.approved_by : ""}</strong>
             <p>The team has your approval. You can return to this link to see the final work and comments.</p>
-          </div> : <p className="rv-hero-desc">{facing.detail}</p>}
+          </div> : campaign.status === "in_review" ? null : <p className="rv-hero-desc">{facing.detail}</p>}
           {!locked && emails.length>1 && <div className="cr-progress"><progress value={seen} max={emails.length}/><span>{seen} of {emails.length} opened</span></div>}
           {campaign.description ? (
             <p className="rv-hero-desc">{campaign.description}</p>
           ) : null}
         </div>
-
-        <SendPlanDisclosure
-          variant="review"
-          headingId="send-schedule-heading"
-          summary={sendPlanSummary(
-            emails.map((email) => email.scheduled_send_at)
-          )}
-        >
-          <ul className="rv-send-plan-list">
-            {emails.map((email) => {
-              const when = email.scheduled_send_at
-                ? formatPacificSend(email.scheduled_send_at)
-                : "";
-              return (
-                <li key={email.id} className="rv-send-plan-row">
-                  <span className="rv-send-plan-name">{email.title}</span>
-                  <span
-                    className={
-                      when ? "rv-send-plan-when" : "rv-send-plan-when is-open"
-                    }
-                  >
-                    {when || "Not scheduled yet"}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </SendPlanDisclosure>
 
         {isAutomation ? (
           <div className="card card-pad am-map-card">
@@ -776,48 +739,6 @@ export default function ReviewPage() {
                 setPreviewOpen(true);
               }}
             />
-          </div>
-        ) : emails.length > 1 ? (
-          <div className="card rv-switch">
-            <span className="rv-switch-count">
-              {itemNoun.charAt(0).toUpperCase() + itemNoun.slice(1)}{" "}
-              {activeIndex + 1} of {emails.length}
-            </span>
-            <div className="rv-switch-tabs">
-              {emails.map((email, index) => (
-                <button
-                  key={email.id}
-                  type="button"
-                  className={`email-tab ${
-                    email.id === activeEmail.id ? "active" : ""
-                  } ${email.approved_at ? "is-done" : ""}`}
-                  onClick={() => selectEmail(email.id)}
-                >
-                  <span className="email-tab-num">
-                    {email.approved_at ? "✓" : index + 1}
-                  </span>
-                  <span className="email-tab-label">{email.title}</span>
-                </button>
-              ))}
-            </div>
-            <div className="rv-switch-nav">
-              <button
-                className="rv-step"
-                aria-label={`Previous ${itemNoun}`}
-                disabled={activeIndex <= 0}
-                onClick={() => selectEmail(emails[activeIndex - 1].id)}
-              >
-                ‹
-              </button>
-              <button
-                className="rv-step"
-                aria-label={`Next ${itemNoun}`}
-                disabled={activeIndex >= emails.length - 1}
-                onClick={() => selectEmail(emails[activeIndex + 1].id)}
-              >
-                ›
-              </button>
-            </div>
           </div>
         ) : null}
 
@@ -860,42 +781,11 @@ export default function ReviewPage() {
         <div className={`split-review${landingPreview ? " is-landing" : ""}`}>
           <div className="stack">
             <div className="rv-asset-head" id="review-item" tabIndex={-1}>
-              <h2 className="h2">{activeEmail.title}</h2>
+              {(!isAutomation && emails.length === 1 && activeEmail.title !== campaign.title) && <h2 className="h2">{activeEmail.title}</h2>}
               {activeIsAb ? (
                 <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
                   One approval covers Version A and Version B.
                 </p>
-              ) : null}
-              {activeEmail.approved_at ? (
-                <div className="rv-asset-actions">
-                  <span className="badge badge-approved">
-                    {activeEmail.approved_by
-                      ? `Approved by ${activeEmail.approved_by}`
-                      : "Approved"}
-                  </span>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => unapproveOneEmail(activeEmail.id)}
-                    disabled={approving}
-                  >
-                    Undo
-                  </button>
-                </div>
-              ) : !locked ? (
-                <div className="rv-asset-actions">
-                  <button
-                    className="btn btn-approve btn-sm"
-                    onClick={() => approveOneEmail(activeEmail.id)}
-                    disabled={approving || !isFullName(authorName)}
-                    title={
-                      isFullName(authorName)
-                        ? undefined
-                        : "Add your first and last name to approve."
-                    }
-                  >
-                    Approve this {itemNoun}
-                  </button>
-                </div>
               ) : null}
             </div>
 
@@ -914,7 +804,7 @@ export default function ReviewPage() {
               />
             ) : null}
 
-            {!locked ? (
+            {!locked && (isAutomation || requesting) ? (
               <div className="rv-modebar">
                 <div className="rv-segment">
                   <button
@@ -1010,13 +900,51 @@ export default function ReviewPage() {
               </div>
             ) : null}
 
-            <EmailLinks html={activeDoc.html} itemNoun={itemNoun} />
+            {!locked && emails.length>1 && <details className="cr-individual" key={activeEmail.id}>
+              <summary>{activeEmail.approved_at ? "Approved · View details" : "Approve just this "+itemNoun}</summary>
+              {!activeEmail.approved_at && <label className="field">First and last name<input value={authorName} onChange={e=>setAuthorName(e.target.value)} autoComplete="name" /></label>}
+              {activeEmail.approved_at ? (
+                <div className="rv-asset-actions">
+                  <span className="badge badge-approved">
+                    {activeEmail.approved_by
+                      ? `Approved by ${activeEmail.approved_by}`
+                      : "Approved"}
+                  </span>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => unapproveOneEmail(activeEmail.id)}
+                    disabled={approving}
+                  >
+                    Undo
+                  </button>
+                </div>
+              ) : !locked ? (
+                <div className="rv-asset-actions">
+                  <button
+                    className="btn btn-approve btn-sm"
+                    onClick={() => approveOneEmail(activeEmail.id)}
+                    disabled={approving || !isFullName(authorName)}
+                    title={
+                      isFullName(authorName)
+                        ? undefined
+                        : "Add your first and last name to approve."
+                    }
+                  >
+                    Approve this {itemNoun}
+                  </button>
+                </div>
+              ) : null}
+            </details>}
+            {/<a\s[^>]*href=/i.test(activeDoc.html) && <EmailLinks html={activeDoc.html} itemNoun={itemNoun} />}
           </div>
 
+          {!requesting && !isAutomation && formError && <p role="alert">{formError}</p>}
+          {!requesting && !isAutomation && formMessage && <p role="status">{formMessage}</p>}
           <div className="rv-rail">
-            {!locked ? (
+            {!locked && (requesting || isAutomation) ? (
               <form className="card card-pad stack" onSubmit={submitComment}>
                 <div>
+                  {requesting && !isAutomation && <button type="button" className="cr-back" onClick={()=>{setRequesting(false);setMode("general");reveal("review-item")}}>← Back to preview</button>}
                   <h2 className="h2">{requesting ? "Request changes" : "General feedback"}</h2>
                   <p className="rv-form-sub">
                     Leave a note about <strong>{activeEmail.title}</strong>.
@@ -1117,7 +1045,7 @@ export default function ReviewPage() {
               </form>
             ) : null}
 
-            <div className="card card-pad stack">
+            <div className="card card-pad stack" hidden={!emailComments.length}>
               <h2 className="h2">Comments on this {itemNoun}</h2>
               {emailComments.length === 0 ? (
                 <div className="empty">No comments on this {itemNoun} yet.</div>
@@ -1285,6 +1213,34 @@ export default function ReviewPage() {
         </div>
         )}
 
+        <SendPlanDisclosure
+          variant="review"
+          headingId="send-schedule-heading"
+          summary={sendPlanSummary(
+            emails.map((email) => email.scheduled_send_at)
+          )}
+        >
+          <ul className="rv-send-plan-list">
+            {emails.map((email) => {
+              const when = email.scheduled_send_at
+                ? formatPacificSend(email.scheduled_send_at)
+                : "";
+              return (
+                <li key={email.id} className="rv-send-plan-row">
+                  <span className="rv-send-plan-name">{email.title}</span>
+                  <span
+                    className={
+                      when ? "rv-send-plan-when" : "rv-send-plan-when is-open"
+                    }
+                  >
+                    {when || "Not scheduled yet"}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </SendPlanDisclosure>
+
         <section className="rv-approve rv-approve-summary" id="approve" tabIndex={-1} aria-label="Approval">
           <div className="rv-approve-copy">
             <span className="rv-approve-title">
@@ -1312,7 +1268,10 @@ export default function ReviewPage() {
           </div>
           {locked ? null : (
             <div className="rv-approve-actions">
-              {!approveGate.ok ? (
+              <label className="field" htmlFor="approval-name">First and last name
+                <input id="approval-name" autoComplete="name" value={authorName} onChange={e=>setAuthorName(e.target.value)}/>
+              </label>
+              {!approveGate.ok && isFullName(authorName) ? (
                 <p className="rv-approve-hint" role="status">{approveGate.reason}</p>
               ) : null}
               <button
@@ -1331,12 +1290,13 @@ export default function ReviewPage() {
       </main>
       {!locked && !(isAutomation && previewOpen) && (
         <nav className="cr-actions" aria-label="Review actions">
-          <span>{emails.length>1 ? packageCountLabel : activeEmail.title}</span>
+          <span>{activeEmail.title}</span>
           <button type="button" className="btn btn-ghost" onClick={()=>{
+            if(requesting&&!isAutomation){setRequesting(false);setMode("general");reveal("review-item");return;}
             setRequesting(true);
             if(isAutomation){selectEmail(activeEmail.id);setPreviewOpen(true)}
             reveal("body");
-          }}>Request changes</button>
+          }}>{requesting&&!isAutomation?"Back to preview":"Request changes"}</button>
           <button type="button" className="btn cr-primary" onClick={proceed}>{nextAction} →</button>
         </nav>
       )}

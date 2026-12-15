@@ -142,27 +142,6 @@
     width: 100%;
     max-width: 100%;
   }
-  .review-page .rv-switch {
-    padding: 10px;
-  }
-  .review-page .rv-switch .rv-switch-nav,
-  .review-page .rv-switch-count {
-    display: none;
-  }
-  .review-page .rv-switch .rv-switch-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    min-width: 0;
-  }
-  .review-page .rv-switch-tabs .email-tab {
-    flex-shrink: 0;
-  }
-  .review-page .rv-asset-head .btn {
-    font-size: 11px;
-    padding: 9px 10px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
   .review-page .rv-asset-head .h2 {
     font-size: 17px;
   }
@@ -172,4 +151,110 @@
   .review-page #main.stack {
     gap: 12px;
   }
+}
+.cr-simple:not(.is-landing-preview) #main {
+  max-width: 840px;
+}
+.cr-simple .split-review,
+.cr-simple .rv-rail {
+  display: block;
+  position: static;
+  height: auto;
+  max-height: none;
+  overflow: visible;
+}
+.cr-simple .rv-rail > [hidden],
+.cr-simple .rv-rail:empty {
+  display: none;
+}
+.cr-simple .rv-rail > * {
+  margin-top: 16px;
+}
+.cr-simple .rv-asset-head:empty {
+  height: 0;
+  margin-bottom: -18px;
+  overflow: hidden;
+}
+.cr-simple #review-item {
+  scroll-margin-top: 94px;
+}
+.cr-simple .cr-actions {
+  width: min(580px, calc(100% - 20px));
+}
+.cr-simple .cr-individual {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+.cr-individual summary,
+.cr-back {
+  cursor: pointer;
+}
+.cr-individual .field {
+  margin: 10px 0;
+  max-width: 360px;
+}
+.cr-back {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent-ink);
+  margin-bottom: 12px;
+}
+.review-page .rv-approve-actions {
+  flex-direction: column;
+  align-items: stretch;
+}
+.cr-simple .rv-approve-summary {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+}
+.cr-simple .rv-approve-actions input {
+  width: 100%;
+  min-width: 0;
+}
+.cr-simple .rv-approve-actions .btn {
+  white-space: normal;
+}
+.cr-simple .rv-rail form .btn[type="submit"] {
+  background: #1064ce;
+  color: white;
+}
+.cr-simple .preview-devicebar:not(.has-package) {
+  display: none;
+}
+.cr-simple .preview-package-label {
+  min-width: 0;
+}
+.cr-simple .preview-devicebar .preview-devices {
+  display: none;
+}
+.cr-simple .preview-devicebar.has-package {
+  display: flex;
+  justify-content: space-between;
+}
+.cr-simple .preview-devicebar .preview-package-title {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  max-width: 48vw;
+}
+.cr-simple .cr-progress {
+  margin-bottom: 6px;
+}
+
+.cr-simple .rv-asset-head:empty {
+  margin-bottom: -18px;
+}
+.cr-simple .rv-asset-head:empty + .preview-frame-wrap {
+  margin-top: 0;
+}
+.cr-simple .rv-rail form {
+  scroll-margin-bottom: 110px;
+}
+.cr-simple .rv-rail form .btn[type="submit"] {
+  scroll-margin-bottom: 110px;
+}
+.cr-simple .rv-asset-head:empty {
+  display: block;
 }
