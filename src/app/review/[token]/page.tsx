@@ -1165,12 +1165,12 @@ export default function ReviewPage() {
                   <button
                     className="mg-remove"
                     disabled={approving}
-                    aria-label={"Remove " + e.title + " from sign-off"}
+                    aria-label={"Review " + e.title + " later"}
                     onClick={() =>
                       setReady((prev) => ({ ...prev, [e.id]: "" }))
                     }
                   >
-                    Remove
+                    Review later
                   </button>
                 )}
               </div>
