@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SECTIONS, clientPage, clientSection, type ClientSection } from "@/lib/client-sections";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { EmailPreview } from "@/components/EmailPreview";
 import { OwnerChip } from "@/components/EmailOwner";
@@ -49,15 +50,6 @@ type Preview = {
   href: string;
   loading: boolean;
 };
-
-const SECTIONS = [
-  { id: "strategy", label: "Strategy" },
-  { id: "questionnaire", label: "Questionnaire" },
-  { id: "brand", label: "Brand guide" },
-  { id: "deliverables", label: "Deliverables" },
-  { id: "designs", label: "Past designs" },
-  { id: "inspiration", label: "Inspiration" },
-] as const;
 
 function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -130,7 +122,9 @@ function DesignThumb({ html }: { html: string }) {
 export function ClientDesk({
   clientId,
   initialPeriod,
+  active,
 }: {
+  active: ClientSection;
   clientId: string;
   initialPeriod: string;
 }) {
@@ -168,11 +162,11 @@ export function ClientDesk({
   useEffect(() => {
     if (!desk) return;
     const previous = document.title;
-    document.title = `${desk.client.name} · Email Department Hub`;
+    document.title = `${clientSection(active)?.label} · ${desk.client.name} · Email Department Hub`;
     return () => {
       document.title = previous;
     };
-  }, [desk]);
+  }, [desk, active]);
 
   useEffect(() => {
     if (!preview) return;
@@ -182,13 +176,6 @@ export function ClientDesk({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [preview]);
-
-  const ready = Boolean(desk) && !loading;
-  useEffect(() => {
-    if (ready && window.location.hash === "#deliverables") {
-      document.getElementById("deliverables")?.scrollIntoView();
-    }
-  }, [ready]);
 
   function shiftMonth(delta: number) {
     if (!desk) return;
@@ -261,140 +248,155 @@ export function ClientDesk({
         <OwnerChip slug={desk.client.emailOwner || ""} />
       </header>
 
-      <a href="#deliverables" className="cdk-summary">
-        <span>{desk.periodLabel} deliverables</span>
-        <strong>{count ? `${count} delivered` : "No quota"}</strong>
-        <span>View campaigns ↓</span>
-      </a>
+      {active !== "deliverables" && (
+        <Link href={clientPage(clientId, "deliverables", desk.period)} className="cdk-summary">
+          <span>{desk.periodLabel} deliverables</span>
+          <strong>{count ? `${count} delivered` : "No quota"}</strong>
+          <span>View campaigns →</span>
+        </Link>
+      )}
       <nav className="cdk-nav" aria-label="Client sections">
-        {SECTIONS.map((section) => (
-          <a key={section.id} href={`#${section.id}`}>
+        {SECTIONS.map(section => (
+          <Link key={section.id} href={clientPage(clientId, section.id, desk.period)}
+            aria-current={active === section.id ? "page" : undefined}>
             {section.label}
-          </a>
+          </Link>
         ))}
       </nav>
 
       {error ? <p className="cdk-error">{error}</p> : null}
 
-      <DocSection
-        id="strategy"
-        title="Strategy"
-        empty="No strategy yet."
-        section="strategy"
-        docs={desk.strategy}
-        clientId={clientId}
-        onChanged={() => void load(desk.period)}
-      />
+      {active === "strategy" && (
+        <DocSection
+          id="strategy"
+          title="Strategy"
+          empty="No strategy yet."
+          section="strategy"
+          docs={desk.strategy}
+          clientId={clientId}
+          onChanged={() => void load(desk.period)}
+        />
+      )}
 
-      <DocSection
-        id="questionnaire"
-        title="Questionnaire"
-        empty="No questionnaire yet."
-        section="questionnaire"
-        docs={desk.questionnaire.docs}
-        note={
-          desk.questionnaire.onboardingCompletedAt
-            ? `Questionnaire marked complete on onboarding${
-                when(desk.questionnaire.onboardingCompletedAt)
-                  ? ` · ${when(desk.questionnaire.onboardingCompletedAt)}`
-                  : ""
-              }.`
-            : ""
-        }
-        clientId={clientId}
-        onChanged={() => void load(desk.period)}
-      />
+      {active === "questionnaire" && (
+        <DocSection
+          id="questionnaire"
+          title="Questionnaire"
+          empty="No questionnaire yet."
+          section="questionnaire"
+          docs={desk.questionnaire.docs}
+          note={
+            desk.questionnaire.onboardingCompletedAt
+              ? `Questionnaire marked complete on onboarding${
+                  when(desk.questionnaire.onboardingCompletedAt)
+                    ? ` · ${when(desk.questionnaire.onboardingCompletedAt)}`
+                    : ""
+                }.`
+              : ""
+          }
+          clientId={clientId}
+          onChanged={() => void load(desk.period)}
+        />
+      )}
 
-      <BrandGuide
-        clientId={clientId}
-        name={desk.client.name}
-        logoUrl={desk.client.logoUrl}
-        brand={desk.brand}
-        onChanged={() => void load(desk.period)}
-        onLogo={(file) => void uploadLogo(file)}
-      />
+      {active === "brand" && (
+        <BrandGuide
+          clientId={clientId}
+          name={desk.client.name}
+          logoUrl={desk.client.logoUrl}
+          brand={desk.brand}
+          onChanged={() => void load(desk.period)}
+          onLogo={(file) => void uploadLogo(file)}
+        />
+      )}
 
-      <section className="cdk-section" id="deliverables">
-        <div className="cdk-section-head">
-          <h2>Deliverables</h2>
-          <div className="cdk-month">
-            <button type="button" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
-              ‹
-            </button>
-            <span>
-              {desk.periodLabel}
-              {count ? ` · ${count}` : ""}
-            </span>
-            <button type="button" aria-label="Next month" onClick={() => shiftMonth(1)}>
-              ›
-            </button>
+      {active === "deliverables" && (
+        <section className="cdk-section" id="deliverables">
+          <div className="cdk-section-head">
+            <h2>Deliverables</h2>
+            <div className="cdk-month">
+              <button type="button" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
+                ‹
+              </button>
+              <span>
+                {desk.periodLabel}
+                {count ? ` · ${count}` : ""}
+              </span>
+              <button type="button" aria-label="Next month" onClick={() => shiftMonth(1)}>
+                ›
+              </button>
+            </div>
           </div>
-        </div>
-        {desk.deliverables.items.length === 0 ? (
-          <p className="cdk-empty">No campaigns filed in this month.</p>
-        ) : (
-          <ul className="cdk-list">
-            {desk.deliverables.items.map((item) => (
-              <li key={item.key}>
-                <Link href={item.href}>{item.title}</Link>
-                <span className={item.met ? "is-met" : ""}>{item.statusLabel}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {desk.deliverables.extras.length ? (
-          <ul className="cdk-list cdk-extras">
-            {desk.deliverables.extras.map((item) => (
-              <li key={item.id}>
-                <span>{item.title}</span>
-                <span className={item.status === "done" ? "is-met" : ""}>
-                  {item.status === "done" ? "Done" : "Open"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
-
-      <section className="cdk-section" id="designs">
-        <h2>Past designs</h2>
-        {desk.designs.length === 0 ? (
-          <p className="cdk-empty">No email designs in Campaign Desk yet.</p>
-        ) : (
-          <div className="cdk-designs">
-            {desk.designs.map((item) => (
-              <article key={item.id} className="cdk-design">
-                {item.hasPreview && item.html.trim() ? (
-                  <DesignThumb html={item.html} />
-                ) : (
-                  <span className="cdk-thumb">
-                    <span className="cdk-thumb-empty">No preview</span>
+          {desk.deliverables.items.length === 0 ? (
+            <p className="cdk-empty">No campaigns filed in this month.</p>
+          ) : (
+            <ul className="cdk-list">
+              {desk.deliverables.items.map((item) => (
+                <li key={item.key}>
+                  <Link href={item.href}>{item.title}</Link>
+                  <span className={item.met ? "is-met" : ""}>{item.statusLabel}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {desk.deliverables.extras.length ? (
+            <ul className="cdk-list cdk-extras">
+              {desk.deliverables.extras.map((item) => (
+                <li key={item.id}>
+                  <span>{item.title}</span>
+                  <span className={item.status === "done" ? "is-met" : ""}>
+                    {item.status === "done" ? "Done" : "Open"}
                   </span>
-                )}
-                <button
-                  type="button"
-                  className="cdk-design-open"
-                  onClick={() => void openDesign(item)}
-                  disabled={!item.hasPreview}
-                >
-                  <span className="cdk-design-title">{item.title}</span>
-                  <span className="cdk-design-meta">
-                    {item.campaignTitle === item.title
-                      ? item.statusLabel
-                      : `${item.campaignTitle} · ${item.statusLabel}`}
-                  </span>
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      )}
 
-      <Inspiration
-        clientId={clientId}
-        items={desk.inspiration}
-        onChanged={() => void load(desk.period)}
-      />
+      {active === "designs" && (
+        <section className="cdk-section" id="designs">
+          <h2>Past designs</h2>
+          {desk.designs.length === 0 ? (
+            <p className="cdk-empty">No email designs in Campaign Desk yet.</p>
+          ) : (
+            <div className="cdk-designs">
+              {desk.designs.map((item) => (
+                <article key={item.id} className="cdk-design">
+                  {item.hasPreview && item.html.trim() ? (
+                    <DesignThumb html={item.html} />
+                  ) : (
+                    <span className="cdk-thumb">
+                      <span className="cdk-thumb-empty">No preview</span>
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="cdk-design-open"
+                    onClick={() => void openDesign(item)}
+                    disabled={!item.hasPreview}
+                  >
+                    <span className="cdk-design-title">{item.title}</span>
+                    <span className="cdk-design-meta">
+                      {item.campaignTitle === item.title
+                        ? item.statusLabel
+                        : `${item.campaignTitle} · ${item.statusLabel}`}
+                    </span>
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {active === "inspiration" && (
+        <Inspiration
+          clientId={clientId}
+          items={desk.inspiration}
+          onChanged={() => void load(desk.period)}
+        />
+      )}
 
       {preview ? (
         <div

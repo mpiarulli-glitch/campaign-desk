@@ -64,7 +64,8 @@
   background: var(--bg-elevated);
   box-shadow: 0 1px 5px #0002;
 }
-.email-hub .cdk-nav { flex-wrap: nowrap; padding-block: 8px; margin: 6px 0 0; }
+.email-hub .cdk-nav a[aria-current="page"] { color: var(--accent-ink); background: var(--accent-wash); }
+.email-hub .cdk-nav { flex-wrap: wrap; padding-block: 8px; margin: 6px 0 0; }
 .email-hub .cdk { width: min(100%, 1040px); }
 .email-hub .cdk-section-head h2 { font-size: 19px; }
 .email-hub .cdk-summary { padding: 18px; }

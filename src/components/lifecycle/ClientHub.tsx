@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { clientPage } from "@/lib/client-sections";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { operatorStatusLabel } from "@/lib/campaign-status";
@@ -203,7 +204,7 @@ function MonthProgress({ client, period }: { client: HubClient; period: string }
   const label = periodLabel(period);
   return (
     <Link className={`edh-month ${status.tone}`} aria-label={`${client.name} · ${label} · ${metricLabel(client)} · ${status.label}`}
-      href={`/admin/lifecycle/clients/${client.id}?period=${period}#deliverables`}>
+      href={clientPage(client.id, "deliverables", period)}>
       <small>{label.slice(0, 3)} {period.slice(0, 4)}</small>
       <strong className="edh-card-progress">{metricLabel(client)}</strong>
       {client.quota > 0 && <progress aria-label={label} value={Math.min(client.delivered, client.quota)} max={client.quota} />}
@@ -751,7 +752,7 @@ function ClientDetail({
         memberIds={client.memberIds || []}
       />
       <p className="lh-card-note">
-        <Link href={`/admin/lifecycle/clients/${client.id}`}>Strategy, brand, and designs</Link>
+        <Link href={clientPage(client.id, "strategy")}>Strategy, brand, and designs</Link>
       </p>
 
       <HubFoldCard className="lh-quota" title="Deliverables">
@@ -1312,12 +1313,7 @@ export function ClientHub({
         refresh={load}
         clients={filtered}
         removingId={removingId}
-        onSelect={(id) => {
-          const q = new URLSearchParams();
-          if (period) q.set("period", period);
-          const search = q.toString();
-          router.push(`/admin/lifecycle/clients/${id}${search ? `?${search}` : ""}`);
-        }}
+        onSelect={id => router.push(clientPage(id, "strategy", period))}
         onRemove={(c) => void removeCard(c)}
       />
     </div>
