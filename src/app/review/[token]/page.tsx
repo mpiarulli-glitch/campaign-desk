@@ -656,7 +656,10 @@ export default function ReviewPage() {
   }
 
   async function deleteFeedback(commentId: string) {
-    if (!confirm("Delete this note? This cannot be undone.")) return;
+    const note = comments.find((c) => c.id === commentId);
+    if (!confirm(note?.replies?.length
+      ? "Delete this note and its replies? This cannot be undone."
+      : "Delete this note? This cannot be undone.")) return;
     setFormError("");
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
@@ -669,7 +672,9 @@ export default function ReviewPage() {
       return;
     }
     if (activePinId === commentId) setActivePinId(null);
-    load(activeEmailId, { silent: true });
+    await load(activeEmailId, { silent: true });
+    setFormMessage("");
+    if (guided) setMode("general");
   }
 
   async function approveEmail() {
@@ -1235,6 +1240,9 @@ export default function ReviewPage() {
             {design && !activeEmail.approved_at && (
               <>
                 <div className="mg-feedback">
+                  {!isFlow && pendingFeedback && emailComments.length > 0 && (
+                    <button onClick={() => reveal("review-notes")}>View notes</button>
+                  )}
                   <button
                     disabled={draftPending || submitting}
                     aria-pressed={mode === "pin"}
@@ -1698,6 +1706,8 @@ export default function ReviewPage() {
 
                   <div
                     className="card card-pad stack"
+                    id="review-notes"
+                    tabIndex={-1}
                     hidden={!emailComments.length || !design}
                   >
                     <h2 className="h2">Comments on this {itemNoun}</h2>
@@ -1853,7 +1863,7 @@ export default function ReviewPage() {
                                       Reply sent
                                     </span>
                                   ) : null}
-                                  {c.type === "inline" ? (
+                                  {c.type === "inline" || (guided && c.email_id === activeEmail.id && !c.resolved) ? (
                                     <button
                                       type="button"
                                       className="btn btn-ghost btn-sm"
@@ -1984,7 +1994,9 @@ export default function ReviewPage() {
       {guided && !locked && !overview && !summary && !requesting && (
         <nav className="cr-actions mg-actions" aria-label="Email review">
           {isFlow && pendingFeedback && design && !draftPending ? (
-            <span role="status">{mode === "pin" ? "Tap to add another pin" : "Feedback sent"}</span>
+            <button className="btn btn-ghost" onClick={() => reveal("review-notes")}>
+              View notes
+            </button>
           ) : design ? (
             <button
               disabled={draftPending || submitting}
