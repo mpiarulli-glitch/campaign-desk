@@ -472,3 +472,75 @@
   background: var(--decision-bg);
   color: var(--decision);
 }
+
+html:has(.review-window[open]) { overflow: hidden; }
+.review-window {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(920px, 96vw);
+  max-width: none;
+  max-height: 94dvh;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--bg);
+  color: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.review-window::backdrop { background: #07152499; backdrop-filter: blur(4px); }
+.review-dismiss {
+  float: right;
+  position: relative;
+  z-index: 2;
+  margin: 5px;
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  font-size: 24px;
+  background: var(--bg-elevated);
+  color: inherit;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.review-window .mg-guide { margin-bottom: 12px; }
+.review-window .mg-title { padding-right: 40px; }
+.cr-simple .review-window .mg-actions {
+  position: sticky;
+  left: auto;
+  transform: none;
+  margin: 12px auto 0;
+  bottom: 0;
+}
+.cr-simple:not(.is-landing-preview):has(.mg-title) #main { max-width: 980px; }
+.cr-simple:has(.mg-title) .split-review:not(.is-landing) .preview-frame-wrap {
+  max-height: none;
+  overflow: clip;
+}
+.cr-simple .mg-guide:has(.mg-title) { gap: 8px; padding: 12px; }
+@media (max-width: 600px) {
+  .review-window { width: 100vw; padding: 6px; max-height: 98dvh; border-radius: 16px; }
+  .cr-simple:has(.mg-title) #main { padding-inline: 8px; }
+}
+.fit-email {
+  position: sticky;
+  top: 70px;
+  z-index: 12;
+  align-self: center;
+  justify-self: center;
+  border-radius: 18px;
+  font: 600 13px system-ui;
+  color: var(--text);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  padding: 8px 16px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px #14264114;
+}
+.review-window .fit-email { top: 0; }
+.cr-simple .preview-frame-wrap { scroll-margin-top: 115px; scroll-margin-bottom: 88px; }
+.cr-simple .stack:has(> .fit-email[aria-pressed="true"]) .preview-frame-wrap {
+  margin-inline: auto;
+  pointer-events: none;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useRef, FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import "./review.css";
 import { ReviewChanges } from "./ReviewChanges";
@@ -189,6 +189,64 @@ type Campaign = {
   trigger_form_media_url?: string | null;
   internally_approved?: boolean;
 };
+
+function FitEmail() {
+  const [fit, setFit] = useState(false);
+  useEffect(() => {
+    if (!fit) return;
+    const frame = document.querySelector<HTMLElement>(".split-review .preview-frame-wrap");
+    if (!frame) return;
+    const container = frame.parentElement!;
+    const dialog = frame.closest("dialog");
+    const resize = () => {
+      const available = (dialog?.clientHeight || window.innerHeight) - 230;
+      frame.style.width = container.clientWidth + "px";
+      frame.style.zoom = String(Math.min(1, Math.max(80, available) / frame.offsetHeight));
+      frame.scrollIntoView({ block: "center" });
+    };
+    const observer = new ResizeObserver(resize);
+    observer.observe(frame);
+    observer.observe(container);
+    window.addEventListener("resize", resize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+      frame.style.removeProperty("zoom");
+      frame.style.removeProperty("width");
+    };
+  }, [fit]);
+  return (
+    <button className="fit-email" aria-pressed={fit} onClick={() => {
+      setFit(!fit);
+      if (fit) requestAnimationFrame(() => document.querySelector(".preview-frame-wrap")?.scrollIntoView({ block: "start" }));
+    }}>
+      {fit ? "Reading size" : "Fit whole email"}
+    </button>
+  );
+}
+
+function ReviewWindow({ popup, title, close, children }: {
+  popup: boolean;
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [popup]);
+  if (!popup) return <>{children}</>;
+  return (
+    <dialog ref={ref} className="review-window" aria-label={title}
+      onCancel={(event) => { event.preventDefault(); close(); }}>
+      <button className="review-dismiss" aria-label="Close review" onClick={close}>×</button>
+      {children}
+    </dialog>
+  );
+}
 
 export default function ReviewPage() {
   const { token } = useParams<{ token: string }>();
@@ -845,11 +903,13 @@ export default function ReviewPage() {
     setStage(step);
     setMode("general");
     setRequesting(false);
-    requestAnimationFrame(() =>
-      document
-        .getElementById("review-start")
-        ?.scrollIntoView({ block: "start" }),
-    );
+    requestAnimationFrame(() => {
+      if (isFlow && (step === "Design" || step === "Subject")) {
+        document.querySelector(".review-window")?.scrollTo(0, 0);
+      } else {
+        document.getElementById("review-start")?.scrollIntoView({ block: "start" });
+      }
+    });
   }
   function returnToMap() {
     setStage("Start");
@@ -860,7 +920,7 @@ export default function ReviewPage() {
         `[data-review-email="${CSS.escape(currentEmail.id)}"]`,
       );
       card?.focus({ preventScroll: true });
-      card?.scrollIntoView({ block: "center", inline: "nearest" });
+      card?.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
   }
   function advance() {
@@ -987,81 +1047,7 @@ export default function ReviewPage() {
           ) : null}
         </div>
 
-        {guided && !locked && !overview && !summary && (
-          <section className="mg-guide">
-            <div className="mg-title">
-              <span>
-                Email {emails.indexOf(activeEmail) + 1} of {emails.length}
-              </span>
-              <strong>{activeEmail.title}</strong>
-            </div>
-            <ol aria-label="Review progress">
-              {stages.map((label, i) => (
-                <li
-                  key={label}
-                  aria-current={i === (design ? 0 : 1) ? "step" : undefined}
-                  className={i <= (design ? 0 : 1) ? "passed" : ""}
-                >
-                  {isFlow && label === "Sign-off" ? "Map" : label}
-                </li>
-              ))}
-            </ol>
-            {pendingFeedback && !activeEmail.approved_at && (
-              <p role="status">
-                Feedback sent. This email will stay pending while the team
-                reviews your notes.
-              </p>
-            )}
-            {design && !activeEmail.approved_at && (
-              <>
-                <div className="mg-feedback">
-                  <button
-                    disabled={draftPending || submitting}
-                    aria-pressed={mode === "pin"}
-                    onClick={() => {
-                      setRequesting(false);
-                      setMode(mode === "pin" ? "general" : "pin");
-                    }}
-                  >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      aria-hidden="true"
-                    >
-                      <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
-                      <circle cx="12" cy="10" r="3" />
-                    </svg>
-                    {mode === "pin" ? "Cancel pin" : "Pin feedback"}
-                  </button>
-                  <button onClick={() => feedback()}>
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      aria-hidden="true"
-                    >
-                      <path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4V5Z" />
-                    </svg>
-                    General feedback
-                  </button>
-                </div>
-                <p>
-                  {mode === "pin"
-                    ? "Tap the exact spot on the email to leave a note."
-                    : "Pin a note to a specific spot or leave a comment about the whole email."}
-                </p>
-              </>
-            )}
-          </section>
-        )}
-        {overview && (
+        {isFlow && !locked && !summary && (
           <section className="mg-guide">
             <h2 className="h2">Review the sequence</h2>
             <p>
@@ -1070,7 +1056,7 @@ export default function ReviewPage() {
             </p>
           </section>
         )}
-        {isFlow && (overview || summary || locked) ? (
+        {isFlow ? (
           <div className="card card-pad am-map-card">
             <AutomationMap
               triggerLabel={campaign.trigger_label}
@@ -1214,6 +1200,88 @@ export default function ReviewPage() {
             )}
           </section>
         )}
+        <ReviewWindow popup={isFlow && !locked && !overview && !summary}
+          title={activeEmail.title} close={() => {
+            if (submitting || savingChoice || approving) return;
+            if (draftPending && !confirm("Discard unsent feedback?")) return;
+            setBody("");
+            setImages([]);
+            returnToMap();
+          }}>
+        {guided && !locked && !overview && !summary && (
+          <section className="mg-guide">
+            <div className="mg-title">
+              <span>
+                Email {emails.indexOf(activeEmail) + 1} of {emails.length}
+              </span>
+              <strong>{activeEmail.title}</strong>
+            </div>
+            <ol aria-label="Review progress">
+              {stages.map((label, i) => (
+                <li
+                  key={label}
+                  aria-current={i === (design ? 0 : 1) ? "step" : undefined}
+                  className={i <= (design ? 0 : 1) ? "passed" : ""}
+                >
+                  {isFlow && label === "Sign-off" ? "Map" : label}
+                </li>
+              ))}
+            </ol>
+            {pendingFeedback && !activeEmail.approved_at && (
+              <p role="status">
+                Feedback sent. This email will stay pending while the team
+                reviews your notes.
+              </p>
+            )}
+            {design && !activeEmail.approved_at && (
+              <>
+                <div className="mg-feedback">
+                  <button
+                    disabled={draftPending || submitting}
+                    aria-pressed={mode === "pin"}
+                    onClick={() => {
+                      setRequesting(false);
+                      setMode(mode === "pin" ? "general" : "pin");
+                    }}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
+                      <circle cx="12" cy="10" r="3" />
+                    </svg>
+                    {mode === "pin" ? "Cancel pin" : "Pin feedback"}
+                  </button>
+                  <button onClick={() => feedback()}>
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4V5Z" />
+                    </svg>
+                    General feedback
+                  </button>
+                </div>
+                <p>
+                  {mode === "pin"
+                    ? "Tap the exact spot on the email to leave a note."
+                    : "Pin a note to a specific spot or leave a comment about the whole email."}
+                </p>
+              </>
+            )}
+          </section>
+        )}
         {overview ||
         (isAutomation && !previewOpen) ||
         (guided && stage === "Summary" && !locked) ? null : (
@@ -1332,6 +1400,9 @@ export default function ReviewPage() {
                         </div>
                       ) : null}
 
+                      {guided && !locked && mode !== "pin" && !requesting && (activeEmail.kind ?? "email") === "email" && (
+                        <FitEmail key={activeEmail.id + previewVariant} />
+                      )}
                       <EmailPreview
                         key={activeEmail.id}
                         html={activeDoc.html}
@@ -1911,20 +1982,6 @@ export default function ReviewPage() {
             {error}
           </p>
         ) : null}
-      </main>
-      {overview && (
-        <nav className="cr-actions mg-actions">
-          <span role="status">{approvedCount} of {emails.length} approved</span>
-          <button
-            className="btn cr-primary"
-            onClick={() => nextReview ? reviewItem(nextReview) : goToStep("Summary")}
-          >
-            {nextReview
-              ? approvedCount || emails.some(hasNotes) ? "Review next email →" : "Start reviewing →"
-              : flowReady ? "Final sign-off →" : "View summary →"}
-          </button>
-        </nav>
-      )}
       {guided && !locked && !overview && !summary && !requesting && (
         <nav className="cr-actions mg-actions" aria-label="Email review">
           {design ? (
@@ -1989,6 +2046,21 @@ export default function ReviewPage() {
                 : isFlow ? "Approve email ✓" : "Mark ready & continue →"}
             </button>
           )}
+        </nav>
+      )}
+        </ReviewWindow>
+      </main>
+      {overview && (
+        <nav className="cr-actions mg-actions">
+          <span role="status">{approvedCount} of {emails.length} approved</span>
+          <button
+            className="btn cr-primary"
+            onClick={() => nextReview ? reviewItem(nextReview) : goToStep("Summary")}
+          >
+            {nextReview
+              ? approvedCount || emails.some(hasNotes) ? "Review next email →" : "Start reviewing →"
+              : flowReady ? "Final sign-off →" : "View summary →"}
+          </button>
         </nav>
       )}
       {!guided && !locked && !(isAutomation && previewOpen) && (
