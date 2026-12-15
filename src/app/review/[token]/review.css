@@ -451,3 +451,24 @@
 .review-page .subject-option.chosen .subject-radio {
   color: var(--accent-ink);
 }
+
+.review-page .am-email[data-decision="approved"] {
+  --decision: #08734d;
+  --decision-bg: #e4f8ee;
+}
+.review-page .am-email[data-decision="feedback"] {
+  --decision: #914c06;
+  --decision-bg: #fff1d9;
+}
+.review-page .am-email[data-decision] .am-kicker {
+  display: inline-block;
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: var(--decision-bg);
+  color: var(--decision);
+}
+.review-page .am-email[data-decision] .am-glyph {
+  background: var(--decision-bg);
+  color: var(--decision);
+}

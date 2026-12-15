@@ -702,12 +702,17 @@ function Step({
   const emailId = node.emailId || email?.id || "";
   const emailKind = (email?.kind || "email") as AssetKind;
   const isSms = emailKind === "sms";
+  const reviewing = email?.reviewReady !== undefined;
+  const feedback = reviewing && !!email?.open_comments;
+  const ready = reviewing && !feedback && (email?.reviewReady || email?.approved_at);
   const clickable = !!(onSelectEmail || onSelectStep);
   const Tag = clickable ? "button" : "div";
   return (
     <li className="am-step">
       <Tag
         type={clickable ? "button" : undefined}
+        data-review-email={reviewing ? emailId : undefined}
+        data-decision={feedback ? "feedback" : ready ? "approved" : undefined}
         className={`am-node am-email${isSms ? " am-sms" : ""} ${selected ? "is-selected" : ""} ${
           email?.approved_at ? "is-approved" : ""
         }`}
@@ -723,13 +728,13 @@ function Step({
         <span className="am-glyph">{isSms ? <SmsGlyph /> : <MailGlyph />}</span>
         <div className="am-node-copy">
           <span className="am-kicker">
-            {email?.approved_at ? "Approved" : email?.reviewReady ? "Ready for sign-off" : kindLabel(emailKind)}
-            {email?.open_comments ? ` · ${email.open_comments} comments` : ""}
+            {feedback ? "Feedback left" : ready ? "✓ Approved" : reviewing ? "To review" : email?.approved_at ? "Approved" : kindLabel(emailKind)}
+            {!reviewing && email?.open_comments ? ` · ${email.open_comments} comments` : ""}
           </span>
           <strong>{email?.title || "Untitled email"}</strong>
-          {email?.subject ? <span className="am-sub">{email.subject}</span> : null}
+          {email?.subject && (!reviewing || email.subject !== email.title) ? <span className="am-sub">{email.subject}</span> : null}
           {previewHint && clickable ? (
-            <span className="am-preview-cue">Click to preview</span>
+            <span className="am-preview-cue">{reviewing ? feedback ? "View feedback" : ready ? "Review again" : "Review email" : "Click to preview"}</span>
           ) : null}
         </div>
         {showSchedule ? (

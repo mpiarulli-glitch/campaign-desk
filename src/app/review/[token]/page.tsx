@@ -543,6 +543,11 @@ export default function ReviewPage() {
     setFormMessage("Feedback sent. The team can now review your note.");
     if (guided) {
       setReady((prev) => ({ ...prev, [activeEmail.id]: "" }));
+      if (isFlow) {
+        await load(activeEmail.id, { silent: true });
+        returnToMap();
+        return;
+      }
       goToStep("Design");
     }
     load(activeEmail.id, { silent: true });
@@ -586,10 +591,11 @@ export default function ReviewPage() {
     setFormMessage("Feedback sent. The team can now review your note.");
     if (guided) {
       setReady((prev) => ({ ...prev, [activeEmail.id]: "" }));
-      goToStep("Design");
+      if (!isFlow) goToStep("Design");
     }
     setReplyNoteId(null);
-    load(activeEmail.id, { silent: true });
+    await load(activeEmail.id, { silent: true });
+    if (isFlow) returnToMap();
     return true;
   }
 
@@ -785,6 +791,12 @@ export default function ReviewPage() {
       (e) =>
         !hasNotes(e) && (isReady(e) || !!e.approved_at) && flowItems.has(e.id),
     ) && !comments.some((c) => !c.resolved);
+  const nextReview = emails.find(
+    (e) => !e.approved_at && !isReady(e) && !hasNotes(e),
+  );
+  const approvedCount = emails.filter(
+    (e) => !hasNotes(e) && (isReady(e) || e.approved_at),
+  ).length;
   const canSign = isFlow ? flowReady : signing.length > 0;
   async function signReview() {
     if (!canSign || !isFullName(signature) || approving) return;
@@ -839,6 +851,18 @@ export default function ReviewPage() {
         ?.scrollIntoView({ block: "start" }),
     );
   }
+  function returnToMap() {
+    setStage("Start");
+    setRequesting(false);
+    setMode("general");
+    requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>(
+        `[data-review-email="${CSS.escape(currentEmail.id)}"]`,
+      );
+      card?.focus({ preventScroll: true });
+      card?.scrollIntoView({ block: "center", inline: "nearest" });
+    });
+  }
   function advance() {
     if (
       !pendingFeedback &&
@@ -850,6 +874,7 @@ export default function ReviewPage() {
         [currentEmail.id]: currentEmail.reviewDigest,
       }));
     }
+    if (isFlow) return returnToMap();
     const visited = [...reviewed, currentEmail.id];
     setReviewed(visited);
     const next = emails.find(
@@ -977,7 +1002,7 @@ export default function ReviewPage() {
                   aria-current={i === (design ? 0 : 1) ? "step" : undefined}
                   className={i <= (design ? 0 : 1) ? "passed" : ""}
                 >
-                  {label}
+                  {isFlow && label === "Sign-off" ? "Map" : label}
                 </li>
               ))}
             </ol>
@@ -1059,9 +1084,9 @@ export default function ReviewPage() {
                 kind: email.kind,
                 delay_ms: email.delay_ms,
                 approved_at: email.approved_at,
-                open_comments: email.open_comments,
+                open_comments: email.open_comments || (hasNotes(email) ? 1 : 0),
                 purpose: email.purpose,
-                reviewReady: isReady(email),
+                reviewReady: locked ? undefined : isReady(email),
                 subject:
                   email.subjects?.find((s) => s.id === email.chosen_subject_id)
                     ?.subject ||
@@ -1889,14 +1914,14 @@ export default function ReviewPage() {
       </main>
       {overview && (
         <nav className="cr-actions mg-actions">
-          <span>{emails.length} emails</span>
+          <span role="status">{approvedCount} of {emails.length} approved</span>
           <button
             className="btn cr-primary"
-            onClick={() =>
-              reviewItem(emails.find((e) => !e.approved_at) || currentEmail)
-            }
+            onClick={() => nextReview ? reviewItem(nextReview) : goToStep("Summary")}
           >
-            Start reviewing →
+            {nextReview
+              ? approvedCount || emails.some(hasNotes) ? "Review next email →" : "Start reviewing →"
+              : flowReady ? "Final sign-off →" : "View summary →"}
           </button>
         </nav>
       )}
@@ -1906,9 +1931,9 @@ export default function ReviewPage() {
             <button
               disabled={draftPending || submitting}
               className="btn btn-ghost"
-              onClick={() => goToStep("Summary")}
+              onClick={() => isFlow ? returnToMap() : goToStep("Summary")}
             >
-              Summary
+              {isFlow ? "Back to map" : "Summary"}
             </button>
           ) : (
             <button
@@ -1942,7 +1967,7 @@ export default function ReviewPage() {
               className="btn cr-primary"
               onClick={advance}
             >
-              Continue without approving →
+              {isFlow ? "Return to map" : "Continue without approving →"}
             </button>
           ) : (
             <button
@@ -1961,7 +1986,7 @@ export default function ReviewPage() {
             >
               {design && hasSubject
                 ? "Looks good →"
-                : "Mark ready & continue →"}
+                : isFlow ? "Approve email ✓" : "Mark ready & continue →"}
             </button>
           )}
         </nav>
