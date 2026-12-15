@@ -1,5 +1,7 @@
 "use client";
 
+import {Planner} from "@/components/forecast/Planner";
+import type {PlanFields} from "@/lib/forecast-planner";
 import Link from "next/link";
 import { Crumbs } from "@/components/Crumbs";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -57,7 +59,7 @@ import {
 import { DAILY_CAPACITY_HOURS } from "@/lib/forecast-capacity";
 import { addWeeks, currentWeek, isCurrentWeek, weekLabel } from "@/lib/week";
 
-type Task = {
+type Task = PlanFields & {
   id: string;
   person: string;
   task_date: string;
@@ -81,6 +83,9 @@ type Task = {
 };
 
 type Data = {
+  person: string;
+  canPlanEmail: boolean;
+  clientLogs: Array<{date:string;client:string;hours:number}>;
   label: string;
   week: string;
   tasks: Task[];
@@ -1157,6 +1162,7 @@ function fitTaskNotes(el: HTMLTextAreaElement | null) {
 }
 
 function ListColumnHeaders({ look }: { look: ForecastLook }) {
+  const planActions = useRef<((task: Task) => void) | null>(null);
   const taskFirst = look === "pages";
   return (
     <div className="ops-list-head" aria-hidden="true">
@@ -1265,10 +1271,12 @@ function TrackedWeekBar({
 }
 
 function TrackedDayBars({
+  today,
   days,
   loggedByDate,
   syncByDate,
 }: {
+  today: string;
   days: string[];
   loggedByDate: Record<string, number>;
   syncByDate: Record<string, ForecastSyncDayHours>;
@@ -1298,6 +1306,7 @@ function TrackedDayBars({
         return (
           <div
             key={date}
+            aria-current={date === today ? "date" : undefined}
             className={`fc-tracked fc-tracked-day ${over ? "is-over" : full ? "is-full" : ""}`}
           >
             <div className="fc-tracked-head">
@@ -2275,7 +2284,7 @@ export default function PersonForecastPage() {
     if (!task) return;
     const nextTime =
       startTime === undefined ? task.start_time || "" : parseTimeInput(startTime ?? "");
-    if (task.task_date === date && nextTime === (task.start_time || "")) return;
+    if (task.task_date === date && nextTime === (task.start_time || "")) return true;
 
     setData((d) =>
       d
@@ -2296,11 +2305,12 @@ export default function PersonForecastPage() {
     });
     if (!res.ok) {
       setError("Could not move that task.");
-      load(week, { silent: true });
-      return;
+      await load(week, { silent: true });
+      return false;
     }
     setError("");
-    load(week, { silent: true });
+    await load(week, { silent: true });
+    return true;
   }
 
   /**
@@ -3375,6 +3385,7 @@ export default function PersonForecastPage() {
     load(week, { silent: true });
   }
 
+  const planActions = useRef<((task: Task) => void) | null>(null);
   const taskFirst = look === "pages";
 
   // Not a nested component: those remount on every parent render (the running
@@ -3422,6 +3433,7 @@ export default function PersonForecastPage() {
               onChange={() => toggleCompleted(t)}
               aria-label="Mark complete"
             />
+            {!t.completed && t.importance==="high" && <span className="fp-flag" title="High priority" aria-label="High priority">⚑</span>}
             {taskFirst ? notesField : clientField}
           </div>
           {taskFirst ? clientField : notesField}
@@ -3450,6 +3462,7 @@ export default function PersonForecastPage() {
               }
             />
             <MoveMenu task={t} />
+            <button type="button" className="fp-options" title="Priority, deadline, focus and duplicate" aria-label={"Task options for "+t.notes} onClick={()=>planActions.current?.(t)}>•••</button>
             <button
               className="ops-row-remove"
               aria-label="Remove task"
@@ -3604,6 +3617,7 @@ export default function PersonForecastPage() {
               </select>
             </label>
             <div className="fc-look-tools">
+
             <button
               type="button"
               className="btn btn-ghost btn-sm"
@@ -3675,7 +3689,7 @@ export default function PersonForecastPage() {
         </div>
 
         {!loading && data ? (
-          <>
+          <section className="fp-hours" aria-label="Tracked hours">
             <TrackedWeekBar
               loggedHours={gauge.loggedHours}
               capacity={gauge.capacity}
@@ -3684,11 +3698,12 @@ export default function PersonForecastPage() {
               internalHours={(data.syncTrackedHours || 0) > 0 ? data.syncInternalHours || 0 : 0}
             />
             <TrackedDayBars
+              today={today}
               days={days}
               loggedByDate={data.loggedByDate || {}}
               syncByDate={data.syncByDate || {}}
             />
-          </>
+          </section>
         ) : null}
 
         {error ? <p className="error" style={{ marginBottom: 16 }}>{error}</p> : null}
@@ -3813,6 +3828,12 @@ export default function PersonForecastPage() {
           </div>
         ) : null}
 
+            {data && data.person===person && data.week===week && <Planner<Task> actions={planActions} isToday={view==="today"} key={person+week} person={person} week={week} today={today}
+            tasks={data.tasks} now={nowMs} sync={data.syncItems||[]} logs={data.clientLogs||[]} clients={pickerClients}
+            canEmail={data.canPlanEmail} refresh={async w=>{if(w===week)await load(w,{silent:true});else setWeek(w)}}
+            move={async (id,date)=>{if(!await moveTask(id,date)) throw new Error("Could not move that task.")}} timer={toggleTimer} complete={toggleCompleted}
+            log={task=>{setLogAskMode("manual");setLogDates(d=>({...d,[task.id]:task.task_date}));setLogAsk(task.id)}}
+/>}
         {loading ? (
           <p className="muted">Loading...</p>
         ) : view === "today" ? (

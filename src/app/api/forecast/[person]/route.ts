@@ -1,3 +1,5 @@
+import {canPlanEmail} from "@/lib/forecast-planner";
+import {plannerFields,loggedClients} from "@/lib/forecast-work";
 import { asPerson, hasConnection, listProjectTodolists } from "@/lib/basecamp";
 import { NextResponse } from "next/server";
 import { isForecastAuthenticated, sessionUserSlug } from "@/lib/auth";
@@ -61,11 +63,14 @@ export async function GET(request: Request, { params }: Params) {
   // count them twice, because the week gauge already adds syncTrackedHours.
   const loggedByDate = loggedHoursByDate(person, week, addWeeks(week, 1));
   const self = await sessionUserSlug();
+  const fields = plannerFields(person, week);
   return NextResponse.json({
     person,
     label: personLabel(person),
     week,
-    tasks,
+    tasks: tasks.map(task => ({...task,...fields.get(task.id)})),
+    canPlanEmail: canPlanEmail(self, person),
+    clientLogs: loggedClients(person, week),
     hours,
     loggedByDate,
     syncItems: forecastSyncItemsForPerson(person, week),

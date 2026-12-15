@@ -1916,6 +1916,15 @@ export function getDb(): Database.Database {
 
     CREATE INDEX IF NOT EXISTS idx_forecast_person_date ON forecast_tasks(person, task_date);
 
+    CREATE TABLE IF NOT EXISTS forecast_planning (
+      task_id TEXT PRIMARY KEY REFERENCES forecast_tasks(id) ON DELETE CASCADE,
+      importance TEXT NOT NULL DEFAULT 'medium',
+      deadline TEXT NOT NULL DEFAULT '',
+      cadence TEXT NOT NULL DEFAULT 'once',
+      hub_key TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS forecast_planning_hub ON forecast_planning(hub_key);
+
     CREATE TABLE IF NOT EXISTS forecast_subtasks (
       id TEXT PRIMARY KEY,
       task_id TEXT NOT NULL,
