@@ -1750,7 +1750,8 @@ export function markApproved(
   campaignId: string,
   approvedBy?: string | null,
   approvedChannel: "client" | "internal" = "client",
-  approverSlug?: string | null
+  approverSlug?: string | null,
+  preserveSignedItems = false
 ): Campaign | null {
   const existing = getCampaignById(campaignId);
   if (!existing) return null;
@@ -1761,9 +1762,10 @@ export function markApproved(
   const ts = nowIso();
   getDb()
     .prepare(
-      `UPDATE campaign_emails SET approved_at = ?, approved_by = ?, approved_channel = ? WHERE campaign_id = ?`
+      `UPDATE campaign_emails SET approved_at = ?, approved_by = ?, approved_channel = ? WHERE campaign_id = ?
+       AND (? = 0 OR approved_at IS NULL OR approved_channel IS NOT ?)`
     )
-    .run(ts, approvedBy ?? null, approvedChannel, campaignId);
+    .run(ts, approvedBy ?? null, approvedChannel, campaignId, preserveSignedItems ? 1 : 0, approvedChannel);
   const updated = updateCampaign(campaignId, {
     status: "approved",
     approvedAt: ts,

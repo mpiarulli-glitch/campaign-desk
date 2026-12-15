@@ -182,6 +182,7 @@ export function defaultConditionLabel(kind: ConditionKind): string {
 }
 
 export type AutomationEmail = {
+  reviewReady?: boolean;
   id: string;
   title: string;
   kind?: string | null;

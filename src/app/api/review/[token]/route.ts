@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { getDb } from "@/lib/db";
 import { NextResponse } from "next/server";
 import {
   addComment,
@@ -145,6 +147,17 @@ function externalReviewBlock(campaignId: string): string | null {
   );
 }
 
+// Sign only the copy, subject and timing the reviewer actually saw.
+// The digest contains no comments or internal approval metadata.
+function reviewDigest(c: Campaign, email: ReturnType<typeof listEmailsWithSubjects>[number], send: string | null, steps: ReturnType<typeof listFlowSteps>) {
+  return createHash("sha256").update(JSON.stringify([
+    c.presentation, c.trigger_label, c.trigger_kind, c.trigger_form_format, c.trigger_form_html,
+    c.trigger_form_media_url, steps, email.id, email.title, email.html_content, email.kind,
+    email.media_url, email.delay_ms, clientReviewVariantFields(email), email.chosen_subject_id,
+    email.subjects.map(s=>[s.id,s.subject,s.preview_text]),send
+  ])).digest("hex");
+}
+
 export async function GET(request: Request, { params }: Params) {
   const { token } = await params;
   const match = getCampaignByAnyToken(token);
@@ -173,8 +186,10 @@ export async function GET(request: Request, { params }: Params) {
   const plannedSend = new Map(
     (publicSendScheduleForToken(token) || []).map((row) => [row.id, row.scheduledSendAt])
   );
+  const steps = fresh.presentation === "automation" ? ensureAutomationFlow(fresh.id) : [];
   const emails = listEmailsWithSubjects(fresh.id).map((e) => ({
     id: e.id,
+    reviewDigest: reviewDigest(fresh,e,plannedSend.get(e.id)??null,steps),
     title: e.title,
     html_content: e.html_content,
     kind: e.kind,
@@ -201,9 +216,7 @@ export async function GET(request: Request, { params }: Params) {
     scheduled_send_at: plannedSend.get(e.id) ?? null,
     ...clientReviewVariantFields(e),
   }));
-  if (fresh.presentation === "automation") {
-    ensureAutomationFlow(fresh.id);
-  }
+
 
   const variantParam = new URL(request.url).searchParams.get("variant");
   const variant =
@@ -253,6 +266,51 @@ export async function POST(request: Request, { params }: Params) {
   const body = await request.json().catch(() => ({}));
 
   const approvedChannel = approvalChannelForReview(channel);
+
+  const automation = campaign.presentation === "automation";
+  const commentChannel = channel === "external" ? channel : undefined;
+  if (automation && (body.approveEmail || body.markApproved)) {
+    return NextResponse.json({error:"Please refresh to sign the complete automation."},{status:409});
+  }
+
+  if (body.signReview !== undefined) {
+    const name = typeof body.approverName === "string" ? body.approverName.trim() : "";
+    const selected = body.signReview;
+    if (!isFullName(name) || !Array.isArray(selected) || !selected.length ||
+        selected.some(item => typeof item?.id !== "string" || typeof item.digest !== "string") ||
+        new Set(selected.map(item => item.id)).size !== selected.length) {
+      return NextResponse.json({error:"Check the selected emails and your full name."},{status:400});
+    }
+    const actor = approvedChannel === "internal" ? await feedbackAuthorSlug(name) : null;
+    const outcome = getDb().transaction(() => {
+      const current = getCampaignById(campaign.id);
+      if (!current || !reviewAcceptsViewerAction(current,channel) || current.presentation!==campaign.presentation)
+        return "The review changed. Please refresh.";
+      const all = listEmailsWithSubjects(current.id);
+      const steps = automation ? listFlowSteps(current.id) : [];
+      const sends = new Map((publicSendScheduleForToken(token)||[]).map(row=>[row.id,row.scheduledSendAt]));
+      if (automation && (selected.length!==all.length || countOpenComments(current.id,undefined,commentChannel)))
+        return "Every automation email must be ready and all feedback resolved.";
+      for (const item of selected) {
+        const email = all.find(e=>e.id===item.id);
+        if (!email || (!automation && email.approved_at && email.approved_channel===approvedChannel) ||
+            countOpenComments(current.id,item.id,commentChannel) ||
+            (email.subjects.length>1 && !email.subjects.some(s=>s.id===email.chosen_subject_id)) ||
+            item.digest !== reviewDigest(current,email,sends.get(item.id)??null,steps))
+          return "An email changed or has open feedback. Refresh and review the latest version.";
+      }
+      const complete = all.every(e=>selected.some(item=>item.id===e.id) || (e.approved_at && e.approved_channel===approvedChannel));
+      if (complete) {
+        markApproved(current.id,name,approvedChannel,actor,!automation);
+      } else {
+        for (const item of selected) setEmailApproved(item.id,true,name,approvedChannel);
+      }
+      return complete;
+    })();
+    if (typeof outcome==="string") return NextResponse.json({error:outcome},{status:409});
+    if (outcome) await syncCampaignDeliverablesCard(campaign.id,"approved");
+    return NextResponse.json({allApproved:outcome});
+  }
 
   if (body.markApproved === true) {
     if (!reviewAcceptsViewerAction(campaign, channel)) {

@@ -385,3 +385,69 @@
   color: var(--accent-ink);
   font-weight: 550;
 }
+.mg-row span {
+  text-align: left;
+  flex: 1;
+  min-width: 145px;
+}
+.mg-row small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-weight: 400;
+  line-height: 1.4;
+}
+.review-page .mg-sign {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 0;
+  border-radius: 12px;
+  font-size: 15px;
+  padding: 14px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.review-page .mg-sign:disabled {
+  opacity: 0.5;
+}
+.mg-guide li {
+  line-height: 1.25;
+}
+.mg-choice {
+  position: relative;
+}
+.mg-choice .mg-row {
+  width: 100%;
+  text-align: left;
+}
+.mg-choice:has(.mg-remove) .mg-row {
+  padding-bottom: 34px;
+}
+.mg-remove {
+  position: absolute;
+  bottom: 5px;
+  right: 8px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  border: none;
+  cursor: pointer;
+  padding: 5px 8px;
+  text-decoration: underline;
+}
+.review-page .am-email:not(.is-approved) {
+  --node-accent: var(--accent);
+  background: var(--bg-elevated);
+}
+.review-page .am-email:not(.is-approved) .am-glyph {
+  background: var(--accent-wash);
+  color: var(--accent-ink);
+}
+.review-page .subject-option.chosen {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+}
+.review-page .subject-option.chosen .subject-radio {
+  color: var(--accent-ink);
+}

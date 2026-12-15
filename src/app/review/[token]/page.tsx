@@ -25,7 +25,13 @@ import {
   type AssetKind,
   type BodyFormat,
 } from "@/lib/asset-kinds";
-import { coercePresentation, type FlowStepRecord } from "@/lib/automation-map";
+import {
+  buildAutomationTree,
+  delayLabel,
+  type FlowTreeNode,
+  coercePresentation,
+  type FlowStepRecord,
+} from "@/lib/automation-map";
 import { isCopyQuote } from "@/lib/copy-quote";
 import { AbVariantBar } from "@/components/AbVariantBar";
 import { abSplitNote, emailIsAb } from "@/lib/ab-test";
@@ -143,6 +149,7 @@ type SubjectOption = {
 };
 
 type EmailItem = {
+  reviewDigest: string;
   id: string;
   title: string;
   html_content: string;
@@ -213,7 +220,9 @@ export default function ReviewPage() {
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
-  const [stage, setStage] = useState("Design");
+  const [stage, setStage] = useState("Start");
+  const [ready, setReady] = useState<Record<string, string>>({});
+  const [signature, setSignature] = useState("");
   const [reviewed, setReviewed] = useState<string[]>([]);
   const [savingChoice, setSavingChoice] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -223,7 +232,7 @@ export default function ReviewPage() {
     if (!text) return;
     setReplyingId(commentId);
     const name = authorName.trim() || "Reviewer";
-    localStorage.setItem("cd_reviewer_name", name);
+    if (!guided) localStorage.setItem("cd_reviewer_name", name);
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -458,7 +467,7 @@ export default function ReviewPage() {
     setError("");
     setMessage("");
     try {
-      localStorage.setItem("cd_reviewer_name", name);
+      if (!guided) localStorage.setItem("cd_reviewer_name", name);
       const res = await fetch(`/api/review/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -485,7 +494,6 @@ export default function ReviewPage() {
           `${noun.charAt(0).toUpperCase() + noun.slice(1)} approved.`,
       );
       await load(emailId, { silent: true });
-      if (guided) advance();
     } catch {
       setError("Could not confirm approval. Refresh to check its status.");
     } finally {
@@ -506,8 +514,8 @@ export default function ReviewPage() {
       return;
     }
 
-    const name = authorName.trim() || "Reviewer";
-    localStorage.setItem("cd_reviewer_name", name);
+    const name = guided ? "Reviewer" : authorName.trim() || "Reviewer";
+    if (!guided) localStorage.setItem("cd_reviewer_name", name);
 
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
@@ -516,7 +524,9 @@ export default function ReviewPage() {
         authorName: name,
         body:
           guided && stage === "Schedule"
-            ? "Suggested send time (Pacific) — " + body
+            ? (isFlow
+                ? "Suggested automation delay — "
+                : "Suggested send time (Pacific) — ") + body
             : body,
         type: "general",
         emailId: activeEmail.id,
@@ -543,7 +553,10 @@ export default function ReviewPage() {
     setRequesting(false);
     setMode("general");
     setFormMessage("Feedback sent. The team can now review your note.");
-    if (guided) goToStep("Design");
+    if (guided) {
+      setReady((prev) => ({ ...prev, [activeEmail.id]: "" }));
+      goToStep("Design");
+    }
     load(activeEmail.id, { silent: true });
   }
 
@@ -553,8 +566,10 @@ export default function ReviewPage() {
     if (!activeEmail) return false;
     setFormError("");
     setFormMessage("");
-    localStorage.setItem("cd_reviewer_name", payload.authorName);
-    setAuthorName(payload.authorName);
+    if (!guided) {
+      localStorage.setItem("cd_reviewer_name", payload.authorName);
+      setAuthorName(payload.authorName);
+    }
 
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
@@ -581,7 +596,10 @@ export default function ReviewPage() {
     setRequesting(false);
     setMode("general");
     setFormMessage("Feedback sent. The team can now review your note.");
-    if (guided) goToStep("Design");
+    if (guided) {
+      setReady((prev) => ({ ...prev, [activeEmail.id]: "" }));
+      goToStep("Design");
+    }
     setReplyNoteId(null);
     load(activeEmail.id, { silent: true });
     return true;
@@ -648,7 +666,7 @@ export default function ReviewPage() {
     setApproving(true);
     setError("");
     setMessage("");
-    localStorage.setItem("cd_reviewer_name", name);
+    if (!guided) localStorage.setItem("cd_reviewer_name", name);
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -708,8 +726,7 @@ export default function ReviewPage() {
   const landingPreview = isLandingPageAsset(activeEmail);
   const landingUrl = landingPreview ? landingPreviewUrl(activeEmail) : null;
   const itemNoun = kindNoun(activeEmail.kind ?? "email");
-  const isAutomation =
-    coercePresentation(campaign.presentation) === "automation";
+  const isFlow = coercePresentation(campaign.presentation) === "automation";
   const approvalChannel = approvalChannelForAssets(emails.map((e) => e.kind));
   const isBlogReview = approvalChannel === "blog";
   const approveCta = clientApproveCta(approvalChannel, emails.length);
@@ -728,13 +745,44 @@ export default function ReviewPage() {
     approverName: authorName,
   });
 
-  const guided =
-    !isAutomation && emails.every((e) => (e.kind ?? "email") === "email");
+  const guided = isFlow || emails.every((e) => (e.kind ?? "email") === "email");
+  const isAutomation = isFlow && locked;
+  const overview = isFlow && !locked && stage === "Start";
+  const summary = stage === "Summary";
+  const tree = buildAutomationTree({
+    triggerKind: campaign.trigger_kind,
+    triggerLabel: campaign.trigger_label,
+    emails,
+    steps: flow,
+  });
+  const timings = new Map<string, string[]>();
+  function visit(nodes: FlowTreeNode[], path: string[] = []) {
+    for (const node of nodes) {
+      if (node.type === "condition") {
+        visit(node.yes, [...path, node.label + " · Yes"]);
+        visit(node.no, [...path, node.label + " · No"]);
+      } else if (node.type === "email") {
+        const label = node.atMs
+          ? delayLabel(node.atMs) + " after trigger"
+          : "Immediately after trigger";
+        timings.set(node.emailId, [
+          ...(timings.get(node.emailId) || []),
+          [...path, label].join(" · "),
+        ]);
+      }
+    }
+  }
+  if (isFlow) visit(tree.nodes);
+  const timing = (e: EmailItem) =>
+    isFlow
+      ? timings.get(e.id)?.join(" / ") || "Check the flow map"
+      : e.scheduled_send_at
+        ? formatPacificSend(e.scheduled_send_at) + " Pacific time"
+        : "Send time pending";
   const stages = [
     "Design",
-    ...(activeEmail.subjects?.length ? ["Subject"] : []),
-    "Schedule",
-    "Approval",
+    isFlow ? "Subject & delay" : "Subject & schedule",
+    "Sign-off",
   ];
   const currentEmail = activeEmail;
   const chosenSubject =
@@ -751,7 +799,62 @@ export default function ReviewPage() {
     comments.some((c) => c.email_id === e.id && !c.resolved);
   const pendingFeedback = hasNotes(activeEmail) || !!formMessage;
   const draftPending = !!body.trim() || images.length > 0;
-  const design = !guided || stage === "Design" || locked;
+  const design = !guided || stage === "Design" || stage === "Start" || locked;
+  const isReady = (e: EmailItem) =>
+    !!ready[e.id] &&
+    ready[e.id] === e.reviewDigest &&
+    !hasNotes(e) &&
+    !e.approved_at;
+  const signing = emails.filter(isReady);
+  const flowReady =
+    emails.every(
+      (e) =>
+        !hasNotes(e) && (isReady(e) || !!e.approved_at) && timings.has(e.id),
+    ) && !comments.some((c) => !c.resolved);
+  const canSign = isFlow ? flowReady : signing.length > 0;
+  async function signReview() {
+    if (!canSign || !isFullName(signature) || approving) return;
+    setApproving(true);
+    setError("");
+    setMessage("");
+    try {
+      const selected = isFlow ? emails : signing;
+      const res = await fetch("/api/review/" + token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          approverName: signature.trim(),
+          signReview: selected.map((e) => ({
+            id: e.id,
+            digest: e.reviewDigest,
+          })),
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        setError(result.error || "Could not confirm approval.");
+        return;
+      }
+      setReady({});
+      setSignature("");
+      await load(currentEmail.id, { silent: true });
+      if (!result.allApproved)
+        setMessage(
+          "Approval received. Emails with feedback or pending review stay open.",
+        );
+    } catch {
+      setError(
+        "Could not confirm approval. Refresh to check the latest status.",
+      );
+    } finally {
+      setApproving(false);
+    }
+  }
+  function reviewItem(e: EmailItem) {
+    if (approving || !selectEmail(e.id)) return;
+    setReviewed((prev) => prev.filter((id) => id !== e.id));
+    goToStep("Design");
+  }
   function goToStep(step: string) {
     setStage(step);
     setMode("general");
@@ -763,14 +866,22 @@ export default function ReviewPage() {
     );
   }
   function advance() {
+    if (!pendingFeedback && !currentEmail.approved_at && stage === "Schedule") {
+      setReady((prev) => ({
+        ...prev,
+        [currentEmail.id]: currentEmail.reviewDigest,
+      }));
+    }
     const visited = [...reviewed, currentEmail.id];
     setReviewed(visited);
-    const next = emails.find((e) => !visited.includes(e.id) && !e.approved_at);
+    const next = emails.find(
+      (e) => !visited.includes(e.id) && !e.approved_at && !isReady(e),
+    );
     if (next) {
       if (selectEmail(next.id)) goToStep("Design");
     } else goToStep("Summary");
   }
-  function feedback(schedule = false) {
+  function feedback() {
     setMode("general");
     setRequesting(true);
     reveal("body");
@@ -843,9 +954,7 @@ export default function ReviewPage() {
             </div>
           )}
           <div>
-            <p className="eyebrow">
-              {isAutomation ? "Automation review" : "Review"}
-            </p>
+            <p className="eyebrow">{isFlow ? "Automation review" : "Review"}</p>
             <h1 className="h1">{campaign.title}</h1>
           </div>
           {locked ? (
@@ -875,7 +984,7 @@ export default function ReviewPage() {
           ) : null}
         </div>
 
-        {guided && !locked && stage !== "Summary" && (
+        {guided && !locked && !overview && !summary && (
           <section className="mg-guide">
             <div className="mg-title">
               <span>
@@ -887,8 +996,8 @@ export default function ReviewPage() {
               {stages.map((label, i) => (
                 <li
                   key={label}
-                  aria-current={label === stage ? "step" : undefined}
-                  className={i <= stages.indexOf(stage) ? "passed" : ""}
+                  aria-current={i === (design ? 0 : 1) ? "step" : undefined}
+                  className={i <= (design ? 0 : 1) ? "passed" : ""}
                 >
                   {label}
                 </li>
@@ -949,70 +1058,16 @@ export default function ReviewPage() {
             )}
           </section>
         )}
-        {guided && (locked || stage === "Summary") && (
+        {overview && (
           <section className="mg-guide">
-            <h2 className="h2">Review summary</h2>
-            {emails.map((e) => (
-              <button
-                key={e.id}
-                className="mg-row"
-                onClick={() => {
-                  if (selectEmail(e.id)) {
-                    goToStep("Design");
-                    reveal("review-item");
-                  }
-                }}
-              >
-                <span>{e.title}</span>
-                <strong>
-                  {e.approved_at || locked
-                    ? "Approved"
-                    : hasNotes(e)
-                      ? "Feedback sent"
-                      : "Pending"}{" "}
-                  ›
-                </strong>
-              </button>
-            ))}
-          </section>
-        )}
-        {guided && !locked && stage === "Schedule" && (
-          <section className="mg-guide">
-            <h2 className="h2">
-              {plannedTime ? "Does this send time work?" : "Send time pending"}
-            </h2>
+            <h2 className="h2">Review the sequence</h2>
             <p>
-              {plannedTime
-                ? plannedTime + " Pacific time"
-                : "The team hasn’t set a send time. You can approve the content alone."}
+              Check the trigger and timing below. Review each email, then sign
+              once for the entire automation.
             </p>
-            <button className="cr-back" onClick={() => feedback(true)}>
-              {plannedTime ? "Suggest another time" : "Suggest a time"}
-            </button>
           </section>
         )}
-        {guided && !locked && stage === "Approval" && (
-          <section className="mg-guide">
-            <h2 className="h2">Approve this email?</h2>
-            <p>{activeEmail.title}</p>
-            {chosenSubject && <p>Subject · {chosenSubject.subject}</p>}
-            <p>
-              {plannedTime
-                ? plannedTime + " Pacific time"
-                : "Content only · Send time pending"}
-            </p>
-            <label className="field">
-              First and last name
-              <input
-                autoComplete="name"
-                value={authorName}
-                onChange={(e) => setAuthorName(e.target.value)}
-              />
-            </label>
-          </section>
-        )}
-
-        {isAutomation ? (
+        {isFlow && (overview || summary || locked) ? (
           <div className="card card-pad am-map-card">
             <AutomationMap
               triggerLabel={campaign.trigger_label}
@@ -1028,6 +1083,7 @@ export default function ReviewPage() {
                 approved_at: email.approved_at,
                 open_comments: email.open_comments,
                 purpose: email.purpose,
+                reviewReady: isReady(email),
                 subject:
                   email.subjects?.find((s) => s.id === email.chosen_subject_id)
                     ?.subject ||
@@ -1039,6 +1095,11 @@ export default function ReviewPage() {
               previewHint
               onSelectStep={(_stepId, emailId) => {
                 if (!emailId) return;
+                if (!locked) {
+                  const item = emails.find((e) => e.id === emailId);
+                  if (item) reviewItem(item);
+                  return;
+                }
                 if (!selectEmail(emailId)) return;
                 setPreviewOpen(true);
               }}
@@ -1046,7 +1107,130 @@ export default function ReviewPage() {
           </div>
         ) : null}
 
-        {(isAutomation && !previewOpen) ||
+        {guided && (locked || summary) && (
+          <section className="mg-guide">
+            <h2 className="h2">
+              {locked
+                ? "Review summary"
+                : isFlow
+                  ? "Automation sign-off"
+                  : "Final review"}
+            </h2>
+            {!locked && (
+              <p>
+                {isFlow
+                  ? "All emails, the trigger and the delays are approved together."
+                  : "Only emails marked ready will be approved. Select a row to review it again."}
+              </p>
+            )}
+            {emails.map((e) => (
+              <div key={e.id} className="mg-choice">
+                <button
+                  disabled={approving}
+                  className="mg-row"
+                  onClick={() => {
+                    if (locked) {
+                      selectEmail(e.id);
+                      if (isFlow) setPreviewOpen(true);
+                      reveal("review-item");
+                    } else reviewItem(e);
+                  }}
+                >
+                  <span>
+                    {e.title}
+                    <small>
+                      {
+                        (e.subjects?.length === 1
+                          ? e.subjects[0]
+                          : e.subjects?.find(
+                              (s) => s.id === e.chosen_subject_id,
+                            )
+                        )?.subject
+                      }
+                    </small>
+                    <small>{timing(e)}</small>
+                  </span>
+                  <strong>
+                    {e.approved_at || locked
+                      ? "Approved"
+                      : hasNotes(e)
+                        ? "Feedback sent"
+                        : isReady(e)
+                          ? "Ready"
+                          : "Pending"}{" "}
+                    ›
+                  </strong>
+                </button>
+                {isReady(e) && !locked && (
+                  <button
+                    className="mg-remove"
+                    disabled={approving}
+                    aria-label={"Remove " + e.title + " from sign-off"}
+                    onClick={() =>
+                      setReady((prev) => ({ ...prev, [e.id]: "" }))
+                    }
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))}
+            {!locked && !canSign && (
+              <p role="status">
+                {isFlow
+                  ? "Approval is on hold until every email is reviewed and all feedback is resolved."
+                  : "Nothing is ready to sign yet. Select an email to review it."}
+              </p>
+            )}
+            {!locked && canSign && (
+              <>
+                <label className="field">
+                  First and last name
+                  <input
+                    placeholder="Your full name"
+                    autoComplete="name"
+                    disabled={approving}
+                    value={signature}
+                    onChange={(e) => setSignature(e.target.value)}
+                  />
+                </label>
+                <button
+                  className="btn mg-sign"
+                  disabled={approving || !isFullName(signature)}
+                  onClick={signReview}
+                >
+                  {approving
+                    ? "Signing…"
+                    : isFlow
+                      ? "Approve automation"
+                      : "Approve " +
+                        signing.length +
+                        (signing.length === 1 ? " email" : " emails") +
+                        " & finish"}
+                </button>
+              </>
+            )}
+          </section>
+        )}
+        {guided && !locked && stage === "Schedule" && (
+          <section className="mg-guide">
+            <h2 className="h2">
+              {isFlow
+                ? "Confirm the delay"
+                : plannedTime
+                  ? "Confirm the send time"
+                  : "Send time pending"}
+            </h2>
+            {isFlow && <p>Trigger · {tree.trigger.label}</p>}
+            <p>{timing(activeEmail)}</p>
+            {!isFlow && !plannedTime && <p>You’re reviewing content only.</p>}
+            <button className="cr-back" onClick={() => feedback()}>
+              {isFlow ? "Suggest a different delay" : "Suggest a send time"}
+            </button>
+          </section>
+        )}
+        {overview ||
+        (isAutomation && !previewOpen) ||
         (guided && stage === "Summary" && !locked) ? null : (
           <div
             className={
@@ -1173,8 +1357,8 @@ export default function ReviewPage() {
                         activePinId={activePinId}
                         pinMode={mode === "pin" && !locked}
                         onSelectPin={setActivePinId}
-                        authorName={authorName}
-                        onAuthorNameChange={setAuthorName}
+                        authorName={guided ? "" : authorName}
+                        onAuthorNameChange={guided ? undefined : setAuthorName}
                         onSubmitInline={
                           locked || (guided && !!activeEmail.approved_at)
                             ? undefined
@@ -1197,7 +1381,7 @@ export default function ReviewPage() {
                       />
                     </>
                   )}
-                  {(!guided || locked || stage === "Subject") &&
+                  {(!guided || locked || stage === "Schedule") &&
                   kindUsesSubjects(activeEmail.kind ?? "email") &&
                   activeEmail.subjects &&
                   activeEmail.subjects.length > 0 ? (
@@ -1337,14 +1521,18 @@ export default function ReviewPage() {
                         )}
                         <h2 className="h2">
                           {guided && stage === "Schedule"
-                            ? "Suggest a send time"
+                            ? isFlow
+                              ? "Suggest a delay"
+                              : "Suggest a send time"
                             : "General feedback"}
                         </h2>
                         {guided && stage === "Schedule" ? (
                           <p className="rv-form-sub">
-                            Include the date and time in Pacific time. The team
-                            will review your suggestion before changing the
-                            schedule.
+                            {isFlow
+                              ? "Describe how long to wait."
+                              : "Include the date and time in Pacific time."}{" "}
+                            The team will review your suggestion before changing
+                            the schedule.
                           </p>
                         ) : (
                           <p className="rv-form-sub">
@@ -1356,19 +1544,21 @@ export default function ReviewPage() {
                         )}
                       </div>
 
-                      <div className="field">
-                        <label htmlFor="name">Your name</label>
-                        <input
-                          id="name"
-                          value={authorName}
-                          onChange={(e) => setAuthorName(e.target.value)}
-                          placeholder="First and last name"
-                          autoComplete="name"
-                        />
-                        <span className="rv-label-note">
-                          Used to sign comments and approval.
-                        </span>
-                      </div>
+                      {!guided && (
+                        <div className="field">
+                          <label htmlFor="name">Your name</label>
+                          <input
+                            id="name"
+                            value={authorName}
+                            onChange={(e) => setAuthorName(e.target.value)}
+                            placeholder="First and last name"
+                            autoComplete="name"
+                          />
+                          <span className="rv-label-note">
+                            Used to sign comments and approval.
+                          </span>
+                        </div>
+                      )}
 
                       <div className="field">
                         <label htmlFor="body">Comment</label>
@@ -1385,7 +1575,9 @@ export default function ReviewPage() {
                           onChange={(e) => setBody(e.target.value)}
                           placeholder={
                             guided && stage === "Schedule"
-                              ? "For example, December 22 at 10 am Pacific"
+                              ? isFlow
+                                ? "For example, wait two days after signup"
+                                : "For example, December 22 at 10 am Pacific"
                               : isBlogReview
                                 ? "Overall thoughts, headline, accuracy, tone..."
                                 : "Overall thoughts, tone, offer, CTA..."
@@ -1755,7 +1947,20 @@ export default function ReviewPage() {
           </p>
         ) : null}
       </main>
-      {guided && !locked && stage !== "Summary" && !requesting && (
+      {overview && (
+        <nav className="cr-actions mg-actions">
+          <span>{emails.length} emails</span>
+          <button
+            className="btn cr-primary"
+            onClick={() =>
+              reviewItem(emails.find((e) => !e.approved_at) || currentEmail)
+            }
+          >
+            Start reviewing →
+          </button>
+        </nav>
+      )}
+      {guided && !locked && !overview && !summary && !requesting && (
         <nav className="cr-actions mg-actions" aria-label="Email review">
           {design ? (
             <button
@@ -1769,7 +1974,7 @@ export default function ReviewPage() {
             <button
               className="btn btn-ghost"
               disabled={approving || savingChoice}
-              onClick={() => goToStep(stages[stages.indexOf(stage) - 1])}
+              onClick={() => goToStep("Design")}
             >
               Back
             </button>
@@ -1807,26 +2012,13 @@ export default function ReviewPage() {
                 submitting ||
                 savingChoice ||
                 mode === "pin" ||
-                (stage === "Subject" && !chosenSubject) ||
-                (stage === "Approval" && !isFullName(authorName))
+                (!design &&
+                  ((!!activeEmail.subjects?.length && !chosenSubject) ||
+                    (isFlow && !timings.has(activeEmail.id))))
               }
-              onClick={() =>
-                stage === "Approval"
-                  ? approveOneEmail(activeEmail.id)
-                  : goToStep(stages[stages.indexOf(stage) + 1])
-              }
+              onClick={() => (design ? goToStep("Schedule") : advance())}
             >
-              {stage === "Design"
-                ? "Looks good →"
-                : stage === "Subject"
-                  ? "Continue →"
-                  : stage === "Schedule"
-                    ? plannedTime
-                      ? "Confirm time →"
-                      : "Continue →"
-                    : approving
-                      ? "Approving…"
-                      : "Approve email"}
+              {design ? "Looks good →" : "Mark ready & continue →"}
             </button>
           )}
         </nav>

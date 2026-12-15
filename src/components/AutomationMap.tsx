@@ -723,7 +723,7 @@ function Step({
         <span className="am-glyph">{isSms ? <SmsGlyph /> : <MailGlyph />}</span>
         <div className="am-node-copy">
           <span className="am-kicker">
-            {email?.approved_at ? "Approved" : kindLabel(emailKind)}
+            {email?.approved_at ? "Approved" : email?.reviewReady ? "Ready for sign-off" : kindLabel(emailKind)}
             {email?.open_comments ? ` · ${email.open_comments} comments` : ""}
           </span>
           <strong>{email?.title || "Untitled email"}</strong>

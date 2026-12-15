@@ -124,6 +124,41 @@ test("internal vs client approval channels", async (t) => {
     assert.equal(campaigns.listDueApprovalThankYous().length, 0);
   });
 
+  async function choices(token:string) {
+    const view=await (await getToken(token)).json();
+    return view.emails.map((e:{id:string;reviewDigest:string})=>({id:e.id,digest:e.reviewDigest}));
+  }
+
+  await t.test("one signature signs only ready campaign items and rejects stale batches atomically",async()=>{
+    const c=campaign();
+    campaigns.addEmail({campaignId:c.id,title:"Follow-up",htmlContent:"<p>Two</p>"});
+    const selected=await choices(c.external_token);
+    const sign=(signReview:unknown, approverName="Taylor Green")=>postToken(c.external_token,{signReview,approverName});
+    assert.equal((await sign(selected,"Taylor")).status,400);
+    assert.equal((await sign([selected[0],{...selected[1],digest:"old"}])).status,409);
+    assert.ok(campaigns.listEmails(c.id).every(e=>!e.approved_at));
+    assert.equal((await sign([selected[0]])).status,200);
+    assert.deepEqual(campaigns.listEmails(c.id).map(e=>e.approved_by),["Taylor Green",null]);
+    assert.notEqual(campaigns.getCampaignById(c.id)?.status,"approved");
+    assert.equal((await sign([selected[1]],"Alex Rivera")).status,200);
+    assert.deepEqual(campaigns.listEmails(c.id).map(e=>e.approved_by),["Taylor Green","Alex Rivera"]);
+  });
+
+  await t.test("automation sign-off requires all items together with no unresolved feedback",async()=>{
+    const c=campaigns.createCampaign({presentation:"automation",title:"Welcome",clientName:"Cafe",htmlContent:"<p>Welcome</p>"});
+    campaigns.addEmail({campaignId:c.id,title:"Follow-up",htmlContent:"<p>Two</p>",delayMs:86400000});
+    const selected=await choices(c.external_token);
+    const sign=(signReview:unknown)=>postToken(c.external_token,{signReview,approverName:"Taylor Green"});
+    assert.equal((await sign([selected[0]])).status,409);
+    const note=await postToken(c.external_token,{emailId:selected[1].id,authorName:"Reviewer",body:"Change the offer"});
+    assert.equal(note.status,201);
+    assert.equal((await sign(selected)).status,409);
+    assert.ok(campaigns.listEmails(c.id).every(e=>!e.approved_at));
+    campaigns.resolveAllComments(c.id);
+    assert.equal((await sign(selected)).status,200);
+    assert.equal(campaigns.getCampaignById(c.id)?.status,"approved");
+  });
+
   await t.test("client must approve each email even after the whole package was approved internally", async () => {
     const created = campaign();
     campaigns.addEmail({ campaignId: created.id, title: "Follow-up", htmlContent: "<p>Welcome back</p>" });

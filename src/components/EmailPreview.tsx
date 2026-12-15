@@ -1295,12 +1295,12 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
                 {compose.quote.text}
               </blockquote>
             ) : null}
-            <input
+            {onAuthorNameChange && <input
               className="feedback-compose-name"
               value={authorName}
               onChange={(e) => onAuthorNameChange?.(e.target.value)}
               placeholder="Your name"
-            />
+            />}
             <textarea
               ref={composeTextRef}
               className="feedback-compose-body"
