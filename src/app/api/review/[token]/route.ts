@@ -147,14 +147,14 @@ function externalReviewBlock(campaignId: string): string | null {
   );
 }
 
-// Sign only the copy, subject and timing the reviewer actually saw.
+// Sign only the copy, subject and flow structure the reviewer actually saw.
 // The digest contains no comments or internal approval metadata.
-function reviewDigest(c: Campaign, email: ReturnType<typeof listEmailsWithSubjects>[number], send: string | null, steps: ReturnType<typeof listFlowSteps>) {
+function reviewDigest(c: Campaign, email: ReturnType<typeof listEmailsWithSubjects>[number], steps: ReturnType<typeof listFlowSteps>) {
   return createHash("sha256").update(JSON.stringify([
     c.presentation, c.trigger_label, c.trigger_kind, c.trigger_form_format, c.trigger_form_html,
-    c.trigger_form_media_url, steps, email.id, email.title, email.html_content, email.kind,
-    email.media_url, email.delay_ms, clientReviewVariantFields(email), email.chosen_subject_id,
-    email.subjects.map(s=>[s.id,s.subject,s.preview_text]),send
+    c.trigger_form_media_url, steps.map(s=>[s.id,s.parent_id,s.branch,s.step_type,s.email_id,s.condition_kind,s.condition_label]), email.id, email.title, email.html_content, email.kind,
+    email.media_url, clientReviewVariantFields(email), email.chosen_subject_id,
+    email.subjects.map(s=>[s.id,s.subject,s.preview_text])
   ])).digest("hex");
 }
 
@@ -189,7 +189,7 @@ export async function GET(request: Request, { params }: Params) {
   const steps = fresh.presentation === "automation" ? ensureAutomationFlow(fresh.id) : [];
   const emails = listEmailsWithSubjects(fresh.id).map((e) => ({
     id: e.id,
-    reviewDigest: reviewDigest(fresh,e,plannedSend.get(e.id)??null,steps),
+    reviewDigest: reviewDigest(fresh,e,steps),
     title: e.title,
     html_content: e.html_content,
     kind: e.kind,
@@ -288,7 +288,6 @@ export async function POST(request: Request, { params }: Params) {
         return "The review changed. Please refresh.";
       const all = listEmailsWithSubjects(current.id);
       const steps = automation ? listFlowSteps(current.id) : [];
-      const sends = new Map((publicSendScheduleForToken(token)||[]).map(row=>[row.id,row.scheduledSendAt]));
       if (automation && (selected.length!==all.length || countOpenComments(current.id,undefined,commentChannel)))
         return "Every automation email must be ready and all feedback resolved.";
       for (const item of selected) {
@@ -296,7 +295,7 @@ export async function POST(request: Request, { params }: Params) {
         if (!email || (!automation && email.approved_at && email.approved_channel===approvedChannel) ||
             countOpenComments(current.id,item.id,commentChannel) ||
             (email.subjects.length>1 && !email.subjects.some(s=>s.id===email.chosen_subject_id)) ||
-            item.digest !== reviewDigest(current,email,sends.get(item.id)??null,steps))
+            item.digest !== reviewDigest(current,email,steps))
           return "An email changed or has open feedback. Refresh and review the latest version.";
       }
       const complete = all.every(e=>selected.some(item=>item.id===e.id) || (e.approved_at && e.approved_channel===approvedChannel));
@@ -386,14 +385,12 @@ export async function POST(request: Request, { params }: Params) {
       return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
     // The guided preview must still match what the reviewer confirmed.
-    if ("reviewedSendAt" in body) {
-      const send = publicSendScheduleForToken(token)?.find(row => row.id === target.id);
+    if ("reviewedSubject" in body) {
       const email = listEmailsWithSubjects(campaign.id).find(row => row.id === target.id);
       const subject = email?.subjects.length === 1 ? email.subjects[0].id : email?.chosen_subject_id;
       if (!email || (email.subjects.length > 1 && !email.subjects.some(s => s.id === subject)) ||
-          (subject ?? null) !== body.reviewedSubject ||
-          (send?.scheduledSendAt ?? null) !== body.reviewedSendAt) {
-        return NextResponse.json({ error: "The subject or schedule changed. Refresh and review the latest email." }, { status: 409 });
+          (subject ?? null) !== body.reviewedSubject) {
+        return NextResponse.json({ error: "The subject changed. Refresh and review the latest email." }, { status: 409 });
       }
     }
     const { allApproved } = setEmailApproved(

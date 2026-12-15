@@ -6,7 +6,6 @@ type Item = {
   html_content_b?: string;
   media_url?: string | null;
   subjects?: { subject: string; preview_text: string }[];
-  scheduled_send_at?: string | null;
 };
 
 async function fingerprint(input: string) {
@@ -44,7 +43,6 @@ export function ReviewChanges({
       const fields = [
         ["design or copy", JSON.stringify([content, item.media_url])],
         ["subject or preview text", subjects],
-        ["send date", item.scheduled_send_at || ""],
       ];
       const current = await Promise.all(
         fields.map(([, value]) => fingerprint(value)),
@@ -68,7 +66,6 @@ export function ReviewChanges({
     variant,
     content,
     subjects,
-    item.scheduled_send_at,
     item.media_url,
   ]);
   return changes.length ? (

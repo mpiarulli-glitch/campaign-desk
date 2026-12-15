@@ -137,6 +137,7 @@ test("internal vs client approval channels", async (t) => {
     assert.equal((await sign(selected,"Taylor")).status,400);
     assert.equal((await sign([selected[0],{...selected[1],digest:"old"}])).status,409);
     assert.ok(campaigns.listEmails(c.id).every(e=>!e.approved_at));
+    getDb().prepare("UPDATE campaign_emails SET scheduled_send_at = ? WHERE id = ?").run("2026-12-18T17:00:00Z",selected[0].id);
     assert.equal((await sign([selected[0]])).status,200);
     assert.deepEqual(campaigns.listEmails(c.id).map(e=>e.approved_by),["Taylor Green",null]);
     assert.notEqual(campaigns.getCampaignById(c.id)?.status,"approved");
@@ -167,12 +168,12 @@ test("internal vs client approval channels", async (t) => {
     assert.equal(items.length, 2);
     const stale = await postToken(created.external_token, {
       approveEmail: items[0].id, approverName: "Katie Jones",
-      reviewedSubject: null, reviewedSendAt: "2026-12-18T17:00:00Z",
+      reviewedSubject: "outdated-subject",
     });
     assert.equal(stale.status, 409);
     for (const [index, item] of items.entries()) {
       const result = await postToken(created.external_token, {
-        approveEmail: item.id, reviewedSubject: null, reviewedSendAt: null,
+        approveEmail: item.id, reviewedSubject: null,
         approverName: "Katie Jones",
       });
       assert.equal(result.status, 200);

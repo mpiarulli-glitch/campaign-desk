@@ -27,7 +27,6 @@ import {
 } from "@/lib/asset-kinds";
 import {
   buildAutomationTree,
-  delayLabel,
   type FlowTreeNode,
   coercePresentation,
   type FlowStepRecord,
@@ -474,12 +473,6 @@ export default function ReviewPage() {
         body: JSON.stringify({
           approveEmail: emailId,
           approverName: name,
-          ...(guided
-            ? {
-                reviewedSendAt: activeEmail?.scheduled_send_at ?? null,
-                reviewedSubject: chosenSubject?.id ?? null,
-              }
-            : {}),
         }),
       });
 
@@ -522,12 +515,7 @@ export default function ReviewPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         authorName: name,
-        body:
-          guided && stage === "Schedule"
-            ? (isFlow
-                ? "Suggested automation delay — "
-                : "Suggested send time (Pacific) — ") + body
-            : body,
+        body,
         type: "general",
         emailId: activeEmail.id,
         variant: activeIsAb ? previewVariant : "a",
@@ -755,35 +743,24 @@ export default function ReviewPage() {
     emails,
     steps: flow,
   });
-  const timings = new Map<string, string[]>();
-  function visit(nodes: FlowTreeNode[], path: string[] = []) {
+  const flowItems = new Set<string>();
+  function visit(nodes: FlowTreeNode[]) {
     for (const node of nodes) {
       if (node.type === "condition") {
-        visit(node.yes, [...path, node.label + " · Yes"]);
-        visit(node.no, [...path, node.label + " · No"]);
+        visit(node.yes);
+        visit(node.no);
       } else if (node.type === "email") {
-        const label = node.atMs
-          ? delayLabel(node.atMs) + " after trigger"
-          : "Immediately after trigger";
-        timings.set(node.emailId, [
-          ...(timings.get(node.emailId) || []),
-          [...path, label].join(" · "),
-        ]);
+        flowItems.add(node.emailId);
       }
     }
   }
   if (isFlow) visit(tree.nodes);
-  const timing = (e: EmailItem) =>
-    isFlow
-      ? timings.get(e.id)?.join(" / ") || "Check the flow map"
-      : e.scheduled_send_at
-        ? formatPacificSend(e.scheduled_send_at) + " Pacific time"
-        : "Send time pending";
-  const stages = [
-    "Design",
-    isFlow ? "Subject & delay" : "Subject & schedule",
-    "Sign-off",
-  ];
+  const hasSubject =
+    !!activeEmail.subjects?.length &&
+    kindUsesSubjects(activeEmail.kind ?? "email");
+  const stages = hasSubject
+    ? ["Design", "Subject", "Sign-off"]
+    : ["Design", "Sign-off"];
   const currentEmail = activeEmail;
   const chosenSubject =
     activeEmail.subjects?.length === 1
@@ -791,9 +768,6 @@ export default function ReviewPage() {
       : activeEmail.subjects?.find(
           (s) => s.id === activeEmail.chosen_subject_id,
         );
-  const plannedTime = activeEmail.scheduled_send_at
-    ? formatPacificSend(activeEmail.scheduled_send_at)
-    : "";
   const hasNotes = (e: EmailItem) =>
     e.open_comments > 0 ||
     comments.some((c) => c.email_id === e.id && !c.resolved);
@@ -809,7 +783,7 @@ export default function ReviewPage() {
   const flowReady =
     emails.every(
       (e) =>
-        !hasNotes(e) && (isReady(e) || !!e.approved_at) && timings.has(e.id),
+        !hasNotes(e) && (isReady(e) || !!e.approved_at) && flowItems.has(e.id),
     ) && !comments.some((c) => !c.resolved);
   const canSign = isFlow ? flowReady : signing.length > 0;
   async function signReview() {
@@ -866,7 +840,11 @@ export default function ReviewPage() {
     );
   }
   function advance() {
-    if (!pendingFeedback && !currentEmail.approved_at && stage === "Schedule") {
+    if (
+      !pendingFeedback &&
+      !currentEmail.approved_at &&
+      (!hasSubject || stage === "Subject")
+    ) {
       setReady((prev) => ({
         ...prev,
         [currentEmail.id]: currentEmail.reviewDigest,
@@ -1062,8 +1040,8 @@ export default function ReviewPage() {
           <section className="mg-guide">
             <h2 className="h2">Review the sequence</h2>
             <p>
-              Check the trigger and timing below. Review each email, then sign
-              once for the entire automation.
+              Follow the map below. Review each email, then sign once for the
+              entire automation.
             </p>
           </section>
         )}
@@ -1119,8 +1097,8 @@ export default function ReviewPage() {
             {!locked && (
               <p>
                 {isFlow
-                  ? "All emails, the trigger and the delays are approved together."
-                  : "Only emails marked ready will be approved. Select a row to review it again."}
+                  ? "Sign once for the full email sequence. MEG manages timing."
+                  : "Only emails marked ready will be approved. MEG manages scheduling."}
               </p>
             )}
             {emails.map((e) => (
@@ -1148,7 +1126,6 @@ export default function ReviewPage() {
                         )?.subject
                       }
                     </small>
-                    <small>{timing(e)}</small>
                   </span>
                   <strong>
                     {e.approved_at || locked
@@ -1210,23 +1187,6 @@ export default function ReviewPage() {
                 </button>
               </>
             )}
-          </section>
-        )}
-        {guided && !locked && stage === "Schedule" && (
-          <section className="mg-guide">
-            <h2 className="h2">
-              {isFlow
-                ? "Confirm the delay"
-                : plannedTime
-                  ? "Confirm the send time"
-                  : "Send time pending"}
-            </h2>
-            {isFlow && <p>Trigger · {tree.trigger.label}</p>}
-            <p>{timing(activeEmail)}</p>
-            {!isFlow && !plannedTime && <p>You’re reviewing content only.</p>}
-            <button className="cr-back" onClick={() => feedback()}>
-              {isFlow ? "Suggest a different delay" : "Suggest a send time"}
-            </button>
           </section>
         )}
         {overview ||
@@ -1381,7 +1341,7 @@ export default function ReviewPage() {
                       />
                     </>
                   )}
-                  {(!guided || locked || stage === "Schedule") &&
+                  {(!guided || locked || stage === "Subject") &&
                   kindUsesSubjects(activeEmail.kind ?? "email") &&
                   activeEmail.subjects &&
                   activeEmail.subjects.length > 0 ? (
@@ -1519,29 +1479,13 @@ export default function ReviewPage() {
                             ← Back to preview
                           </button>
                         )}
-                        <h2 className="h2">
-                          {guided && stage === "Schedule"
-                            ? isFlow
-                              ? "Suggest a delay"
-                              : "Suggest a send time"
-                            : "General feedback"}
-                        </h2>
-                        {guided && stage === "Schedule" ? (
-                          <p className="rv-form-sub">
-                            {isFlow
-                              ? "Describe how long to wait."
-                              : "Include the date and time in Pacific time."}{" "}
-                            The team will review your suggestion before changing
-                            the schedule.
-                          </p>
-                        ) : (
-                          <p className="rv-form-sub">
-                            Leave a note about{" "}
-                            <strong>{activeEmail.title}</strong>. Highlight text
-                            or pin a note directly on the preview for a specific
-                            change.
-                          </p>
-                        )}
+                        <h2 className="h2">General feedback</h2>
+                        <p className="rv-form-sub">
+                          Leave a note about{" "}
+                          <strong>{activeEmail.title}</strong>. Highlight text
+                          or pin a note directly on the preview for a specific
+                          change.
+                        </p>
                       </div>
 
                       {!guided && (
@@ -1574,13 +1518,9 @@ export default function ReviewPage() {
                           }
                           onChange={(e) => setBody(e.target.value)}
                           placeholder={
-                            guided && stage === "Schedule"
-                              ? isFlow
-                                ? "For example, wait two days after signup"
-                                : "For example, December 22 at 10 am Pacific"
-                              : isBlogReview
-                                ? "Overall thoughts, headline, accuracy, tone..."
-                                : "Overall thoughts, tone, offer, CTA..."
+                            isBlogReview
+                              ? "Overall thoughts, headline, accuracy, tone..."
+                              : "Overall thoughts, tone, offer, CTA..."
                           }
                         />
                       </div>
@@ -2012,13 +1952,16 @@ export default function ReviewPage() {
                 submitting ||
                 savingChoice ||
                 mode === "pin" ||
-                (!design &&
-                  ((!!activeEmail.subjects?.length && !chosenSubject) ||
-                    (isFlow && !timings.has(activeEmail.id))))
+                (!design && hasSubject && !chosenSubject) ||
+                (isFlow && !flowItems.has(activeEmail.id))
               }
-              onClick={() => (design ? goToStep("Schedule") : advance())}
+              onClick={() =>
+                design && hasSubject ? goToStep("Subject") : advance()
+              }
             >
-              {design ? "Looks good →" : "Mark ready & continue →"}
+              {design && hasSubject
+                ? "Looks good →"
+                : "Mark ready & continue →"}
             </button>
           )}
         </nav>
