@@ -587,6 +587,7 @@ export interface ForecastTask {
   // that has no event yet writes the calendar entry onto the chosen client's
   // project; picked meetings already have one, so the tick stays local.
   basecamp_event_id: string;
+  basecamp_todolist_id: string;
   // Google Calendar event id when this meeting is linked to that person's
   // primary calendar. Empty when they are not connected, or the row is work.
   google_event_id: string;
@@ -1897,6 +1898,7 @@ export function getDb(): Database.Database {
       basecamp_step_id TEXT NOT NULL DEFAULT '',
       basecamp_project_id TEXT NOT NULL DEFAULT '',
       basecamp_event_id TEXT NOT NULL DEFAULT '',
+      basecamp_todolist_id TEXT NOT NULL DEFAULT '',
       google_event_id TEXT NOT NULL DEFAULT '',
       from_google INTEGER NOT NULL DEFAULT 0,
       google_managed INTEGER NOT NULL DEFAULT 0,
@@ -3984,6 +3986,9 @@ function migrate(database: Database.Database) {
     database.exec(
       `ALTER TABLE forecast_tasks ADD COLUMN basecamp_project_id TEXT NOT NULL DEFAULT ''`
     );
+  }
+  if (forecastCols.length && !forecastCols.includes("basecamp_todolist_id")) {
+    database.exec("ALTER TABLE forecast_tasks ADD COLUMN basecamp_todolist_id TEXT NOT NULL DEFAULT ''");
   }
   if (forecastCols.length && !forecastCols.includes("basecamp_event_id")) {
     database.exec(

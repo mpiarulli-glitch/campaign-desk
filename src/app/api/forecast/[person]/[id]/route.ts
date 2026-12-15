@@ -29,6 +29,30 @@ type Params = { params: Promise<{ person: string; id: string }> };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// Completion and time logging can arrive together. Share creation and save
+// the recording before either follow-up write so retries use the same to-do.
+const pending = new Map<string, Promise<string>>();
+function recordingFor(task: ForecastTask): Promise<string> {
+  const active = pending.get(task.id);
+  if (active) return active;
+  const creation = (async () => {
+    const current = getTask(task.id);
+    if (!current || isForecastMeeting(current)) return "";
+    if (current.basecamp_todo_id) return current.basecamp_todo_id;
+    const created = await ensureForecastTodo(
+      current.basecamp_project_id,
+      current.notes || current.client || personLabel(current.person),
+      asPerson(current.person),
+      current.basecamp_todolist_id
+    );
+    if (!created) return "";
+    updateTask(current.id, { basecampTodoId: created.id });
+    return created.id;
+  })().finally(() => pending.delete(task.id));
+  pending.set(task.id, creation);
+  return creation;
+}
+
 /**
  * Log time against whatever Basecamp recording the row is linked to: a todo for
  * work, or a schedule entry for a meeting. Either way the hours land on that
@@ -94,26 +118,16 @@ async function logTime(
     };
   }
   if (!recordingId && task.basecamp_project_id) {
-    const created = await ensureForecastTodo(
-      task.basecamp_project_id,
-      task.notes || task.client || personLabel(person),
-      asPerson(person)
-    );
-    if (!created) {
-      return {
-        status: 502,
-        body: { error: "Could not create a Basecamp todo to log time against." },
-      };
+    recordingId = await recordingFor(task);
+    if (!recordingId) {
+      return { status: 502, body: { error: "Could not create the Basecamp to-do in the requested list." } };
     }
-    // Persisted right away — before the timesheet write, which can still
-    // fail — so a retry reuses this todo instead of creating a duplicate.
-    task = updateTask(taskId, { basecampTodoId: created.id }) || task;
-    recordingId = created.id;
+    task = getTask(taskId) || task;
     // Best-effort mirror of the local state. Only closed when the row is
     // actually done — logging time partway through leaves the shadow todo open
     // so Basecamp doesn't show finished work that isn't.
     if (task.completed) {
-      await completeTodo(task.basecamp_project_id, created.id, asPerson(person));
+      await completeTodo(task.basecamp_project_id, recordingId, asPerson(person));
     }
   }
   if (!recordingId) {
@@ -259,6 +273,18 @@ export async function PATCH(request: Request, { params }: Params) {
     if (body.startTime.trim() && !startTime) {
       return NextResponse.json({ error: "startTime must be a time" }, { status: 400 });
     }
+  }
+  // Explicit list choices are fulfilled even when no hours are logged.
+  if (body.completed === true && !existing.completed && existing.basecamp_todolist_id &&
+      !existing.basecamp_todo_id && !isForecastMeeting(existing)) {
+    if (!basecampConnected() || !hasConnection(person)) {
+      return NextResponse.json({ error: "Connect Basecamp before completing this task." }, { status: 409 });
+    }
+    const recording = await recordingFor(existing);
+    if (!recording) {
+      return NextResponse.json({ error: "Could not add the task to the selected Basecamp list. Check access and retry." }, { status: 502 });
+    }
+    existing.basecamp_todo_id = recording;
   }
   const task = updateTask(id, {
     taskDate: typeof body.taskDate === "string" ? body.taskDate : undefined,

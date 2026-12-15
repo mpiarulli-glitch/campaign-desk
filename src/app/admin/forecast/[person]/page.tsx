@@ -232,6 +232,7 @@ type Draft = {
   eventId: string;
   // True once someone chooses to type the task or meeting rather than pick one.
   manual: boolean;
+  listId?: string;
 };
 
 const emptyDraft: Draft = {
@@ -626,7 +627,7 @@ function ColorPicker({
 function todoHint(draft: Draft, state: TodoState | undefined): string {
   if (!draft.clientId) return "";
   if (!state || state.loading) return "";
-  if (draft.manual) return "Typing this one by hand, so it won't be linked to Basecamp.";
+  if (draft.manual) return "";
   if (draft.todoIds.length > 1) {
     const hours = Number(draft.hours);
     if (Number.isFinite(hours) && hours > 0) {
@@ -678,7 +679,43 @@ function eventHint(draft: Draft, state: EventState | undefined): string {
   }.`;
 }
 
+function TaskListPicker({ person, projectId, value, onChange }: {
+  person: string;
+  projectId: string;
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [lists, setLists] = useState<Array<{ id: string; name: string }> | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ person, project: projectId });
+    fetch(`/api/forecast/todolists?${params}`, { signal: controller.signal })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => { if (!controller.signal.aborted) setLists(data?.lists || []); })
+      .catch(() => { if (!controller.signal.aborted) setLists([]); });
+    return () => controller.abort();
+  }, [person, projectId]);
+
+  return (
+    <label style={{ display: "grid", gap: 4, marginTop: 6, fontSize: 12, maxWidth: 360 }}>
+      Basecamp to-do list
+      <select value={value} disabled={!lists} onChange={e => onChange(e.target.value)}
+        style={{ width: "100%", minWidth: 0 }}>
+        <option value="">{lists ? "Only create a to-do when logging time" : "Loading lists…"}</option>
+        {value && !lists?.some(list => list.id === value) && <option value={value}>Selected list</option>}
+        {lists?.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
+      </select>
+      <span className="muted">
+        {lists && !lists.length ? "No lists available for this project."
+          : value ? "Completing this task will close it in this list. Logging time first creates it there."
+          : "Choose a list to file this task when you complete it."}
+      </span>
+    </label>
+  );
+}
+
 function AddTaskForm({
+  person,
   draft,
   patch,
   clients,
@@ -692,6 +729,7 @@ function AddTaskForm({
   autoFocus,
   busy,
 }: {
+  person: string;
   draft: Draft;
   patch: (p: Partial<Draft>) => void;
   clients: ClientOption[];
@@ -711,6 +749,11 @@ function AddTaskForm({
   const selectedCount = draft.todoIds.length;
 
   const usePicker = Boolean(draft.clientId) && !draft.manual && todos.length > 0;
+  const project = todoState?.projectId || draft.projectId;
+  const listPicker = !meeting && !usePicker && draft.clientId && project && !todoState?.loading ? (
+    <TaskListPicker key={`${person}:${project}`} person={person} projectId={project}
+      value={draft.listId || ""} onChange={listId => patch({ listId })} />
+  ) : null;
   const hint = meeting ? eventHint(draft, eventState) : todoHint(draft, todoState);
 
   // Work or meeting. Kept as two small buttons rather than a select because it
@@ -826,7 +869,7 @@ function AddTaskForm({
   ) : (
     <input
       value={draft.notes}
-      onChange={(e) => patch({ notes: e.target.value, todoIds: [], projectId: "" })}
+      onChange={(e) => patch({ notes: e.target.value, todoIds: [] })}
       placeholder={
         !draft.clientId
           ? "Pick a client or project first"
@@ -894,7 +937,7 @@ function AddTaskForm({
         className="linklike"
         style={{ fontSize: 12 }}
         onClick={() =>
-          patch({ manual: !draft.manual, notes: "", todoIds: [], projectId: "" })
+          patch({ manual: !draft.manual, notes: "", todoIds: [], listId: "" })
         }
       >
         {draft.manual ? "Pick a todo instead" : "Type it instead"}
@@ -924,6 +967,7 @@ function AddTaskForm({
           </button>
         </div>
         {workToggle}
+        {listPicker}
         {hint ? (
           <p className="muted" style={{ fontSize: 11, margin: "2px 0 0" }}>
             {hint}
@@ -956,6 +1000,7 @@ function AddTaskForm({
         ) : null}
       </div>
       {meetingToggle}
+      {listPicker}
       {workToggle || hint ? (
         <div className="row" style={{ gap: 10, marginTop: 6, flexWrap: "wrap", alignItems: "center" }}>
           {workToggle}
@@ -1684,6 +1729,7 @@ export default function PersonForecastPage() {
       todoIds: [],
       projectId: resolved.projectId,
       manual: false,
+      listId: "",
     });
     ensureTodos(resolved.clientId);
   }
@@ -1808,6 +1854,7 @@ export default function PersonForecastPage() {
       clientId: "",
       client: "",
       manual: false,
+      listId: "",
     });
     if (mode === "meeting") ensureEvents(date);
   }
@@ -2026,6 +2073,7 @@ export default function PersonForecastPage() {
             basecampStepId: row.stepId,
             basecampProjectId: projectId,
             basecampEventId: row.eventId,
+            basecampTodolistId: !meeting && !row.todoId ? draft.listId : undefined,
             startTime: row.startTime,
             kind: meeting ? "meeting" : "work",
           }),
@@ -2141,7 +2189,8 @@ export default function PersonForecastPage() {
       body: JSON.stringify({ completed: finishing }),
     });
     if (!res.ok) {
-      setError("Could not update that task.");
+      const failure = await res.json().catch(() => null);
+      setError(failure?.error || "Could not update that task.");
       return;
     }
     // Unticking is a correction, not a finish, so it never asks.
@@ -3844,6 +3893,7 @@ export default function PersonForecastPage() {
 
                 <CollapsedAdd>
                   <AddTaskForm
+                    person={person}
                     draft={draft}
                     patch={(p) => setDraft(today, p)}
                     clients={pickerClients}
@@ -4041,6 +4091,7 @@ export default function PersonForecastPage() {
                 }`}
               >
                 <AddTaskForm
+                  person={person}
                   draft={draftFor(addingFor)}
                   patch={(p) => setDraft(addingFor, p)}
                   clients={pickerClients}
@@ -4135,6 +4186,7 @@ export default function PersonForecastPage() {
 
                   <CollapsedAdd>
                     <AddTaskForm
+                      person={person}
                       draft={draft}
                       patch={(p) => setDraft(date, p)}
                       clients={pickerClients}

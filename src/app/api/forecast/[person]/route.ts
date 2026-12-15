@@ -1,3 +1,4 @@
+import { asPerson, hasConnection, listProjectTodolists } from "@/lib/basecamp";
 import { NextResponse } from "next/server";
 import { isForecastAuthenticated, sessionUserSlug } from "@/lib/auth";
 import {
@@ -168,6 +169,17 @@ export async function POST(request: Request, { params }: Params) {
     eventId = booked.eventId;
     projectId = booked.projectId;
   }
+  const listId = typeof body.basecampTodolistId === "string" ? body.basecampTodolistId.trim() : "";
+  if (listId) {
+    if (eventId || kind === "meeting" || body.basecampTodoId || body.basecampStepId ||
+        !notes.trim() || !/^\d+$/.test(projectId) || !/^\d+$/.test(listId)) {
+      return NextResponse.json({ error: "Choose a project and enter a task name for that list." }, { status: 400 });
+    }
+    if (!hasConnection(person) ||
+        !(await listProjectTodolists(projectId, asPerson(person))).some(list => list.id === listId)) {
+      return NextResponse.json({ error: "Cannot access that Basecamp list. Check the project and try again." }, { status: 409 });
+    }
+  }
   const task = createTask({
     person,
     taskDate,
@@ -181,6 +193,7 @@ export async function POST(request: Request, { params }: Params) {
     // basecampTodoId is its parent to-do — see createTask.
     basecampStepId: typeof body.basecampStepId === "string" ? body.basecampStepId : "",
     basecampProjectId: projectId,
+    basecampTodolistId: listId,
     // Present instead when it came from the meeting picker, or after a typed
     // meeting was written onto that project's Basecamp calendar.
     basecampEventId: eventId,

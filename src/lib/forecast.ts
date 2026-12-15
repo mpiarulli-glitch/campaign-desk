@@ -414,6 +414,7 @@ export function createTask(input: {
   basecampStepId?: string;
   basecampProjectId?: string;
   basecampEventId?: string;
+  basecampTodolistId?: string;
   // Typed meetings have no event id yet. Storing kind=meeting is what lets
   // complete ask for a client and write the calendar entry, instead of treating
   // the row as unlinked work that needs a todo.
@@ -443,8 +444,8 @@ export function createTask(input: {
   const fromGoogle = input.fromGoogle ? 1 : 0;
   const googleManaged = input.googleManaged ? 1 : 0;
   db.prepare(
-    `INSERT INTO forecast_tasks (id, person, task_date, client, notes, hours, color, basecamp_todo_id, basecamp_step_id, basecamp_project_id, basecamp_event_id, google_event_id, from_google, google_managed, kind, start_time, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO forecast_tasks (id, person, task_date, client, notes, hours, color, basecamp_todo_id, basecamp_step_id, basecamp_project_id, basecamp_event_id, basecamp_todolist_id, google_event_id, from_google, google_managed, kind, start_time, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     input.person,
@@ -457,6 +458,7 @@ export function createTask(input: {
     stepId,
     (input.basecampProjectId || "").trim(),
     eventId,
+    !isMeeting && !todoId && input.basecampProjectId ? (input.basecampTodolistId || "").trim() : "",
     googleEventId,
     fromGoogle,
     googleManaged,

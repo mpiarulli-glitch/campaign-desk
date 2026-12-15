@@ -2060,18 +2060,18 @@ async function getOrCreateForecastTodolist(
   return list.id ? String(list.id) : null;
 }
 
-// Create a shadow Basecamp todo for a forecast task that was typed by hand
-// rather than picked from an existing todo, so there's a real recording to
-// attach a timesheet entry to. Lives in the project's "Forecast" list (see
-// above), created lazily the first time someone logs time on a manual task.
+// A chosen list is used on completion or first time entry. Without a choice,
+// retain the original Forecast list behavior for time logging.
 export async function ensureForecastTodo(
   projectId: string,
   content: string,
-  identity: BcIdentity = SERVICE
+  identity: BcIdentity = SERVICE,
+  selectedList = ""
 ): Promise<{ id: string; appUrl?: string } | null> {
   if (!projectId || !content.trim()) return null;
   try {
-    const listId = await getOrCreateForecastTodolist(projectId, identity);
+    if (selectedList && !/^\d+$/.test(selectedList)) return null;
+    const listId = selectedList || await getOrCreateForecastTodolist(projectId, identity);
     if (!listId) return null;
     const res = await bc(
       `/buckets/${projectId}/todolists/${listId}/todos.json`,
