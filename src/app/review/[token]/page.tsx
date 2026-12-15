@@ -213,6 +213,9 @@ export default function ReviewPage() {
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
+  const [stage, setStage] = useState("Design");
+  const [reviewed, setReviewed] = useState<string[]>([]);
+  const [savingChoice, setSavingChoice] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
   async function submitReply(commentId: string) {
@@ -224,7 +227,11 @@ export default function ReviewPage() {
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ replyTo: commentId, body: text, authorName: name }),
+      body: JSON.stringify({
+        replyTo: commentId,
+        body: text,
+        authorName: name,
+      }),
     });
     setReplyingId(null);
     if (!res.ok) {
@@ -275,7 +282,10 @@ export default function ReviewPage() {
   // silent = true skips the full-page loading state so a reply, approval, or
   // comment submit doesn't blank the whole screen out from under the client
   // mid-interaction; only the initial mount load shows it.
-  async function load(keepEmailId?: string | null, opts?: { silent?: boolean }) {
+  async function load(
+    keepEmailId?: string | null,
+    opts?: { silent?: boolean },
+  ) {
     if (!opts?.silent) setLoading(true);
     setError("");
     try {
@@ -302,7 +312,9 @@ export default function ReviewPage() {
       setActiveEmailId(nextId);
       const hiddenUntilClick = data.campaign?.presentation === "automation";
       if (nextId && !hiddenUntilClick) {
-        setOpenedIds((prev) => (prev.includes(nextId) ? prev : [...prev, nextId]));
+        setOpenedIds((prev) =>
+          prev.includes(nextId) ? prev : [...prev, nextId],
+        );
       }
     } catch {
       setError("Network error. Check your connection and try again.");
@@ -326,62 +338,84 @@ export default function ReviewPage() {
 
   const activeEmail = useMemo(
     () => emails.find((e) => e.id === activeEmailId) || emails[0] || null,
-    [emails, activeEmailId]
+    [emails, activeEmailId],
   );
 
-  const activeIsAb = activeEmail ? emailIsAb(activeEmail) || Boolean(activeEmail.ab_test) : false;
+  const activeIsAb = activeEmail
+    ? emailIsAb(activeEmail) || Boolean(activeEmail.ab_test)
+    : false;
 
   const emailComments = useMemo(
     () =>
       comments.filter((c) => {
-        const onEmail = !activeEmail || c.email_id === activeEmail.id || !c.email_id;
+        const onEmail =
+          !activeEmail || c.email_id === activeEmail.id || !c.email_id;
         if (!onEmail) return false;
         if (!activeIsAb) return true;
         return (c.variant || "a") === previewVariant;
       }),
-    [comments, activeEmail, activeIsAb, previewVariant]
+    [comments, activeEmail, activeIsAb, previewVariant],
   );
 
   const inlinePins = useMemo(
     () =>
       emailComments.filter(
-        (c) => c.type === "inline" && c.pin_x !== null && c.pin_y !== null
+        (c) => c.type === "inline" && c.pin_x !== null && c.pin_y !== null,
       ),
-    [emailComments]
+    [emailComments],
   );
 
   const quoteComments = useMemo(
     () => emailComments.filter(isCopyQuote),
-    [emailComments]
+    [emailComments],
   );
 
   function selectEmail(emailId: string) {
     if (emailId !== activeEmailId) {
-      if ((body.trim() || images.length) && !confirm("Discard your unsent feedback and change items?")) return false;
+      if (
+        (body.trim() || images.length) &&
+        !confirm("Discard your unsent feedback and change items?")
+      )
+        return false;
       setBody("");
       setImages([]);
       setFormMessage("");
       setFormError("");
       setRequesting(false);
     }
+    setStage("Design");
+    setMessage("");
+    setError("");
     setActiveEmailId(emailId);
     setPreviewVariant("a");
-    setOpenedIds((prev) => (prev.includes(emailId) ? prev : [...prev, emailId]));
+    setOpenedIds((prev) =>
+      prev.includes(emailId) ? prev : [...prev, emailId],
+    );
     setActivePinId(null);
     setMode("general");
     return true;
   }
 
   async function chooseSubject(emailId: string, subjectId: string) {
-    const current = emails.find((e) => e.id === emailId);
-    // Clicking the already-chosen option clears it (toggle off).
-    const next = current?.chosen_subject_id === subjectId ? null : subjectId;
-    const res = await fetch(`/api/review/${token}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chooseSubject: { emailId, subjectId: next } }),
-    });
-    if (res.ok) load(emailId, { silent: true });
+    if (savingChoice) return;
+    setSavingChoice(true);
+    setError("");
+    try {
+      const current = emails.find((e) => e.id === emailId);
+      // Clicking the already-chosen option clears it (toggle off).
+      const next = current?.chosen_subject_id === subjectId ? null : subjectId;
+      const res = await fetch(`/api/review/${token}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chooseSubject: { emailId, subjectId: next } }),
+      });
+      if (res.ok) await load(emailId, { silent: true });
+      else setError("Could not save your subject. Try again.");
+    } catch {
+      setError("Could not save your subject. Check your connection.");
+    } finally {
+      setSavingChoice(false);
+    }
   }
 
   async function unapproveOneEmail(emailId: string) {
@@ -410,10 +444,12 @@ export default function ReviewPage() {
       setError("Enter your first and last name above to approve.");
       return;
     }
-    const noun = kindNoun(emails.find((e) => e.id === emailId)?.kind ?? "email");
+    const noun = kindNoun(
+      emails.find((e) => e.id === emailId)?.kind ?? "email",
+    );
     if (
       !confirm(
-        `Approve this ${noun}? This tells the team this one is good to go.`
+        `Approve this ${noun}? This tells the team this one is good to go.`,
       )
     ) {
       return;
@@ -421,24 +457,40 @@ export default function ReviewPage() {
     setApproving(true);
     setError("");
     setMessage("");
-    localStorage.setItem("cd_reviewer_name", name);
-    const res = await fetch(`/api/review/${token}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ approveEmail: emailId, approverName: name }),
-    });
-    setApproving(false);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setError(data.error || `Could not approve this ${noun}.`);
-      return;
+    try {
+      localStorage.setItem("cd_reviewer_name", name);
+      const res = await fetch(`/api/review/${token}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          approveEmail: emailId,
+          approverName: name,
+          ...(guided
+            ? {
+                reviewedSendAt: activeEmail?.scheduled_send_at ?? null,
+                reviewedSubject: chosenSubject?.id ?? null,
+              }
+            : {}),
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || `Could not approve this ${noun}.`);
+        return;
+      }
+      const data = await res.json();
+      setMessage(
+        data.message ||
+          `${noun.charAt(0).toUpperCase() + noun.slice(1)} approved.`,
+      );
+      await load(emailId, { silent: true });
+      if (guided) advance();
+    } catch {
+      setError("Could not confirm approval. Refresh to check its status.");
+    } finally {
+      setApproving(false);
     }
-    const data = await res.json();
-    setMessage(
-      data.message ||
-        `${noun.charAt(0).toUpperCase() + noun.slice(1)} approved.`
-    );
-    load(emailId, { silent: true });
   }
 
   async function submitComment(e: FormEvent) {
@@ -462,7 +514,10 @@ export default function ReviewPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         authorName: name,
-        body,
+        body:
+          guided && stage === "Schedule"
+            ? "Suggested send time (Pacific) — " + body
+            : body,
         type: "general",
         emailId: activeEmail.id,
         variant: activeIsAb ? previewVariant : "a",
@@ -488,10 +543,13 @@ export default function ReviewPage() {
     setRequesting(false);
     setMode("general");
     setFormMessage("Feedback sent. The team can now review your note.");
+    if (guided) goToStep("Design");
     load(activeEmail.id, { silent: true });
   }
 
-  async function submitInline(payload: InlineFeedbackPayload): Promise<boolean> {
+  async function submitInline(
+    payload: InlineFeedbackPayload,
+  ): Promise<boolean> {
     if (!activeEmail) return false;
     setFormError("");
     setFormMessage("");
@@ -523,6 +581,7 @@ export default function ReviewPage() {
     setRequesting(false);
     setMode("general");
     setFormMessage("Feedback sent. The team can now review your note.");
+    if (guided) goToStep("Design");
     setReplyNoteId(null);
     load(activeEmail.id, { silent: true });
     return true;
@@ -581,7 +640,7 @@ export default function ReviewPage() {
           ? `This lets the team know ${
               emails.length === 1 ? "this blog post is" : "these blog posts are"
             } approved. Continue?`
-          : "This will let the email team know this campaign is approved. Continue?"
+          : "This will let the email team know this campaign is approved. Continue?",
       )
     ) {
       return;
@@ -604,16 +663,18 @@ export default function ReviewPage() {
     setMessage(
       channel === "blog"
         ? "Got it. The team has been notified this is approved."
-        : "Got it. The email team has been notified this is approved."
+        : "Got it. The email team has been notified this is approved.",
     );
     await load(activeEmailId, { silent: true });
-    document.getElementById("review-start")?.scrollIntoView({block:"start"});
+    document.getElementById("review-start")?.scrollIntoView({ block: "start" });
   }
 
   if (loading) {
     return (
       <div className="login-wrap">
-        <p className="muted" role="status">Loading campaign...</p>
+        <p className="muted" role="status">
+          Loading campaign...
+        </p>
       </div>
     );
   }
@@ -622,8 +683,14 @@ export default function ReviewPage() {
     return (
       <div className="login-wrap">
         <div className="card login-card">
-          <h1>{error.includes("Version B") ? "Not ready for review" : "Link not found"}</h1>
-          <p className="muted" role="alert">{error}</p>
+          <h1>
+            {error.includes("Version B")
+              ? "Not ready for review"
+              : "Link not found"}
+          </h1>
+          <p className="muted" role="alert">
+            {error}
+          </p>
         </div>
       </div>
     );
@@ -641,13 +708,14 @@ export default function ReviewPage() {
   const landingPreview = isLandingPageAsset(activeEmail);
   const landingUrl = landingPreview ? landingPreviewUrl(activeEmail) : null;
   const itemNoun = kindNoun(activeEmail.kind ?? "email");
-  const isAutomation = coercePresentation(campaign.presentation) === "automation";
+  const isAutomation =
+    coercePresentation(campaign.presentation) === "automation";
   const approvalChannel = approvalChannelForAssets(emails.map((e) => e.kind));
   const isBlogReview = approvalChannel === "blog";
   const approveCta = clientApproveCta(approvalChannel, emails.length);
   const facing = clientReviewCopy(
     campaign.status,
-    Boolean(campaign.internally_approved)
+    Boolean(campaign.internally_approved),
   );
   const approveGate = finalApproveGate({
     items: emails.map((email) => ({
@@ -660,31 +728,99 @@ export default function ReviewPage() {
     approverName: authorName,
   });
 
-  const seen = emails.filter(e=>openedIds.includes(e.id)).length;
-  const unopened = emails.find(e=>!openedIds.includes(e.id));
-  const undecided = emails.find(e=>!subjectIsChosen({id:e.id,title:e.title,subjects:e.subjects,chosenSubjectId:e.chosen_subject_id}));
-  const nextAction = unopened ? "Next item" : undecided ? "Choose subject" : "Review approval";
-  function reveal(id:string) {
-    requestAnimationFrame(()=>{
-      const el=document.getElementById(id);
-      el?.scrollIntoView({block:id==="review-item"?"start":"center"});
-      el?.focus({preventScroll:true});
+  const guided =
+    !isAutomation && emails.every((e) => (e.kind ?? "email") === "email");
+  const stages = [
+    "Design",
+    ...(activeEmail.subjects?.length ? ["Subject"] : []),
+    "Schedule",
+    "Approval",
+  ];
+  const currentEmail = activeEmail;
+  const chosenSubject =
+    activeEmail.subjects?.length === 1
+      ? activeEmail.subjects[0]
+      : activeEmail.subjects?.find(
+          (s) => s.id === activeEmail.chosen_subject_id,
+        );
+  const plannedTime = activeEmail.scheduled_send_at
+    ? formatPacificSend(activeEmail.scheduled_send_at)
+    : "";
+  const hasNotes = (e: EmailItem) =>
+    e.open_comments > 0 ||
+    comments.some((c) => c.email_id === e.id && !c.resolved);
+  const pendingFeedback = hasNotes(activeEmail) || !!formMessage;
+  const draftPending = !!body.trim() || images.length > 0;
+  const design = !guided || stage === "Design" || locked;
+  function goToStep(step: string) {
+    setStage(step);
+    setMode("general");
+    setRequesting(false);
+    requestAnimationFrame(() =>
+      document
+        .getElementById("review-start")
+        ?.scrollIntoView({ block: "start" }),
+    );
+  }
+  function advance() {
+    const visited = [...reviewed, currentEmail.id];
+    setReviewed(visited);
+    const next = emails.find((e) => !visited.includes(e.id) && !e.approved_at);
+    if (next) {
+      if (selectEmail(next.id)) goToStep("Design");
+    } else goToStep("Summary");
+  }
+  function feedback(schedule = false) {
+    setMode("general");
+    setRequesting(true);
+    reveal("body");
+  }
+  const seen = emails.filter((e) => openedIds.includes(e.id)).length;
+  const unopened = emails.find((e) => !openedIds.includes(e.id));
+  const undecided = emails.find(
+    (e) =>
+      !subjectIsChosen({
+        id: e.id,
+        title: e.title,
+        subjects: e.subjects,
+        chosenSubjectId: e.chosen_subject_id,
+      }),
+  );
+  const nextAction = unopened
+    ? "Next item"
+    : undecided
+      ? "Choose subject"
+      : "Review approval";
+  function reveal(id: string) {
+    requestAnimationFrame(() => {
+      const el = document.getElementById(id);
+      el?.scrollIntoView({ block: id === "review-item" ? "start" : "center" });
+      el?.focus({ preventScroll: true });
     });
   }
   function proceed() {
-    const next=unopened || undecided;
-    if(next && next.id!==activeEmailId){
+    const next = unopened || undecided;
+    if (next && next.id !== activeEmailId) {
       if (!selectEmail(next.id)) return;
     }
-    if(isAutomation && next) {
+    if (isAutomation && next) {
       setPreviewOpen(true);
-
     }
-    reveal(unopened?"review-item":undecided?"review-subjects":!isFullName(authorName)?"approval-name":"approve");
+    reveal(
+      unopened
+        ? "review-item"
+        : undecided
+          ? "review-subjects"
+          : !isFullName(authorName)
+            ? "approval-name"
+            : "approve",
+    );
   }
 
   return (
-    <div className={`app-shell review-page${isAutomation?"":" cr-simple"}${requesting?" cr-editing":""}${landingPreview ? " is-landing-preview" : ""}`}>
+    <div
+      className={`app-shell review-page${isAutomation ? "" : " cr-simple"}${requesting ? " cr-editing" : ""}${landingPreview ? " is-landing-preview" : ""}`}
+    >
       <SkipLink />
       <header className="topbar">
         <Brand />
@@ -693,20 +829,188 @@ export default function ReviewPage() {
 
       <main id="main" className="container container-wide stack">
         <div className="rv-hero" id="review-start">
-          {campaign.client_name && <div className="cr-client"><span aria-hidden="true">{campaign.client_name.split(/\s+/).slice(0,2).map(w=>w[0]).join("").toUpperCase()}</span>{campaign.client_name}</div>}
+          {campaign.client_name && (
+            <div className="cr-client">
+              <span aria-hidden="true">
+                {campaign.client_name
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0])
+                  .join("")
+                  .toUpperCase()}
+              </span>
+              {campaign.client_name}
+            </div>
+          )}
           <div>
-            <p className="eyebrow">{isAutomation ? "Automation review" : "Review"}</p>
+            <p className="eyebrow">
+              {isAutomation ? "Automation review" : "Review"}
+            </p>
             <h1 className="h1">{campaign.title}</h1>
           </div>
-          {locked ? <div className="cr-receipt" role="status">
-            <strong>✓ Approval received{campaign.approved_by ? " from "+campaign.approved_by : ""}</strong>
-            <p>The team has your approval. You can return to this link to see the final work and comments.</p>
-          </div> : campaign.status === "in_review" ? null : <p className="rv-hero-desc">{facing.detail}</p>}
-          {!locked && emails.length>1 && <div className="cr-progress"><progress value={seen} max={emails.length}/><span>{seen} of {emails.length} opened</span></div>}
+          {locked ? (
+            <div className="cr-receipt" role="status">
+              <strong>
+                ✓ Approval received
+                {campaign.approved_by ? " from " + campaign.approved_by : ""}
+              </strong>
+              <p>
+                The team has your approval. You can return to this link to see
+                the final work and comments.
+              </p>
+            </div>
+          ) : campaign.status === "in_review" ? null : (
+            <p className="rv-hero-desc">{facing.detail}</p>
+          )}
+          {!guided && !locked && emails.length > 1 && (
+            <div className="cr-progress">
+              <progress value={seen} max={emails.length} />
+              <span>
+                {seen} of {emails.length} opened
+              </span>
+            </div>
+          )}
           {campaign.description ? (
             <p className="rv-hero-desc">{campaign.description}</p>
           ) : null}
         </div>
+
+        {guided && !locked && stage !== "Summary" && (
+          <section className="mg-guide">
+            <div className="mg-title">
+              <span>
+                Email {emails.indexOf(activeEmail) + 1} of {emails.length}
+              </span>
+              <strong>{activeEmail.title}</strong>
+            </div>
+            <ol aria-label="Review progress">
+              {stages.map((label, i) => (
+                <li
+                  key={label}
+                  aria-current={label === stage ? "step" : undefined}
+                  className={i <= stages.indexOf(stage) ? "passed" : ""}
+                >
+                  {label}
+                </li>
+              ))}
+            </ol>
+            {pendingFeedback && !activeEmail.approved_at && (
+              <p role="status">
+                Feedback sent. This email will stay pending while the team
+                reviews your notes.
+              </p>
+            )}
+            {design && !activeEmail.approved_at && (
+              <>
+                <div className="mg-feedback">
+                  <button
+                    disabled={draftPending || submitting}
+                    aria-pressed={mode === "pin"}
+                    onClick={() => {
+                      setRequesting(false);
+                      setMode(mode === "pin" ? "general" : "pin");
+                    }}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
+                      <circle cx="12" cy="10" r="3" />
+                    </svg>
+                    {mode === "pin" ? "Cancel pin" : "Pin feedback"}
+                  </button>
+                  <button onClick={() => feedback()}>
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      aria-hidden="true"
+                    >
+                      <path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-6 4V5Z" />
+                    </svg>
+                    General feedback
+                  </button>
+                </div>
+                <p>
+                  {mode === "pin"
+                    ? "Tap the exact spot on the email to leave a note."
+                    : "Pin a note to a specific spot or leave a comment about the whole email."}
+                </p>
+              </>
+            )}
+          </section>
+        )}
+        {guided && (locked || stage === "Summary") && (
+          <section className="mg-guide">
+            <h2 className="h2">Review summary</h2>
+            {emails.map((e) => (
+              <button
+                key={e.id}
+                className="mg-row"
+                onClick={() => {
+                  if (selectEmail(e.id)) {
+                    goToStep("Design");
+                    reveal("review-item");
+                  }
+                }}
+              >
+                <span>{e.title}</span>
+                <strong>
+                  {e.approved_at || locked
+                    ? "Approved"
+                    : hasNotes(e)
+                      ? "Feedback sent"
+                      : "Pending"}{" "}
+                  ›
+                </strong>
+              </button>
+            ))}
+          </section>
+        )}
+        {guided && !locked && stage === "Schedule" && (
+          <section className="mg-guide">
+            <h2 className="h2">
+              {plannedTime ? "Does this send time work?" : "Send time pending"}
+            </h2>
+            <p>
+              {plannedTime
+                ? plannedTime + " Pacific time"
+                : "The team hasn’t set a send time. You can approve the content alone."}
+            </p>
+            <button className="cr-back" onClick={() => feedback(true)}>
+              {plannedTime ? "Suggest another time" : "Suggest a time"}
+            </button>
+          </section>
+        )}
+        {guided && !locked && stage === "Approval" && (
+          <section className="mg-guide">
+            <h2 className="h2">Approve this email?</h2>
+            <p>{activeEmail.title}</p>
+            {chosenSubject && <p>Subject · {chosenSubject.subject}</p>}
+            <p>
+              {plannedTime
+                ? plannedTime + " Pacific time"
+                : "Content only · Send time pending"}
+            </p>
+            <label className="field">
+              First and last name
+              <input
+                autoComplete="name"
+                value={authorName}
+                onChange={(e) => setAuthorName(e.target.value)}
+              />
+            </label>
+          </section>
+        )}
 
         {isAutomation ? (
           <div className="card card-pad am-map-card">
@@ -742,562 +1046,819 @@ export default function ReviewPage() {
           </div>
         ) : null}
 
-        {isAutomation && !previewOpen ? null : (
-        <div
-          className={isAutomation ? "modal-backdrop am-preview-layer" : undefined}
-          role={isAutomation ? "dialog" : undefined}
-          aria-modal={isAutomation ? true : undefined}
-          aria-label={
-            isAutomation
-              ? `${kindLabel((activeEmail.kind ?? "email") as AssetKind)} preview`
-              : undefined
-          }
-          onClick={isAutomation ? () => setPreviewOpen(false) : undefined}
-        >
+        {(isAutomation && !previewOpen) ||
+        (guided && stage === "Summary" && !locked) ? null : (
           <div
-            className={isAutomation ? "card card-pad am-preview-modal" : undefined}
-            onClick={isAutomation ? (e) => e.stopPropagation() : undefined}
+            className={
+              isAutomation ? "modal-backdrop am-preview-layer" : undefined
+            }
+            role={isAutomation ? "dialog" : undefined}
+            aria-modal={isAutomation ? true : undefined}
+            aria-label={
+              isAutomation
+                ? `${kindLabel((activeEmail.kind ?? "email") as AssetKind)} preview`
+                : undefined
+            }
+            onClick={isAutomation ? () => setPreviewOpen(false) : undefined}
           >
-            {isAutomation ? (
-              <div className="am-preview-head">
-                <div>
-                  <p className="eyebrow" style={{ margin: 0 }}>
-                    {kindLabel((activeEmail.kind ?? "email") as AssetKind)} preview
-                  </p>
-                  <h2 className="h2" style={{ margin: "4px 0 0" }}>
-                    {activeEmail.title}
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => setPreviewOpen(false)}
-                >
-                  Close
-                </button>
-              </div>
-            ) : null}
-
-        <div className={`split-review${landingPreview ? " is-landing" : ""}`}>
-          <div className="stack">
-            <div className="rv-asset-head" id="review-item" tabIndex={-1}>
-              {(!isAutomation && emails.length === 1 && activeEmail.title !== campaign.title) && <h2 className="h2">{activeEmail.title}</h2>}
-              {activeIsAb ? (
-                <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
-                  One approval covers Version A and Version B.
-                </p>
-              ) : null}
-            </div>
-
-            <ReviewChanges key={activeEmail.id+previewVariant} token={String(token)} item={activeEmail} variant={previewVariant} />
-            {activeIsAb ? (
-              <AbVariantBar
-                hasB
-                variant={previewVariant}
-                onChange={(next) => {
-                  setPreviewVariant(next);
-                  setActivePinId(null);
-                }}
-                hypothesis={activeEmail.ab_hypothesis}
-                splitNote={activeEmail.ab_split_note || abSplitNote(activeEmail)}
-                showTestLabel
-              />
-            ) : null}
-
-            {!locked && (isAutomation || requesting) ? (
-              <div className="rv-modebar">
-                <div className="rv-segment">
-                  <button
-                    type="button"
-                    className={mode === "general" ? "active" : ""}
-                    onClick={() => setMode("general")}
-                  >
-                    Highlight copy
-                  </button>
-                  <button
-                    type="button"
-                    className={mode === "pin" ? "active" : ""}
-                    onClick={() => setMode("pin")}
-                  >
-                    Pin on {itemNoun}
-                  </button>
-                </div>
-                <span className="rv-hint">
-                  {mode === "pin"
-                    ? `Click anywhere on the ${itemNoun} — a note box opens there.`
-                    : "Select any copy — a note box opens on that line."}
-                </span>
-              </div>
-            ) : null}
-
-            <EmailPreview
-              html={activeDoc.html}
-              interactive={activeDoc.interactive}
-              landing={landingPreview}
-              pageUrl={landingUrl}
-              pins={emailComments}
-              activePinId={activePinId}
-              pinMode={mode === "pin" && !locked}
-              onSelectPin={setActivePinId}
-              authorName={authorName}
-              onAuthorNameChange={setAuthorName}
-              onSubmitInline={locked ? undefined : submitInline}
-              onDeleteComment={locked ? undefined : deleteFeedback}
-              packageNav={
-                emails.length > 1
-                  ? {
-                      items: emails.map((email) => ({
-                        id: email.id,
-                        title: email.title,
-                      })),
-                      activeId: activeEmail.id,
-                      onSelect: selectEmail,
-                      itemLabel: itemNoun,
-                    }
-                  : undefined
+            <div
+              className={
+                isAutomation ? "card card-pad am-preview-modal" : undefined
               }
-            />
-
-            {kindUsesSubjects(activeEmail.kind ?? "email") &&
-            activeEmail.subjects &&
-            activeEmail.subjects.length > 0 ? (
-              <div className="card card-pad stack">
-                <div>
-                  <h2 className="h2" id="review-subjects" tabIndex={-1}>Pick a subject line</h2>
-                  <p className="rv-form-sub">
-                    Choose the subject line and preview text you want to send.
-                    {locked ? "" : " Tap one to select it."}
-                  </p>
-                </div>
-                <div className="subject-options">
-                  {activeEmail.subjects.map((s) => {
-                    const chosen = activeEmail.chosen_subject_id === s.id;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className={`subject-option ${chosen ? "chosen" : ""}`}
-                        disabled={locked}
-                        onClick={() => chooseSubject(activeEmail.id, s.id)}
-                      >
-                        <span className="subject-radio" aria-hidden>
-                          {chosen ? "●" : "○"}
-                        </span>
-                        <span className="subject-text">
-                          <span className="subject-line">
-                            {s.subject || "(no subject)"}
-                          </span>
-                          {s.preview_text ? (
-                            <span className="subject-preview">
-                              {s.preview_text}
-                            </span>
-                          ) : null}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-
-            {!locked && emails.length>1 && <details className="cr-individual" key={activeEmail.id}>
-              <summary>{activeEmail.approved_at ? "Approved · View details" : "Approve just this "+itemNoun}</summary>
-              {!activeEmail.approved_at && <label className="field">First and last name<input value={authorName} onChange={e=>setAuthorName(e.target.value)} autoComplete="name" /></label>}
-              {activeEmail.approved_at ? (
-                <div className="rv-asset-actions">
-                  <span className="badge badge-approved">
-                    {activeEmail.approved_by
-                      ? `Approved by ${activeEmail.approved_by}`
-                      : "Approved"}
-                  </span>
+              onClick={isAutomation ? (e) => e.stopPropagation() : undefined}
+            >
+              {isAutomation ? (
+                <div className="am-preview-head">
+                  <div>
+                    <p className="eyebrow" style={{ margin: 0 }}>
+                      {kindLabel((activeEmail.kind ?? "email") as AssetKind)}{" "}
+                      preview
+                    </p>
+                    <h2 className="h2" style={{ margin: "4px 0 0" }}>
+                      {activeEmail.title}
+                    </h2>
+                  </div>
                   <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => unapproveOneEmail(activeEmail.id)}
-                    disabled={approving}
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setPreviewOpen(false)}
                   >
-                    Undo
-                  </button>
-                </div>
-              ) : !locked ? (
-                <div className="rv-asset-actions">
-                  <button
-                    className="btn btn-approve btn-sm"
-                    onClick={() => approveOneEmail(activeEmail.id)}
-                    disabled={approving || !isFullName(authorName)}
-                    title={
-                      isFullName(authorName)
-                        ? undefined
-                        : "Add your first and last name to approve."
-                    }
-                  >
-                    Approve this {itemNoun}
+                    Close
                   </button>
                 </div>
               ) : null}
-            </details>}
-            {/<a\s[^>]*href=/i.test(activeDoc.html) && <EmailLinks html={activeDoc.html} itemNoun={itemNoun} />}
-          </div>
 
-          {!requesting && !isAutomation && formError && <p role="alert">{formError}</p>}
-          {!requesting && !isAutomation && formMessage && <p role="status">{formMessage}</p>}
-          <div className="rv-rail">
-            {!locked && (requesting || isAutomation) ? (
-              <form className="card card-pad stack" onSubmit={submitComment}>
-                <div>
-                  {requesting && !isAutomation && <button type="button" className="cr-back" onClick={()=>{setRequesting(false);setMode("general");reveal("review-item")}}>← Back to preview</button>}
-                  <h2 className="h2">{requesting ? "Request changes" : "General feedback"}</h2>
-                  <p className="rv-form-sub">
-                    Leave a note about <strong>{activeEmail.title}</strong>.
-                    Highlight text or pin a note directly on the preview for a specific change.
-                  </p>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="name">Your name</label>
-                  <input
-                    id="name"
-                    value={authorName}
-                    onChange={(e) => setAuthorName(e.target.value)}
-                    placeholder="First and last name"
-                    autoComplete="name"
-                  />
-                  <span className="rv-label-note">Used to sign comments and approval.</span>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="body">Comment</label>
-                  <textarea
-                    id="body"
-                    value={body}
-                    aria-invalid={formError === "Add a comment or attach an image." || undefined}
-                    aria-describedby={formError ? "review-form-error" : undefined}
-                    onChange={(e) => setBody(e.target.value)}
-                    placeholder={
-                      isBlogReview
-                        ? "Overall thoughts, headline, accuracy, tone..."
-                        : "Overall thoughts, tone, offer, CTA..."
-                    }
-                  />
-                </div>
-
-                <div className="field">
-                  <label>
-                    Attach images{" "}
-                    <span className="rv-label-note">
-                      (optional, up to {MAX_IMAGES})
-                    </span>
-                  </label>
-                  {images.length > 0 ? (
-                    <div className="rv-thumbs">
-                      {images.map((img) => (
-                        <div key={img.id} className="rv-thumb">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={img.dataUrl} alt="attachment preview" />
-                          <button
-                            type="button"
-                            className="rv-thumb-x"
-                            onClick={() => removeImage(img.id)}
-                            aria-label="Remove image"
+              <div
+                className={`split-review${landingPreview ? " is-landing" : ""}`}
+              >
+                <div className="stack">
+                  {design && (
+                    <>
+                      <div
+                        className="rv-asset-head"
+                        id="review-item"
+                        tabIndex={-1}
+                      >
+                        {!isAutomation &&
+                          emails.length === 1 &&
+                          activeEmail.title !== campaign.title && (
+                            <h2 className="h2">{activeEmail.title}</h2>
+                          )}
+                        {activeIsAb ? (
+                          <p
+                            className="muted"
+                            style={{ margin: "4px 0 0", fontSize: 13 }}
                           >
-                            ×
-                          </button>
+                            One approval covers Version A and Version B.
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <ReviewChanges
+                        key={activeEmail.id + previewVariant}
+                        token={String(token)}
+                        item={activeEmail}
+                        variant={previewVariant}
+                      />
+                      {activeIsAb ? (
+                        <AbVariantBar
+                          hasB
+                          variant={previewVariant}
+                          onChange={(next) => {
+                            setPreviewVariant(next);
+                            setActivePinId(null);
+                          }}
+                          hypothesis={activeEmail.ab_hypothesis}
+                          splitNote={
+                            activeEmail.ab_split_note ||
+                            abSplitNote(activeEmail)
+                          }
+                          showTestLabel
+                        />
+                      ) : null}
+
+                      {!guided && !locked && (isAutomation || requesting) ? (
+                        <div className="rv-modebar">
+                          <div className="rv-segment">
+                            <button
+                              type="button"
+                              className={mode === "general" ? "active" : ""}
+                              onClick={() => setMode("general")}
+                            >
+                              Highlight copy
+                            </button>
+                            <button
+                              type="button"
+                              className={mode === "pin" ? "active" : ""}
+                              onClick={() => setMode("pin")}
+                            >
+                              Pin on {itemNoun}
+                            </button>
+                          </div>
+                          <span className="rv-hint">
+                            {mode === "pin"
+                              ? `Click anywhere on the ${itemNoun} — a note box opens there.`
+                              : "Select any copy — a note box opens on that line."}
+                          </span>
                         </div>
-                      ))}
+                      ) : null}
+
+                      <EmailPreview
+                        key={activeEmail.id}
+                        html={activeDoc.html}
+                        interactive={activeDoc.interactive}
+                        landing={landingPreview}
+                        pageUrl={landingUrl}
+                        pins={emailComments}
+                        activePinId={activePinId}
+                        pinMode={mode === "pin" && !locked}
+                        onSelectPin={setActivePinId}
+                        authorName={authorName}
+                        onAuthorNameChange={setAuthorName}
+                        onSubmitInline={
+                          locked || (guided && !!activeEmail.approved_at)
+                            ? undefined
+                            : submitInline
+                        }
+                        onDeleteComment={locked ? undefined : deleteFeedback}
+                        packageNav={
+                          (!guided || locked) && emails.length > 1
+                            ? {
+                                items: emails.map((email) => ({
+                                  id: email.id,
+                                  title: email.title,
+                                })),
+                                activeId: activeEmail.id,
+                                onSelect: selectEmail,
+                                itemLabel: itemNoun,
+                              }
+                            : undefined
+                        }
+                      />
+                    </>
+                  )}
+                  {(!guided || locked || stage === "Subject") &&
+                  kindUsesSubjects(activeEmail.kind ?? "email") &&
+                  activeEmail.subjects &&
+                  activeEmail.subjects.length > 0 ? (
+                    <div className="card card-pad stack">
+                      <div>
+                        <h2 className="h2" id="review-subjects" tabIndex={-1}>
+                          {activeEmail.subjects.length === 1
+                            ? "Review the subject line"
+                            : "Pick a subject line"}
+                        </h2>
+                        <p className="rv-form-sub">
+                          {activeEmail.subjects.length === 1
+                            ? "Check the subject and preview text before continuing."
+                            : "Choose the subject line and preview text you want to send."}
+                        </p>
+                      </div>
+                      <div className="subject-options">
+                        {activeEmail.subjects.map((s) => {
+                          const chosen =
+                            activeEmail.subjects?.length === 1 ||
+                            activeEmail.chosen_subject_id === s.id;
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className={`subject-option ${chosen ? "chosen" : ""}`}
+                              disabled={
+                                locked ||
+                                savingChoice ||
+                                !!activeEmail.approved_at ||
+                                activeEmail.subjects?.length === 1
+                              }
+                              onClick={() =>
+                                chooseSubject(activeEmail.id, s.id)
+                              }
+                            >
+                              <span className="subject-radio" aria-hidden>
+                                {chosen ? "●" : "○"}
+                              </span>
+                              <span className="subject-text">
+                                <span className="subject-line">
+                                  {s.subject || "(no subject)"}
+                                </span>
+                                {s.preview_text ? (
+                                  <span className="subject-preview">
+                                    {s.preview_text}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   ) : null}
-                  {images.length < MAX_IMAGES ? (
-                    <label
-                      className={`rv-filepick ${imgBusy ? "is-busy" : ""}`}
-                    >
-                      {imgBusy
-                        ? "Processing images..."
-                        : images.length > 0
-                          ? "Add another image"
-                          : "Choose images"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        disabled={imgBusy}
-                        onChange={(e) => {
-                          addFiles(e.target.files);
-                          e.target.value = "";
-                        }}
-                      />
-                    </label>
-                  ) : null}
+
+                  {!guided && !locked && emails.length > 1 && (
+                    <details className="cr-individual" key={activeEmail.id}>
+                      <summary>
+                        {activeEmail.approved_at
+                          ? "Approved · View details"
+                          : "Approve just this " + itemNoun}
+                      </summary>
+                      {!activeEmail.approved_at && (
+                        <label className="field">
+                          First and last name
+                          <input
+                            value={authorName}
+                            onChange={(e) => setAuthorName(e.target.value)}
+                            autoComplete="name"
+                          />
+                        </label>
+                      )}
+                      {activeEmail.approved_at ? (
+                        <div className="rv-asset-actions">
+                          <span className="badge badge-approved">
+                            {activeEmail.approved_by
+                              ? `Approved by ${activeEmail.approved_by}`
+                              : "Approved"}
+                          </span>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => unapproveOneEmail(activeEmail.id)}
+                            disabled={approving}
+                          >
+                            Undo
+                          </button>
+                        </div>
+                      ) : !locked ? (
+                        <div className="rv-asset-actions">
+                          <button
+                            className="btn btn-approve btn-sm"
+                            onClick={() => approveOneEmail(activeEmail.id)}
+                            disabled={approving || !isFullName(authorName)}
+                            title={
+                              isFullName(authorName)
+                                ? undefined
+                                : "Add your first and last name to approve."
+                            }
+                          >
+                            Approve this {itemNoun}
+                          </button>
+                        </div>
+                      ) : null}
+                    </details>
+                  )}
+                  {design && /<a\s[^>]*href=/i.test(activeDoc.html) && (
+                    <EmailLinks html={activeDoc.html} itemNoun={itemNoun} />
+                  )}
                 </div>
 
-                {formError ? (
-                  <p id="review-form-error" className="rv-notice rv-notice-bad" role="alert">{formError}</p>
-                ) : null}
-                {formMessage ? (
-                  <p className="rv-notice rv-notice-ok" role="status">{formMessage}</p>
-                ) : null}
+                {!requesting && !isAutomation && formError && (
+                  <p role="alert">{formError}</p>
+                )}
+                {!guided && !requesting && !isAutomation && formMessage && (
+                  <p role="status">{formMessage}</p>
+                )}
+                <div className="rv-rail">
+                  {!locked && (requesting || isAutomation) ? (
+                    <form
+                      className="card card-pad stack"
+                      onSubmit={submitComment}
+                    >
+                      <div>
+                        {requesting && !isAutomation && (
+                          <button
+                            type="button"
+                            className="cr-back"
+                            onClick={() => {
+                              setRequesting(false);
+                              setMode("general");
+                              reveal("review-start");
+                            }}
+                          >
+                            ← Back to preview
+                          </button>
+                        )}
+                        <h2 className="h2">
+                          {guided && stage === "Schedule"
+                            ? "Suggest a send time"
+                            : "General feedback"}
+                        </h2>
+                        {guided && stage === "Schedule" ? (
+                          <p className="rv-form-sub">
+                            Include the date and time in Pacific time. The team
+                            will review your suggestion before changing the
+                            schedule.
+                          </p>
+                        ) : (
+                          <p className="rv-form-sub">
+                            Leave a note about{" "}
+                            <strong>{activeEmail.title}</strong>. Highlight text
+                            or pin a note directly on the preview for a specific
+                            change.
+                          </p>
+                        )}
+                      </div>
 
-                <button
-                  className="btn"
-                  type="submit"
-                  disabled={submitting || imgBusy}
-                >
-                  {submitting ? "Sending..." : requesting ? "Send change request" : "Send feedback"}
-                </button>
-              </form>
-            ) : null}
+                      <div className="field">
+                        <label htmlFor="name">Your name</label>
+                        <input
+                          id="name"
+                          value={authorName}
+                          onChange={(e) => setAuthorName(e.target.value)}
+                          placeholder="First and last name"
+                          autoComplete="name"
+                        />
+                        <span className="rv-label-note">
+                          Used to sign comments and approval.
+                        </span>
+                      </div>
 
-            <div className="card card-pad stack" hidden={!emailComments.length}>
-              <h2 className="h2">Comments on this {itemNoun}</h2>
-              {emailComments.length === 0 ? (
-                <div className="empty">No comments on this {itemNoun} yet.</div>
-              ) : (
-                <div className="comment-list">
-                  {emailComments.map((c) => {
-                    const pinNumber =
-                      c.type === "inline" && c.pin_x !== null
-                        ? inlinePins.findIndex((p) => p.id === c.id) + 1
-                        : 0;
-                    const quoteNumber = isCopyQuote(c)
-                      ? quoteComments.findIndex((q) => q.id === c.id) + 1
-                      : 0;
-                    return (
-                      <div
-                        key={c.id}
-                        className={`comment-card ${c.resolved ? "resolved" : ""} ${
-                          activePinId === c.id ? "active" : ""
-                        } ${c.type === "inline" ? "is-pinned" : ""}`}
-                        onClick={() =>
-                          (c.type === "inline" || isCopyQuote(c)) &&
-                          setActivePinId(c.id)
-                        }
-                      >
-                        <div className="rv-comment-head">
-                          <span className="rv-avatar" aria-hidden>
-                            {initials(c.author_name)}
+                      <div className="field">
+                        <label htmlFor="body">Comment</label>
+                        <textarea
+                          id="body"
+                          value={body}
+                          aria-invalid={
+                            formError === "Add a comment or attach an image." ||
+                            undefined
+                          }
+                          aria-describedby={
+                            formError ? "review-form-error" : undefined
+                          }
+                          onChange={(e) => setBody(e.target.value)}
+                          placeholder={
+                            guided && stage === "Schedule"
+                              ? "For example, December 22 at 10 am Pacific"
+                              : isBlogReview
+                                ? "Overall thoughts, headline, accuracy, tone..."
+                                : "Overall thoughts, tone, offer, CTA..."
+                          }
+                        />
+                      </div>
+
+                      <div className="field">
+                        <label>
+                          Attach images{" "}
+                          <span className="rv-label-note">
+                            (optional, up to {MAX_IMAGES})
                           </span>
-                          <span className="rv-comment-who">
-                            <span className="rv-comment-name">
-                              {c.author_name}
-                            </span>
-                            <span className="rv-comment-when">
-                              {formatAppDateTime(c.created_at)}
-                            </span>
-                          </span>
-                          {c.resolved ? (
-                            <span className="rv-chip is-resolved">Resolved</span>
-                          ) : isCopyQuote(c) ? (
-                            <span className="rv-chip is-quote">
-                              Highlight {quoteNumber}
-                            </span>
-                          ) : c.type === "inline" ? (
-                            <span className="rv-chip is-pin">
-                              Pin {pinNumber}
-                            </span>
-                          ) : (
-                            <span className="rv-chip">General</span>
-                          )}
-                        </div>
-
-                        {isCopyQuote(c) ? (
-                          <blockquote className="comment-quote">
-                            {c.quote_text}
-                          </blockquote>
-                        ) : null}
-
-                        {c.body ? (
-                          <div className="comment-body">{c.body}</div>
-                        ) : null}
-
-                        {c.attachments && c.attachments.length > 0 ? (
-                          <div className="rv-attachments">
-                            {c.attachments.map((a) => (
-                              <a
-                                key={a.id}
-                                href={`/api/attachments/${a.id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={(e) => e.stopPropagation()}
-                              >
+                        </label>
+                        {images.length > 0 ? (
+                          <div className="rv-thumbs">
+                            {images.map((img) => (
+                              <div key={img.id} className="rv-thumb">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
-                                  src={`/api/attachments/${a.id}`}
-                                  alt="feedback attachment"
+                                  src={img.dataUrl}
+                                  alt="attachment preview"
                                 />
-                              </a>
-                            ))}
-                          </div>
-                        ) : null}
-
-                        {c.replies && c.replies.length > 0 ? (
-                          <div className="reply-thread">
-                            {c.replies.map((r) => (
-                              <div
-                                key={r.id}
-                                className={`reply ${r.is_admin ? "reply-admin" : ""}`}
-                              >
-                                <div className="reply-head">
-                                  {r.author_name}
-                                  {r.is_admin ? " · Team" : ""} ·{" "}
-                                  {formatAppDateTime(r.created_at)}
-                                </div>
-                                <div className="reply-body">{r.body}</div>
+                                <button
+                                  type="button"
+                                  className="rv-thumb-x"
+                                  onClick={() => removeImage(img.id)}
+                                  aria-label="Remove image"
+                                >
+                                  ×
+                                </button>
                               </div>
                             ))}
                           </div>
                         ) : null}
-
-                        {!locked ? (
-                          <div
-                            className="reply-form"
-                            onClick={(e) => e.stopPropagation()}
+                        {images.length < MAX_IMAGES ? (
+                          <label
+                            className={`rv-filepick ${imgBusy ? "is-busy" : ""}`}
                           >
+                            {imgBusy
+                              ? "Processing images..."
+                              : images.length > 0
+                                ? "Add another image"
+                                : "Choose images"}
                             <input
-                              aria-label={`Reply to ${c.author_name}`}
-                              value={replyDrafts[c.id] || ""}
-                              onChange={(e) =>
-                                setReplyDrafts((prev) => ({
-                                  ...prev,
-                                  [c.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Reply..."
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  submitReply(c.id);
-                                }
+                              type="file"
+                              accept="image/*"
+                              multiple
+                              disabled={imgBusy}
+                              onChange={(e) => {
+                                addFiles(e.target.files);
+                                e.target.value = "";
                               }}
                             />
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              disabled={
-                                replyingId === c.id ||
-                                !(replyDrafts[c.id] || "").trim()
-                              }
-                              onClick={() => submitReply(c.id)}
-                            >
-                              {replyingId === c.id ? "..." : "Reply"}
-                            </button>
-                            {c.type === "inline" || isCopyQuote(c) ? (
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={() => setActivePinId(c.id)}
-                              >
-                                Show in email
-                              </button>
-                            ) : null}
-                            {replyNoteId === c.id ? (
-                              <span className="rv-reply-sent" role="status">Reply sent</span>
-                            ) : null}
-                            {c.type === "inline" ? (
-                              <button
-                                type="button"
-                                className="btn btn-ghost btn-sm"
-                                onClick={() => deleteFeedback(c.id)}
-                              >
-                                Delete
-                              </button>
-                            ) : null}
-                          </div>
+                          </label>
                         ) : null}
                       </div>
-                    );
-                  })}
+
+                      {formError ? (
+                        <p
+                          id="review-form-error"
+                          className="rv-notice rv-notice-bad"
+                          role="alert"
+                        >
+                          {formError}
+                        </p>
+                      ) : null}
+                      {formMessage ? (
+                        <p className="rv-notice rv-notice-ok" role="status">
+                          {formMessage}
+                        </p>
+                      ) : null}
+
+                      <button
+                        className="btn"
+                        type="submit"
+                        disabled={submitting || imgBusy}
+                      >
+                        {submitting ? "Sending..." : "Send feedback"}
+                      </button>
+                    </form>
+                  ) : null}
+
+                  <div
+                    className="card card-pad stack"
+                    hidden={!emailComments.length || !design}
+                  >
+                    <h2 className="h2">Comments on this {itemNoun}</h2>
+                    {emailComments.length === 0 ? (
+                      <div className="empty">
+                        No comments on this {itemNoun} yet.
+                      </div>
+                    ) : (
+                      <div className="comment-list">
+                        {emailComments.map((c) => {
+                          const pinNumber =
+                            c.type === "inline" && c.pin_x !== null
+                              ? inlinePins.findIndex((p) => p.id === c.id) + 1
+                              : 0;
+                          const quoteNumber = isCopyQuote(c)
+                            ? quoteComments.findIndex((q) => q.id === c.id) + 1
+                            : 0;
+                          return (
+                            <div
+                              key={c.id}
+                              className={`comment-card ${c.resolved ? "resolved" : ""} ${
+                                activePinId === c.id ? "active" : ""
+                              } ${c.type === "inline" ? "is-pinned" : ""}`}
+                              onClick={() =>
+                                (c.type === "inline" || isCopyQuote(c)) &&
+                                setActivePinId(c.id)
+                              }
+                            >
+                              <div className="rv-comment-head">
+                                <span className="rv-avatar" aria-hidden>
+                                  {initials(c.author_name)}
+                                </span>
+                                <span className="rv-comment-who">
+                                  <span className="rv-comment-name">
+                                    {c.author_name}
+                                  </span>
+                                  <span className="rv-comment-when">
+                                    {formatAppDateTime(c.created_at)}
+                                  </span>
+                                </span>
+                                {c.resolved ? (
+                                  <span className="rv-chip is-resolved">
+                                    Resolved
+                                  </span>
+                                ) : isCopyQuote(c) ? (
+                                  <span className="rv-chip is-quote">
+                                    Highlight {quoteNumber}
+                                  </span>
+                                ) : c.type === "inline" ? (
+                                  <span className="rv-chip is-pin">
+                                    Pin {pinNumber}
+                                  </span>
+                                ) : (
+                                  <span className="rv-chip">General</span>
+                                )}
+                              </div>
+
+                              {isCopyQuote(c) ? (
+                                <blockquote className="comment-quote">
+                                  {c.quote_text}
+                                </blockquote>
+                              ) : null}
+
+                              {c.body ? (
+                                <div className="comment-body">{c.body}</div>
+                              ) : null}
+
+                              {c.attachments && c.attachments.length > 0 ? (
+                                <div className="rv-attachments">
+                                  {c.attachments.map((a) => (
+                                    <a
+                                      key={a.id}
+                                      href={`/api/attachments/${a.id}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                                      <img
+                                        src={`/api/attachments/${a.id}`}
+                                        alt="feedback attachment"
+                                      />
+                                    </a>
+                                  ))}
+                                </div>
+                              ) : null}
+
+                              {c.replies && c.replies.length > 0 ? (
+                                <div className="reply-thread">
+                                  {c.replies.map((r) => (
+                                    <div
+                                      key={r.id}
+                                      className={`reply ${r.is_admin ? "reply-admin" : ""}`}
+                                    >
+                                      <div className="reply-head">
+                                        {r.author_name}
+                                        {r.is_admin ? " · Team" : ""} ·{" "}
+                                        {formatAppDateTime(r.created_at)}
+                                      </div>
+                                      <div className="reply-body">{r.body}</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+
+                              {!locked ? (
+                                <div
+                                  className="reply-form"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <input
+                                    aria-label={`Reply to ${c.author_name}`}
+                                    value={replyDrafts[c.id] || ""}
+                                    onChange={(e) =>
+                                      setReplyDrafts((prev) => ({
+                                        ...prev,
+                                        [c.id]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="Reply..."
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        submitReply(c.id);
+                                      }
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    disabled={
+                                      replyingId === c.id ||
+                                      !(replyDrafts[c.id] || "").trim()
+                                    }
+                                    onClick={() => submitReply(c.id)}
+                                  >
+                                    {replyingId === c.id ? "..." : "Reply"}
+                                  </button>
+                                  {c.type === "inline" || isCopyQuote(c) ? (
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      onClick={() => setActivePinId(c.id)}
+                                    >
+                                      Show in email
+                                    </button>
+                                  ) : null}
+                                  {replyNoteId === c.id ? (
+                                    <span
+                                      className="rv-reply-sent"
+                                      role="status"
+                                    >
+                                      Reply sent
+                                    </span>
+                                  ) : null}
+                                  {c.type === "inline" ? (
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      onClick={() => deleteFeedback(c.id)}
+                                    >
+                                      Delete
+                                    </button>
+                                  ) : null}
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
           </div>
-        </div>
-          </div>
-        </div>
         )}
 
-        <SendPlanDisclosure
-          variant="review"
-          headingId="send-schedule-heading"
-          summary={sendPlanSummary(
-            emails.map((email) => email.scheduled_send_at)
-          )}
-        >
-          <ul className="rv-send-plan-list">
-            {emails.map((email) => {
-              const when = email.scheduled_send_at
-                ? formatPacificSend(email.scheduled_send_at)
-                : "";
-              return (
-                <li key={email.id} className="rv-send-plan-row">
-                  <span className="rv-send-plan-name">{email.title}</span>
-                  <span
-                    className={
-                      when ? "rv-send-plan-when" : "rv-send-plan-when is-open"
-                    }
-                  >
-                    {when || "Not scheduled yet"}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </SendPlanDisclosure>
-
-        <section className="rv-approve rv-approve-summary" id="approve" tabIndex={-1} aria-label="Approval">
-          <div className="rv-approve-copy">
-            <span className="rv-approve-title">
-              {locked ? facing.label : emails.length > 1 ? "Approve the package" : "Approve"}
-            </span>
-            <p className="rv-approve-sub">
-              {locked
-                ? `${campaign.approved_by ? `Approved by ${campaign.approved_by}. ` : ""}${facing.detail}`
-                : isBlogReview && emails.length === 1
-                  ? "Read the post, leave comments if anything needs a change, then approve."
-                  : emails.length > 1
-                    ? `This covers all ${emails.length} items. Open each one, then approve.`
-                    : facing.detail}
-            </p>
-            {approveGate.ok && approveGate.subjects.length > 0 ? (
-              <ul className="rv-approve-subjects">
-                {approveGate.subjects.map((row) => (
-                  <li key={row.title}>
-                    <span>{emails.length > 1 ? row.title : "Subject"}</span>
-                    {row.subject}
-                  </li>
-                ))}
+        {!guided && (
+          <>
+            <SendPlanDisclosure
+              variant="review"
+              headingId="send-schedule-heading"
+              summary={sendPlanSummary(
+                emails.map((email) => email.scheduled_send_at),
+              )}
+            >
+              <ul className="rv-send-plan-list">
+                {emails.map((email) => {
+                  const when = email.scheduled_send_at
+                    ? formatPacificSend(email.scheduled_send_at)
+                    : "";
+                  return (
+                    <li key={email.id} className="rv-send-plan-row">
+                      <span className="rv-send-plan-name">{email.title}</span>
+                      <span
+                        className={
+                          when
+                            ? "rv-send-plan-when"
+                            : "rv-send-plan-when is-open"
+                        }
+                      >
+                        {when || "Not scheduled yet"}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
-            ) : null}
-          </div>
-          {locked ? null : (
-            <div className="rv-approve-actions">
-              <label className="field" htmlFor="approval-name">First and last name
-                <input id="approval-name" autoComplete="name" value={authorName} onChange={e=>setAuthorName(e.target.value)}/>
-              </label>
-              {!approveGate.ok && isFullName(authorName) ? (
-                <p className="rv-approve-hint" role="status">{approveGate.reason}</p>
-              ) : null}
-              <button
-                className="btn btn-approve"
-                type="button"
-                onClick={approveEmail}
-                disabled={approving || !approveGate.ok}
-              >
-                {approving ? "Sending..." : approveCta}
-              </button>
-            </div>
-          )}
-        </section>
-        {message ? <p className="rv-notice rv-notice-ok" role="status">{message}</p> : null}
-        {error ? <p className="rv-notice rv-notice-bad" role="alert">{error}</p> : null}
+            </SendPlanDisclosure>
+
+            <section
+              className="rv-approve rv-approve-summary"
+              id="approve"
+              tabIndex={-1}
+              aria-label="Approval"
+            >
+              <div className="rv-approve-copy">
+                <span className="rv-approve-title">
+                  {locked
+                    ? facing.label
+                    : emails.length > 1
+                      ? "Approve the package"
+                      : "Approve"}
+                </span>
+                <p className="rv-approve-sub">
+                  {locked
+                    ? `${campaign.approved_by ? `Approved by ${campaign.approved_by}. ` : ""}${facing.detail}`
+                    : isBlogReview && emails.length === 1
+                      ? "Read the post, leave comments if anything needs a change, then approve."
+                      : emails.length > 1
+                        ? `This covers all ${emails.length} items. Open each one, then approve.`
+                        : facing.detail}
+                </p>
+                {approveGate.ok && approveGate.subjects.length > 0 ? (
+                  <ul className="rv-approve-subjects">
+                    {approveGate.subjects.map((row) => (
+                      <li key={row.title}>
+                        <span>{emails.length > 1 ? row.title : "Subject"}</span>
+                        {row.subject}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+              {locked ? null : (
+                <div className="rv-approve-actions">
+                  <label className="field" htmlFor="approval-name">
+                    First and last name
+                    <input
+                      id="approval-name"
+                      autoComplete="name"
+                      value={authorName}
+                      onChange={(e) => setAuthorName(e.target.value)}
+                    />
+                  </label>
+                  {!approveGate.ok && isFullName(authorName) ? (
+                    <p className="rv-approve-hint" role="status">
+                      {approveGate.reason}
+                    </p>
+                  ) : null}
+                  <button
+                    className="btn btn-approve"
+                    type="button"
+                    onClick={approveEmail}
+                    disabled={approving || !approveGate.ok}
+                  >
+                    {approving ? "Sending..." : approveCta}
+                  </button>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+        {message ? (
+          <p className="rv-notice rv-notice-ok" role="status">
+            {message}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="rv-notice rv-notice-bad" role="alert">
+            {error}
+          </p>
+        ) : null}
       </main>
-      {!locked && !(isAutomation && previewOpen) && (
+      {guided && !locked && stage !== "Summary" && !requesting && (
+        <nav className="cr-actions mg-actions" aria-label="Email review">
+          {design ? (
+            <button
+              disabled={draftPending || submitting}
+              className="btn btn-ghost"
+              onClick={() => goToStep("Summary")}
+            >
+              Summary
+            </button>
+          ) : (
+            <button
+              className="btn btn-ghost"
+              disabled={approving || savingChoice}
+              onClick={() => goToStep(stages[stages.indexOf(stage) - 1])}
+            >
+              Back
+            </button>
+          )}
+          {draftPending ? (
+            <button className="btn cr-primary" onClick={() => feedback()}>
+              Finish feedback
+            </button>
+          ) : activeEmail.approved_at ? (
+            <>
+              <button
+                className="btn btn-ghost"
+                disabled={approving}
+                onClick={() => unapproveOneEmail(activeEmail.id)}
+              >
+                Undo approval
+              </button>
+              <button className="btn cr-primary" onClick={advance}>
+                Continue →
+              </button>
+            </>
+          ) : pendingFeedback ? (
+            <button
+              disabled={submitting}
+              className="btn cr-primary"
+              onClick={advance}
+            >
+              Continue without approving →
+            </button>
+          ) : (
+            <button
+              className="btn cr-primary"
+              disabled={
+                approving ||
+                submitting ||
+                savingChoice ||
+                mode === "pin" ||
+                (stage === "Subject" && !chosenSubject) ||
+                (stage === "Approval" && !isFullName(authorName))
+              }
+              onClick={() =>
+                stage === "Approval"
+                  ? approveOneEmail(activeEmail.id)
+                  : goToStep(stages[stages.indexOf(stage) + 1])
+              }
+            >
+              {stage === "Design"
+                ? "Looks good →"
+                : stage === "Subject"
+                  ? "Continue →"
+                  : stage === "Schedule"
+                    ? plannedTime
+                      ? "Confirm time →"
+                      : "Continue →"
+                    : approving
+                      ? "Approving…"
+                      : "Approve email"}
+            </button>
+          )}
+        </nav>
+      )}
+      {!guided && !locked && !(isAutomation && previewOpen) && (
         <nav className="cr-actions" aria-label="Review actions">
           <span>{activeEmail.title}</span>
-          <button type="button" className="btn btn-ghost" onClick={()=>{
-            if(requesting&&!isAutomation){setRequesting(false);setMode("general");reveal("review-item");return;}
-            setRequesting(true);
-            if(isAutomation){selectEmail(activeEmail.id);setPreviewOpen(true)}
-            reveal("body");
-          }}>{requesting&&!isAutomation?"Back to preview":"Request changes"}</button>
-          <button type="button" className="btn cr-primary" onClick={proceed}>{nextAction} →</button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              if (requesting && !isAutomation) {
+                setRequesting(false);
+                setMode("general");
+                reveal("review-start");
+                return;
+              }
+              setRequesting(true);
+              if (isAutomation) {
+                selectEmail(activeEmail.id);
+                setPreviewOpen(true);
+              }
+              reveal("body");
+            }}
+          >
+            {requesting && !isAutomation
+              ? "Back to preview"
+              : "General feedback"}
+          </button>
+          <button type="button" className="btn cr-primary" onClick={proceed}>
+            {nextAction} →
+          </button>
         </nav>
       )}
     </div>

@@ -327,6 +327,17 @@ export async function POST(request: Request, { params }: Params) {
     if (!target) {
       return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
+    // The guided preview must still match what the reviewer confirmed.
+    if ("reviewedSendAt" in body) {
+      const send = publicSendScheduleForToken(token)?.find(row => row.id === target.id);
+      const email = listEmailsWithSubjects(campaign.id).find(row => row.id === target.id);
+      const subject = email?.subjects.length === 1 ? email.subjects[0].id : email?.chosen_subject_id;
+      if (!email || (email.subjects.length > 1 && !email.subjects.some(s => s.id === subject)) ||
+          (subject ?? null) !== body.reviewedSubject ||
+          (send?.scheduledSendAt ?? null) !== body.reviewedSendAt) {
+        return NextResponse.json({ error: "The subject or schedule changed. Refresh and review the latest email." }, { status: 409 });
+      }
+    }
     const { allApproved } = setEmailApproved(
       target.id,
       true,

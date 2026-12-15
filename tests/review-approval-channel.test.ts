@@ -124,6 +124,29 @@ test("internal vs client approval channels", async (t) => {
     assert.equal(campaigns.listDueApprovalThankYous().length, 0);
   });
 
+  await t.test("client must approve each email even after the whole package was approved internally", async () => {
+    const created = campaign();
+    campaigns.addEmail({ campaignId: created.id, title: "Follow-up", htmlContent: "<p>Welcome back</p>" });
+    campaigns.markApproved(created.id, "Morris Kyle", "internal");
+    const items = campaigns.listEmails(created.id);
+    assert.equal(items.length, 2);
+    const stale = await postToken(created.external_token, {
+      approveEmail: items[0].id, approverName: "Katie Jones",
+      reviewedSubject: null, reviewedSendAt: "2026-12-18T17:00:00Z",
+    });
+    assert.equal(stale.status, 409);
+    for (const [index, item] of items.entries()) {
+      const result = await postToken(created.external_token, {
+        approveEmail: item.id, reviewedSubject: null, reviewedSendAt: null,
+        approverName: "Katie Jones",
+      });
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).allApproved, index === 1);
+      const view = await (await getToken(created.external_token)).json();
+      assert.equal(view.campaign.status, index === 1 ? "approved" : "in_review");
+    }
+  });
+
   await t.test("client review stays open after an internal approve", async () => {
     const created = campaign();
     campaigns.markApproved(created.id, "Morris Kyle", "internal");

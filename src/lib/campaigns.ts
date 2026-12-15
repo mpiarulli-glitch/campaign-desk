@@ -1896,10 +1896,10 @@ export function setEmailApproved(
   const rows = getDb()
     .prepare(
       `SELECT COUNT(*) AS total,
-              SUM(CASE WHEN approved_at IS NOT NULL THEN 1 ELSE 0 END) AS approved
+              SUM(CASE WHEN approved_at IS NOT NULL AND approved_channel = ? THEN 1 ELSE 0 END) AS approved
        FROM campaign_emails WHERE campaign_id = ?`
     )
-    .get(email.campaign_id) as { total: number; approved: number };
+    .get(approvedChannel, email.campaign_id) as { total: number; approved: number };
 
   const allApproved = rows.total > 0 && rows.approved === rows.total;
   return {

@@ -20,8 +20,8 @@
   display: grid;
   place-items: center;
   border-radius: 10px;
-  background: #e1edff;
-  color: #1756aa;
+  background: var(--accent-wash);
+  color: var(--accent-ink);
   font-weight: 650;
   width: 34px;
   height: 34px;
@@ -42,7 +42,7 @@
 .cr-progress progress {
   width: 130px;
   height: 7px;
-  accent-color: #1267d7;
+  accent-color: var(--accent);
 }
 .cr-receipt,
 .cr-changes {
@@ -90,15 +90,15 @@
   text-transform: none;
 }
 .cr-actions .cr-primary {
-  background: #1064ce;
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   border: none;
 }
 .cr-actions .cr-primary:hover {
-  background: #0950ac;
+  background: #00bfd2;
 }
 .review-page:has(#approve:focus-within) .cr-actions,
-.review-page:has(textarea:focus, input:focus) .cr-actions {
+.review-page:has(textarea:focus, input:focus) .cr-actions:not(.mg-actions) {
   display: none;
 }
 .review-page #review-item:empty {
@@ -128,11 +128,11 @@
   outline: none;
 }
 .review-page .rv-rail form:focus-within {
-  border-color: #4587e6;
+  border-color: var(--accent);
 }
 .review-page .rv-rail .btn-primary {
-  background: #1064ce;
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 @media (max-width: 760px) {
   .review-page main#main > div,
@@ -216,8 +216,8 @@
   white-space: normal;
 }
 .cr-simple .rv-rail form .btn[type="submit"] {
-  background: #1064ce;
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .cr-simple .preview-devicebar:not(.has-package) {
   display: none;
@@ -257,4 +257,131 @@
 }
 .cr-simple .rv-asset-head:empty {
   display: block;
+}
+
+.mg-guide {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  display: grid;
+  gap: 14px;
+}
+.mg-title,
+.mg-feedback,
+.mg-row,
+.mg-feedback button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mg-title span,
+.mg-guide p,
+.mg-guide ol {
+  color: var(--text-muted);
+  font-size: 14px;
+  margin: 0;
+  line-height: 1.5;
+}
+.mg-title strong {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.mg-guide ol {
+  list-style: none;
+  display: flex;
+  padding: 0;
+  gap: 6px;
+}
+.mg-guide li {
+  flex: 1;
+  border-top: 4px solid var(--border);
+  padding-top: 6px;
+  font-size: 13px;
+}
+.mg-guide li.passed {
+  border-color: var(--accent);
+}
+.mg-guide li[aria-current] {
+  color: var(--text);
+  font-weight: 700;
+}
+.mg-feedback button,
+.mg-row {
+  cursor: pointer;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.mg-feedback button:is(:hover, [aria-pressed="true"]),
+.mg-row:hover {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+}
+.mg-feedback svg,
+.mg-row strong {
+  color: var(--accent-ink);
+}
+.mg-row,
+.cr-simple .mg-actions {
+  justify-content: space-between;
+}
+.mg-guide .cr-back {
+  margin: 0;
+  text-align: left;
+  font-weight: 600;
+}
+.mg-guide .field input {
+  width: 100%;
+}
+.mg-actions .btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.mg-guide button:focus-visible {
+  outline: 2px solid var(--accent-ink);
+}
+@media (max-width: 560px) {
+  .mg-guide {
+    padding: 14px;
+    gap: 10px;
+  }
+  .mg-title {
+    gap: 6px;
+  }
+  .mg-title strong {
+    font-size: 16px;
+  }
+  .mg-feedback {
+    gap: 5px;
+  }
+  .mg-feedback button {
+    font-size: 13px;
+    gap: 5px;
+    padding: 10px 7px;
+    justify-content: center;
+    flex: auto;
+  }
+  .mg-guide li {
+    font-size: 12px;
+  }
+  .mg-guide p {
+    font-size: 13px;
+  }
+  .mg-actions .btn.cr-primary {
+    flex: 1.6;
+  }
+}
+.review-page:has(.feedback-compose) .mg-actions {
+  display: none;
+}
+.review-page .mg-guide p[role="status"] {
+  color: var(--accent-ink);
+  font-weight: 550;
 }
