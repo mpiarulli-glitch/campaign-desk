@@ -4788,7 +4788,14 @@ export function seedUsers(database: Database.Database) {
     insert.run(p.slug, p.label, "admin", now, now);
   }
   for (const p of PEOPLE) {
-    insert.run(p.slug, p.label, "forecast", now, now);
+    const added = insert.run(p.slug, p.label, "forecast", now, now);
+    // Only seed a new account. Preserve later owner edits and existing mailbox ownership.
+    if (added.changes && p.slug === "genelle_francisco") {
+      database.prepare(
+        `UPDATE users SET email = ? WHERE slug = ?
+         AND NOT EXISTS (SELECT 1 FROM users WHERE lower(email) = ?)`
+      ).run("gfrancisco@marketingempiregroup.com", p.slug, "gfrancisco@marketingempiregroup.com");
+    }
   }
 
   const promote = database.prepare(

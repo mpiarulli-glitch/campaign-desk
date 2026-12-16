@@ -18,6 +18,7 @@ export const PEOPLE = [
   { slug: "roy", label: "Roy", productionAccess: false, entryLevel: true },
   { slug: "michael", label: "Michael", productionAccess: false, entryLevel: false },
   { slug: "kristine_turner", label: "Kristine Turner", productionAccess: false, entryLevel: false },
+  { slug: "genelle_francisco", label: "Genelle Francisco", productionAccess: false, entryLevel: true },
   { slug: "jack", label: "Jack", productionAccess: true, entryLevel: true },
   { slug: "paula", label: "Paula", productionAccess: true, entryLevel: true },
   { slug: "nathan", label: "Nathan Box", productionAccess: true, entryLevel: true },

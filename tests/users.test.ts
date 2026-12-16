@@ -49,6 +49,19 @@ test("login accounts", async (t) => {
     assert.equal(users.getUser("jerald")?.label, "Jerald");
   });
 
+  await t.test("Genelle starts as a standard user and reseeding preserves email changes", () => {
+    const slug = "genelle_francisco";
+    const account = users.getUser(slug);
+    assert.equal(account?.label, "Genelle Francisco");
+    assert.equal(account?.role, "forecast");
+    assert.equal(account?.email, "gfrancisco@marketingempiregroup.com");
+    assert.equal(account?.active, 1);
+    assert.equal(account?.password_hash, null);
+    users.setUserEmail(slug, "changed@example.com");
+    seedUsers(getDb());
+    assert.equal(users.getUser(slug)?.email, "changed@example.com");
+  });
+
   await t.test("an existing forecast row is promoted when the slug is a named admin", () => {
     getDb()
       .prepare(`UPDATE users SET role = 'forecast' WHERE slug = 'jerald'`)
