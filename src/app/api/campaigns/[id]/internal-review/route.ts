@@ -1,3 +1,4 @@
+import { canSendReview } from "@/lib/review-sender";
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated, sessionUserSlug } from "@/lib/auth";
 import { asPerson, hasConnection, SERVICE } from "@/lib/basecamp";
@@ -11,7 +12,7 @@ import {
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await canSendReview((await params).id))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
@@ -25,7 +26,7 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await canSendReview((await params).id))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;

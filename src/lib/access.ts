@@ -371,7 +371,7 @@ export function defaultAllowed(key: string, who: AccessSubject): boolean {
 
     case "page.campaigns":
       if (!ownsCampaignWork) return false;
-      return admin || focusedOnCampaigns;
+      return admin || focusedOnCampaigns || person === "kristine_turner";
 
     // Open to both roles today. Team Hub itself is page.home (always on).
     case "page.whiteboard":

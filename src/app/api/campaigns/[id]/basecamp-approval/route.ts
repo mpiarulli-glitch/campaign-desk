@@ -1,5 +1,6 @@
+import { canSendReview } from "@/lib/review-sender";
 import { NextResponse } from "next/server";
-import { isAdminAuthenticated, reviewUrl, sessionUserSlug } from "@/lib/auth";
+import { reviewUrl, sessionUserSlug } from "@/lib/auth";
 import {
   SERVICE,
   asPerson,
@@ -100,7 +101,7 @@ function approvalState(id: string) {
 }
 
 export async function GET(_request: Request, { params }: Params) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await canSendReview((await params).id))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
@@ -217,7 +218,7 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 export async function POST(request: Request, { params }: Params) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await canSendReview((await params).id))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;

@@ -213,6 +213,19 @@ test("per-person access", async (t) => {
     assert.equal(access.allows(jack, "tool.campaign_edit"), false);
   });
 
+  await t.test("Kristine can send reviews without granting other forecast users access", async () => {
+    const { maySendReview } = await import("../src/lib/review-sender");
+    const kristine = access.subjectFor("kristine_turner");
+    assert.equal(maySendReview(kristine, "example"), true);
+    assert.equal(maySendReview({ ...kristine, impersonating: true }, "example"), false);
+    assert.equal(maySendReview(abel, "example"), false);
+    assert.equal(maySendReview(null, "example"), false);
+    assert.equal(maySendReview(sylvia, "example"), true);
+    access.setOverride(kristine.person!, "page.campaigns", false, "michael");
+    assert.equal(maySendReview(kristine, "example"), false);
+    access.clearOverrides(kristine.person!);
+  });
+
   await t.test("the campaign pages still follow TEAM_FOCUS", () => {
     // Roy's focus is empty: no campaigns.
     assert.equal(access.allows(roy, "page.campaigns"), false);
