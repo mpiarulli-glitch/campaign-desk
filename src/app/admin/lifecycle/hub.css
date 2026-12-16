@@ -295,3 +295,36 @@
 .flow-dialog footer button { padding: 10px 19px; font-size: 14px; font-weight: 600; }
 .flow-dialog button[type="submit"] { background: #006edb; color: white; }
 .flow-dialog button:disabled { opacity: .5; cursor: default; }
+
+.email-hub .hub-quota-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.email-hub .hub-quota-trigger svg,
+.email-hub .is-muted .hub-quota-trigger,
+.email-hub .hub-quota-trigger:hover { color: var(--accent-ink); }
+.email-hub a.edh-card-status:hover { text-decoration: underline; }
+.email-hub .hub-quota-editor {
+  margin: auto;
+  width: min(370px, 92vw);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 24px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  box-shadow: 0 16px 60px #0003;
+}
+.hub-quota-editor::backdrop { background: #080c1670; backdrop-filter: blur(3px); }
+.hub-quota-editor h2 { font-size: 20px; margin: 0 0 20px; }
+.hub-quota-editor label { font-size: 14px; font-weight: 600; }
+.hub-quota-editor input { display: block; width: 100%; margin-top: 8px; font-size: 18px; padding: 10px; }
+.hub-quota-editor p { font-size: 13px; line-height: 1.5; color: var(--text-muted); margin: 10px 0; }
+.hub-quota-editor footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }

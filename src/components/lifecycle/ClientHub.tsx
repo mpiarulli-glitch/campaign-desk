@@ -199,19 +199,97 @@ async function requestRemoveFromLifecycle(
   return { ok: true };
 }
 
-function MonthProgress({ client, period }: { client: HubClient; period: string }) {
+function QuotaEditor({ client, close, refresh }: {
+  client: HubClient;
+  close: () => void;
+  refresh: () => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    input.current?.select();
+    return () => el.close();
+  }, []);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    const quota = input.current!.valueAsNumber;
+    if (!Number.isInteger(quota) || quota < 0 || quota > 99) {
+      setError("Enter a whole number from 0 to 99.");
+      return;
+    }
+    if (quota === client.quota) return close();
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/lifecycle/hub/${encodeURIComponent(client.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quota }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) {
+        setError(result.error || "Could not save the quota. Try again.");
+        return;
+      }
+      await refresh();
+      close();
+    } catch {
+      setError("Could not confirm the quota. Check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <dialog className="hub-quota-editor" ref={dialog} aria-labelledby="quota-heading"
+      onCancel={event => { event.preventDefault(); if (!saving) close(); }}>
+      <form onSubmit={save}>
+        <h2 id="quota-heading">{client.name}</h2>
+        <label htmlFor="quota-value">Campaign emails per month</label>
+        <input ref={input} id="quota-value" type="number" inputMode="numeric" required
+          min={0} max={99} step={1} defaultValue={client.quota || ""}
+          disabled={saving} aria-describedby="quota-hint" />
+        <p id="quota-hint">Applies every month. Automations are tracked separately. Enter 0 to remove the quota.</p>
+        {error && <p role="alert">{error}</p>}
+        <footer>
+          <button type="button" className="btn btn-ghost" disabled={saving} onClick={close}>Cancel</button>
+          <button type="submit" className="btn" disabled={saving}>{saving ? "Saving…" : "Save quota"}</button>
+        </footer>
+      </form>
+    </dialog>
+  );
+}
+
+function MonthProgress({ client, period, edit }: {
+  client: HubClient;
+  period: string;
+  edit: () => void;
+}) {
   const status = client.quota ? paceStatus(client) : { label: "No quota", tone: "is-muted" };
   const label = periodLabel(period);
   return (
-    <Link className={`edh-month ${status.tone}`} aria-label={`${client.name} · ${label} · ${metricLabel(client)} · ${status.label}`}
-      href={clientPage(client.id, "deliverables", period)}>
+    <div className={`edh-month ${status.tone}`}>
       <small>{label.slice(0, 3)} {period.slice(0, 4)}</small>
-      <strong className="edh-card-progress">{metricLabel(client)}</strong>
+      <button type="button" className="edh-card-progress hub-quota-trigger"
+        aria-label={`${client.quota ? "Edit" : "Set"} monthly quota for ${client.name} · ${label} · ${metricLabel(client)}`}
+        aria-haspopup="dialog" onClick={edit}>
+        {client.quota ? metricLabel(client) : "Set quota"}
+        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+          <path d="m15 5 4 4M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1z" />
+        </svg>
+      </button>
+      <Link className={`edh-card-status ${status.tone}`} aria-label={`View deliverables for ${client.name} · ${label} · ${status.label}`}
+        href={clientPage(client.id, "deliverables", period)}>
+        {client.quota ? status.label : "View"} ›
+      </Link>
       {client.quota > 0 && <progress aria-label={label} value={Math.min(client.delivered, client.quota)} max={client.quota} />}
-      {status.label !== metricLabel(client) && (
-        <span className={`edh-card-status ${status.tone}`}>{status.label}</span>
-      )}
-    </Link>
+    </div>
   );
 }
 
@@ -271,6 +349,7 @@ function ClientCards({
   onSelect: (id: string) => void;
   onRemove: (client: HubClient) => void;
 }) {
+  const [editing, setEditing] = useState<HubClient | null>(null);
   const nextPeriod = shiftPeriod(period, 1);
   const byId = new Map(following?.clients.map(client => [client.id, client]));
   if (clients.length === 0) {
@@ -279,6 +358,7 @@ function ClientCards({
 
   return (
     <div className="edh-grid">
+      {editing && <QuotaEditor client={editing} refresh={refresh} close={() => setEditing(null)} />}
       <div className="hub-columns" aria-hidden="true">
         <span>Client</span><span>{periodLabel(period)}</span><span>{periodLabel(nextPeriod)}</span>
       </div>
@@ -304,8 +384,8 @@ function ClientCards({
               <AccountOwner client={c} refresh={refresh} />
               </div>
               <div className="edh-months">
-                <MonthProgress client={c} period={period} />
-                {next ? <MonthProgress client={next} period={nextPeriod} /> : (
+                <MonthProgress client={c} period={period} edit={() => setEditing(c)} />
+                {next ? <MonthProgress client={next} period={nextPeriod} edit={() => setEditing(next)} /> : (
                   <span className="edh-month">
                     <small>{periodLabel(nextPeriod)}</small>
                     {following ? "Not listed" : "Unavailable"}
