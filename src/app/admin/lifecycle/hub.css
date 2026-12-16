@@ -328,3 +328,16 @@
 .hub-quota-editor input { display: block; width: 100%; margin-top: 8px; font-size: 18px; padding: 10px; }
 .hub-quota-editor p { font-size: 13px; line-height: 1.5; color: var(--text-muted); margin: 10px 0; }
 .hub-quota-editor footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+
+.flow-dialog.flow-link { width: min(480px, 94vw); }
+.flow-link form { gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.flow-link p { margin: 0; font-size: 13px; color: var(--text-muted); }
+.flow-options { max-height: 34dvh; overflow: auto; display: grid; gap: 6px; }
+.flow-options button { text-align: left; white-space: normal; overflow-wrap: anywhere; border-radius: 10px; }
+.flow-options small { display: block; margin-top: 5px; color: var(--text-muted); }
+.lh-checklist .lh-todos li:has(.flow-trigger) { flex-wrap: wrap; }
+.lh-checklist .lh-todos .flow-trigger { font-size: 12px; margin: 0; }
+.batch-plan { max-height: 44dvh; }
+.batch-plan section { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.flow-dialog .batch-plan label { display: flex; align-items: center; padding: 8px 0; overflow-wrap: anywhere; }
+.flow-dialog .batch-plan input[type=checkbox] { width: 17px; height: 17px; flex-shrink: 0; padding: 0; }

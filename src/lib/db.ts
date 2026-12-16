@@ -2062,6 +2062,15 @@ export function getDb(): Database.Database {
       FOREIGN KEY (client_id) REFERENCES rev_clients(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS automation_links (
+      flow_id TEXT PRIMARY KEY REFERENCES todos(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL,
+      list_id TEXT NOT NULL,
+      remote_id TEXT NOT NULL,
+      remote_title TEXT NOT NULL,
+      checked_at INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE INDEX IF NOT EXISTS idx_todos_client ON todos(client_id);
     CREATE INDEX IF NOT EXISTS idx_todos_assignee ON todos(assignee);
     CREATE INDEX IF NOT EXISTS idx_todos_status ON todos(status);

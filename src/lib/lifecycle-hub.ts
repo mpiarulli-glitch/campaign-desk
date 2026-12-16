@@ -153,6 +153,7 @@ export interface HubActivity {
 }
 
 export interface HubLaunchTodo {
+  linkedTitle?: string;
   id: string;
   title: string;
   dueDate: string | null;
@@ -303,12 +304,13 @@ function todosBySource(clientIds: string[], source: string): Map<string, HubLaun
   if (!clientIds.length) return new Map();
   const rows = getDb()
     .prepare(
-      `SELECT id, client_id, title, due_date, status FROM todos
+      `SELECT id, client_id, title, due_date, status, remote_title FROM todos LEFT JOIN automation_links ON flow_id = todos.id
         WHERE source = ? AND client_id IN (${clientIds.map(() => "?").join(",")})
         ORDER BY status ASC, (due_date IS NULL) ASC, due_date ASC, created_at ASC`
     )
     .all(source, ...clientIds) as Array<{
     id: string;
+    remote_title: string | null;
     client_id: string | null;
     title: string;
     due_date: string | null;
@@ -319,6 +321,7 @@ function todosBySource(clientIds: string[], source: string): Map<string, HubLaun
       .filter((r): r is typeof r & { client_id: string } => Boolean(r.client_id))
       .map((r) => ({
         clientId: r.client_id,
+        ...(r.remote_title ? { linkedTitle: r.remote_title } : {}),
         id: r.id,
         title: r.title,
         dueDate: r.due_date,

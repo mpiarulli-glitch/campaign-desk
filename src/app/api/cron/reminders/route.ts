@@ -1,3 +1,4 @@
+import { syncAutomations } from "@/lib/automation-links";
 import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "crypto";
 import { isAdminAuthenticated } from "@/lib/auth";
@@ -118,6 +119,7 @@ async function handle(request: Request) {
   // about rather than something you find. Fire and forget: a chat outage must
   // never fail the sweep that already sent the mail.
   if (!dryRun) {
+    void syncAutomations().catch(() => console.error("[cron] Automation status refresh failed"));
     void notifyReachouts({
       today: result.today,
       reachedOut: result.reachedOut,

@@ -1,5 +1,6 @@
 "use client";
 
+import { AutomationBatch } from "./AutomationBatch";
 import Link from "next/link";
 import { clientPage } from "@/lib/client-sections";
 import { useRouter } from "next/navigation";
@@ -60,6 +61,7 @@ type HubActivity = {
 };
 
 type HubLaunchTodo = {
+  linkedTitle?: string;
   id: string;
   title: string;
   dueDate: string | null;
@@ -395,7 +397,7 @@ function ClientCards({
             </div>
             <details className="hub-flows">
               <summary>
-                Automations{flows.length ? ` · ${live} of ${flows.length} live` : ""}
+                Automations{flows.length ? ` · ${live} of ${flows.length} complete` : ""}
                 {late > 0 && <strong> · {late} overdue</strong>}
               </summary>
               <ChecklistBlock kind="automation" accountName={c.name} items={flows} clientId={c.id} today={today}
@@ -1102,6 +1104,44 @@ export function ClientHub({
     setLoading(false);
   }, [period]);
 
+  const linkedItems = useMemo(() => data?.clients.flatMap(c =>
+    (c.automations || []).filter(item => item.linkedTitle)) || [], [data]);
+  const [canProvision, setCanProvision] = useState(false);
+  const hasLinks = linkedItems.length > 0;
+  const [syncProblem, setSyncProblem] = useState(false);
+  useEffect(() => {
+    if (!hasLinks) return;
+    let stopped = false;
+    let running = false;
+    async function sync() {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const response = await fetch("/api/lifecycle/hub/automation-links", {
+          method: "POST", headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({action:"sync"}),
+        });
+        if (!response.ok) throw new Error();
+        const result = await response.json();
+        if (!stopped) {
+          setSyncProblem(result.unavailable > 0);
+          const done = new Set(result.completed);
+          if (linkedItems.some(item => done.has(item.id) !== (item.status === "done"))) await load();
+        }
+      } catch {
+        if (!stopped) setSyncProblem(true);
+      } finally { running = false; }
+    }
+    void sync();
+    const timer = setInterval(sync, 60000);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [hasLinks, linkedItems, load]);
+
   useEffect(() => {
     void load(period);
   }, [load, period]);
@@ -1111,6 +1151,7 @@ export function ClientHub({
       .then((res) => (res.ok ? res.json() : null))
       .then((auth) => {
         if (!auth?.authenticated) return;
+        setCanProvision(auth.role === "admin" && !auth.impersonating);
         setCanSeeOwnerTools(
           hasOwnerToolsAccess({
             role: auth.role,
@@ -1351,6 +1392,7 @@ export function ClientHub({
           </select>
         </label>
       </div>
+      {canProvision && <AutomationBatch clients={data.clients} refresh={load} />}
       <div className="hub-flow-bar" role="group" aria-label="Filter clients by automation status">
         <strong>Automations</strong>
         {([["all", "All clients"], ["open", "Open"], ["late", "Overdue"], ["undated", "No due date"],
@@ -1385,6 +1427,7 @@ export function ClientHub({
           }}
         />
       ) : null}
+      {hasLinks && syncProblem && <p role="status">Some Basecamp links could not refresh. Showing their last known status.</p>}
       {!following && <p role="status">Could not load {periodLabel(shiftPeriod(period, 1))}. <button type="button" onClick={() => void load()}>Retry</button></p>}
       <ClientCards
         period={period}

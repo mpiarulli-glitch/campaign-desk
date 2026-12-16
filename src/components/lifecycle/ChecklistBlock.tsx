@@ -1,8 +1,11 @@
 "use client";
 
+import { AutomationLink } from "./AutomationLink";
 import { useRef, useState, type FormEvent } from "react";
 
 export type ChecklistItem = {
+  linkedTitle?: string;
+  clientId?: string;
   id: string;
   title: string;
   dueDate: string | null;
@@ -30,6 +33,7 @@ export function ChecklistBlock({
   clientId: string;
   onChanged: () => void;
 }) {
+  const [linking, setLinking] = useState<ChecklistItem>();
   const dialog = useRef<HTMLDialogElement>(null);
   const [dueDate, setDueDate] = useState("");
   const [adding, setAdding] = useState(false);
@@ -112,8 +116,10 @@ export function ChecklistBlock({
 
   return (
     <div className="lh-checklist">
+      {linking && <AutomationLink item={linking} account={accountName}
+        close={() => setLinking(undefined)} refresh={onChanged} />}
       {error && !dialog.current?.open && <p role="alert" className="lh-error">{error}</p>}
-      {kind === "automation" && items.length > 0 && <p className="lh-card-note">Check a flow only after verifying it’s live in the sending platform.</p>}
+      {kind === "automation" && items.length > 0 && <p className="lh-card-note">Link a Basecamp to-do to sync its status, or check an unlinked flow manually once it’s live.</p>}
       {items.length === 0 && !adding ? (
         <p className="lh-card-note">{empty}</p>
       ) : (
@@ -123,7 +129,7 @@ export function ChecklistBlock({
               <input
                 type="checkbox"
                 checked={item.status === "done"}
-                disabled={busy}
+                disabled={busy || !!item.linkedTitle}
                 onChange={() => void update(item, { status: item.status === "done" ? "open" : "done" })}
                 aria-label={`Mark ${item.title} ${item.status === "done" ? "open" : kind === "automation" ? "live" : "done"}`}
               />
@@ -156,8 +162,16 @@ export function ChecklistBlock({
                 </button>
               )}
               {kind === "automation" && (
+                <button type="button" className="flow-trigger" disabled={busy}
+                  title={item.linkedTitle || "Link a Basecamp to-do"}
+                  aria-label={`${item.linkedTitle ? "Manage Basecamp link" : "Link Basecamp to-do"} for ${item.title}`}
+                  onClick={() => setLinking(item)}>
+                  {item.linkedTitle ? "Linked ✓" : "Link to-do"}
+                </button>
+              )}
+              {kind === "automation" && (
                 <label className="flow-date">
-                  <span>{item.status === "done" ? "Live" : !item.dueDate ? "No due date"
+                  <span>{item.status === "done" ? (item.linkedTitle ? "Completed" : "Live") : !item.dueDate ? "No due date"
                     : today && item.dueDate < today ? "Overdue" : item.dueDate === today ? "Due today" : "Due"}</span>
                   {item.status !== "done" && (
                     <input type="date" aria-label={`Due date for ${item.title}`} disabled={busy}

@@ -782,7 +782,8 @@ export function basecampNextPagePath(linkHeader: string | null): string | null {
 async function bcCollection<T>(
   path: string,
   maxPages = 4,
-  identity: BcIdentity = SERVICE
+  identity: BcIdentity = SERVICE,
+  strict = false
 ): Promise<T[]> {
   const out: T[] = [];
   let next: string | null = path;
@@ -790,20 +791,25 @@ async function bcCollection<T>(
     let res: Response;
     try {
       res = await bc(next, undefined, identity);
-    } catch {
+    } catch (err) {
+      if (strict) throw err;
       break;
     }
+    if (!res.ok && strict) throw new Error("Could not read the entire Basecamp list.");
     if (!res.ok) break;
     let batch: unknown;
     try {
       batch = await res.json();
-    } catch {
+    } catch (err) {
+      if (strict) throw err;
       break;
     }
+    if (!Array.isArray(batch) && strict) throw new Error("Invalid Basecamp list.");
     if (!Array.isArray(batch)) break;
     out.push(...(batch as T[]));
     next = nextPagePath(res.headers.get("Link"));
   }
+  if (strict && next) throw new Error("List too large for automatic matching.");
   return out;
 }
 
@@ -835,6 +841,7 @@ export interface BcTodo {
 }
 
 interface BcTodoRaw {
+  completed?: boolean;
   id: number;
   content?: string;
   title?: string;
@@ -1182,7 +1189,8 @@ export type BcTodolist = {
  */
 export async function listProjectTodolists(
   projectId: string,
-  identity: BcIdentity = SERVICE
+  identity: BcIdentity = SERVICE,
+  strict = false
 ): Promise<BcTodolist[]> {
   if (!projectId) return [];
   try {
@@ -1200,7 +1208,7 @@ export async function listProjectTodolists(
         const lists = await bcCollection<{ id: number; title?: string; name?: string }>(
           `/buckets/${projectId}/todosets/${set.id}/todolists.json`,
           4,
-          identity
+          identity, strict
         );
         return lists.map((l) => {
           const title = (l.title || l.name || "Todos").trim() || "Todos";
@@ -1214,7 +1222,8 @@ export async function listProjectTodolists(
       })
     );
     return listsPerSet.flat().filter((l) => l.id);
-  } catch {
+  } catch (err) {
+    if (strict) throw err;
     return [];
   }
 }
@@ -3466,4 +3475,43 @@ export async function grantProjectAccess(
   );
   if (res.ok) return { ok: true };
   return { ok: false, error: `${res.status}` };
+}
+
+export function isEmailSmsList(title: string) {
+  return /\be-?mail(?:s)?\b/i.test(title) && /\bsms\b/i.test(title);
+}
+
+// Restrict the picker to department lists, including their nested groups.
+export async function emailAutomationChoices(projectId: string, strict = false) {
+  const lists = (await listProjectTodolists(projectId, SERVICE, strict)).filter(list => isEmailSmsList(list.title));
+  const targets = (await Promise.all(lists.map(async list => {
+    const groups = await bcCollection<{id:number; title?:string; name?:string}>(
+      `/buckets/${projectId}/todolists/${list.id}/groups.json`, 4, SERVICE, strict
+    );
+    return [list, ...groups.map(g => ({
+      id: String(g.id), label: list.label + " › " + (g.title || g.name || "Group")
+    }))];
+  }))).flat();
+  const todos = (await Promise.all(targets.map(async list => {
+    const path = `/buckets/${projectId}/todolists/${list.id}/todos.json`;
+    const [open, done] = await Promise.all([
+      bcCollection<BcTodoRaw>(path, 8, SERVICE, strict),
+      bcCollection<BcTodoRaw>(path + "?completed=true", 8, SERVICE, strict),
+    ]);
+    return [...open, ...done].map(t => ({
+      id: String(t.id), title: t.content || t.title || "Untitled",
+      list: list.label, listId: list.id, done: t.completed ?? (!!t.completed_at || done.includes(t)),
+    }));
+  }))).flat();
+  return { lists, todos };
+}
+
+export async function readAutomationStatus(project: string, todo: string, list: string) {
+  const res = await bc(`/buckets/${project}/todos/${todo}.json`);
+  if (!res.ok) return null;
+  const data = await res.json();
+  if (String(data.id) !== todo || String(data.bucket?.id) !== project ||
+      String(data.parent?.id) !== list || data.status !== "active" ||
+      typeof data.completed !== "boolean") return null;
+  return data.completed as boolean;
 }
