@@ -544,3 +544,32 @@ html:has(.review-window[open]) { overflow: hidden; }
   margin-inline: auto;
   pointer-events: none;
 }
+
+.batch-emails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: var(--bg);
+  padding: 4px;
+  border-radius: 14px;
+}
+.batch-emails button {
+  flex: 1 0 78px;
+  min-height: 40px;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 600 14px system-ui;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 11px;
+}
+.batch-emails button:hover { background: var(--accent-wash); }
+.batch-emails button[aria-current] {
+  background: var(--bg-elevated);
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 1px 4px #14264112;
+}
+.batch-emails small { display: block; font-size: 11px; }
+.batch-emails button:disabled { opacity: .65; cursor: default; }

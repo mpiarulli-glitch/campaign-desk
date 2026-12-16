@@ -1213,7 +1213,35 @@ export default function ReviewPage() {
           }}>
         {guided && !locked && !overview && !summary && (
           <section className="mg-guide">
-            <div className="mg-title">
+            {!isFlow && emails.length > 1 && (
+              <nav className="batch-emails" aria-label={`Browse all ${emails.length} emails`}>
+                {emails.map((email, index) => {
+                  const status = hasNotes(email) ? "Feedback sent"
+                    : email.approved_at ? "Approved" : isReady(email) ? "Ready" : "";
+                  return (
+                    <button
+                      type="button"
+                      key={email.id}
+                      title={email.title}
+                      aria-current={email.id === activeEmail.id ? "step" : undefined}
+                      disabled={submitting || savingChoice || approving || draftPending}
+                      onClick={() => {
+                        if (email.id === activeEmail.id) return;
+                        if (document.querySelector(".feedback-compose")) {
+                          document.querySelector<HTMLTextAreaElement>(".feedback-compose-body")?.focus();
+                          return;
+                        }
+                        selectEmail(email.id);
+                      }}
+                    >
+                      Email {index + 1}
+                      {status && <small>{status}</small>}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+            <div className="mg-title" aria-live="polite">
               <span>
                 Email {emails.indexOf(activeEmail) + 1} of {emails.length}
               </span>
