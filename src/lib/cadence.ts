@@ -113,6 +113,36 @@ function productionWindowForMonth(
   };
 }
 
+// Tuesday of publishing week always belongs to the contracted month,
+// even when Monday is the last day of the preceding month.
+export function cycleMonth(start: string) {
+  return formatDate(addDays(new Date(start + "T00:00:00Z"), 8)).slice(0, 7);
+}
+
+export function anchorMonth(client: RevClient) {
+  const date = client.last_production_date;
+  if (!date || !client.id) return date?.slice(0, 7);
+  const row = getDb().prepare(`SELECT production_cycle FROM scheduled_sends
+    WHERE client_id = ? AND send_date = ? AND cancelled_at IS NULL
+    AND status = 'sent' AND production_cycle LIKE '____-__'
+    ORDER BY production_cycle DESC LIMIT 1`).get(client.id, date) as
+    { production_cycle: string } | undefined;
+  return row?.production_cycle || date.slice(0, 7);
+}
+
+export function cycleOptions(client: RevClient, today: string) {
+  if (!client.color_week || !client.production_cadence) return [];
+  const offset = (date: string) => Number(date.slice(0,4))*12 + Number(date.slice(5,7))-1;
+  const base = offset(anchorMonth(client) || today);
+  const step = CADENCE_MONTHS[client.production_cadence];
+  const color = COLOR_WEEK_INDEX[client.color_week];
+  return Array.from({length: 15}, (_,i) => {
+    const m = offset(today) + i - 2;
+    const week = productionWindowForMonth(Math.floor(m/12), m%12, color);
+    return {...week, month: cycleMonth(week.start), due: (m-base)%step === 0};
+  });
+}
+
 // The client's next production window: the next upcoming production week that
 // falls on the cadence beat measured from their last production. Steps forward
 // by the cadence interval until the window hasn't fully passed. Returns null if
@@ -122,7 +152,7 @@ export function nextWindow(client: RevClient, today: string): Window | null {
   const period = CADENCE_MONTHS[client.production_cadence];
   const colorIdx = COLOR_WEEK_INDEX[client.color_week];
   const anchored = Boolean(client.last_production_date);
-  const base = client.last_production_date || today;
+  const base = anchorMonth(client) || today;
   const [by, bm] = base.split("-").map(Number); // bm is 1-12
   const baseMonthOffset = by * 12 + (bm - 1);
   // With a last production, the next window is at least one cadence step out.
@@ -247,7 +277,7 @@ export function findSendForWindow(
            AND (
              cadence_window_start = ?
              OR (
-               cadence_window_start IS NULL
+               production_cycle IS NULL AND cadence_window_start IS NULL
                AND asset_type = ''
                AND title LIKE '%production%'
                AND send_date >= ? AND send_date <= ?
@@ -271,6 +301,7 @@ export function findSendForWindow(
          AND asset_type = ''
          AND title LIKE '%production%'
          AND send_date >= ? AND send_date <= ?
+         AND production_cycle IS NULL
          AND (cadence_window_start IS NULL OR cadence_window_start != ?)
        ORDER BY CASE WHEN cadence_window_start IS NOT NULL THEN 0 ELSE 1 END,
                 created_at DESC`

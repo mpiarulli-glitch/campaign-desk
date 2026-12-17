@@ -1,3 +1,4 @@
+import { tracker } from "@/lib/production-coverage";
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated, isProductionAuthenticated } from "@/lib/auth";
 import { getRevClient, listRevClients } from "@/lib/revenue";
@@ -21,7 +22,8 @@ export async function GET() {
   const today = todayYmd();
   const shootStats = productionStatsByClient(today);
   const latestSms = latestSmsByClient();
-  const clients = listRevClients(true).map((client) => {
+  const clients = [];
+  for (const client of listRevClients(true)) {
     const window = nextWindow(client, today);
     const { status, real: realStatus, overridden } = effectiveCycleStatus(
       client,
@@ -46,7 +48,8 @@ export async function GET() {
       errorCode: sms?.error_code,
       errorText: sms?.error_text,
     });
-    return {
+    clients.push({
+      tracker: await tracker(client, window, today),
       client: {
         id: client.id,
         name: client.name,
@@ -114,8 +117,8 @@ export async function GET() {
         : null,
       lastText,
       shoots: shootStats.get(client.id) || { had: 0, upcoming: null },
-    };
-  });
+    });
+  }
   return NextResponse.json({
     clients,
     // Cancelled rows come back too, so the Cancelled tab can show them.

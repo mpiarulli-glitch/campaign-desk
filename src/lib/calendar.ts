@@ -339,6 +339,7 @@ export function createSend(input: {
   subject?: string;
   previewText?: string;
   productionBrief?: string;
+  productionCycle?: string;
   cadenceWindowStart?: string | null;
   requestedByClient?: boolean;
   // Set by the spreadsheet importer so the whole batch can be undone together.
@@ -352,8 +353,8 @@ export function createSend(input: {
     `INSERT INTO scheduled_sends
       (id, client_id, client_name, title, send_date, send_time, duration, status, platform, asset_type, note,
        audience, purpose, offer, subject, preview_text, production_brief,
-       cadence_window_start, requested_by_client, import_batch, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       production_cycle, cadence_window_start, requested_by_client, import_batch, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     clientId,
@@ -372,6 +373,7 @@ export function createSend(input: {
     (input.subject || "").trim(),
     (input.previewText || "").trim(),
     input.productionBrief || "",
+    input.productionCycle || null,
     input.cadenceWindowStart || null,
     input.requestedByClient ? 1 : 0,
     (input.importBatch || "").trim(),

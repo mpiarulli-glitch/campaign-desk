@@ -9,7 +9,6 @@ import {
 } from "./db";
 import { recordReachout } from "./reachouts";
 import {
-  EARLY_CADENCE_DAYS,
   findSendForWindow,
   getOrCreateScheduleToken,
   nextWindow,
@@ -17,8 +16,8 @@ import {
   todayYmd,
   type Window,
 } from "./cadence";
-import { handMadeClientShootCovering } from "./production-schedule-sync";
-import { listRevClients } from "./revenue";
+import { coverage, LEAD_DAYS } from "./production-coverage";
+import { getRevClient, listRevClients } from "./revenue";
 import { sendEmail } from "./email";
 import { NO_CONTACT_EMAIL, usableEmail } from "./email-address";
 import { scheduleUrl } from "./auth";
@@ -54,7 +53,7 @@ function resolveContact(client: RevClient, people: BcPerson[]): BcPerson | null 
 }
 
 // How far ahead of the window's first day the first reminder goes out.
-export const REMINDER_LEAD_DAYS = 21;
+export const REMINDER_LEAD_DAYS = LEAD_DAYS;
 
 // Follow-up schedule, as weekdays (0 = Sunday ... 6 = Saturday).
 //
@@ -599,35 +598,23 @@ export async function runReminders(opts?: {
       result.skipped.notInWindow++;
       continue;
     }
-    // Booked already? Stop reminding. Pass the sweep's today so an early shoot
-    // is judged against this run's date, not the wall clock.
-    if (findSendForWindow(client.id, window.start, today)) {
-      result.skipped.alreadyBooked++;
-      continue;
-    }
-
-    // A shoot typed onto the Basecamp production schedule is not copied back
-    // into scheduled_sends. The same span as an early app booking counts: 14
-    // days before the window through its last day, including days already
-    // past. A failed read leaves this client on the old path. No banner — the
-    // sweep should keep going, not ask somebody to repair the schedule.
-    try {
-      const covering = await handMadeClientShootCovering({
-        clientName: client.name,
-        start: subDays(window.start, EARLY_CADENCE_DAYS),
-        end: window.end,
-      });
-      if (!covering.ok) {
-        noteScheduleReadFailed(covering.error);
-      } else if (covering.found) {
-        result.skipped.bookedInBasecamp++;
-        continue;
+    // Recheck after contact lookups and between channels. The schedule
+    // gateway caches reads, while local bookings and pauses are read fresh.
+    const held = async () => {
+      const match = await coverage(client, window, today);
+      if (match?.source === "offline") noteScheduleReadFailed(match.state);
+      else if (match) {
+        if (match.source === "basecamp") result.skipped.bookedInBasecamp++;
+        else result.skipped.alreadyBooked++;
+        return true;
       }
-    } catch (err) {
-      noteScheduleReadFailed(
-        err instanceof Error ? err.message : "The schedule read threw."
-      );
-    }
+      const fresh = getRevClient(client.id);
+      return !fresh?.active || !fresh.production_enrolled || fresh.outreach_paused ||
+        statusMeansHandled(fresh.status_override || "") ||
+        nextWindow(fresh, today)?.start !== window.start ||
+        !!findSendForWindow(client.id, window.start, today);
+    };
+    if (await held()) continue;
 
     // Whether this client has already been contacted on some channel in this
     // pass. The Basecamp block runs before the email gates, and those gates
@@ -696,6 +683,7 @@ export async function runReminders(opts?: {
             // Due a week after the outreach card goes out, so it surfaces as
             // overdue if nobody's followed up with the client by then.
             const dueOn = subDays(today, -7);
+            if (await held()) continue;
             const r = await createScheduleCard(
               client.basecamp_project_id,
               cardTitle,
@@ -768,6 +756,7 @@ export async function runReminders(opts?: {
               today,
               mentionHtml(nudgeContact)
             );
+            if (await held()) continue;
             const r = await commentOnCard(
               client.basecamp_project_id,
               existingCard.bc_card_id,
@@ -868,6 +857,7 @@ export async function runReminders(opts?: {
     let marked = false;
     if (hasEmail) {
       const { subject, html, text } = reminderEmail(client, window, url);
+      if (await held()) continue;
       const ok = dryRun
         ? true
         : await sendEmail({ to, subject, html, text });
@@ -893,6 +883,7 @@ export async function runReminders(opts?: {
     if (!dryRun) {
       let sms: Awaited<ReturnType<typeof sendScheduleNudgeSms>>;
       try {
+        if (await held()) continue;
         sms = await sendScheduleNudgeSms({
           kind: "cadence_reminder",
           client,
