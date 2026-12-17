@@ -7,6 +7,7 @@ import {
   findSendForWindow,
   isBlackout,
   nextWindow,
+  cycleMonth,
   productionWindowForDate,
   type CycleStatus,
   type Window,
@@ -1014,6 +1015,7 @@ export async function recordManualProduction(
       status,
       note,
       productionBrief: JSON.stringify(brief),
+      productionCycle: override ? cycleMonth(windowStart) : undefined,
       cadenceWindowStart: windowStart,
       requestedByClient: true,
     });
@@ -1131,7 +1133,7 @@ export async function recordOutOfCycleProduction(
       return { ok: false, httpStatus: 404, error: "Client not found." };
     }
     const windowStart =
-      productionWindowForDate(currentClient.color_week, date)?.start || "";
+      body.explicitExtra === true ? "" : productionWindowForDate(currentClient.color_week, date)?.start || "";
     if (windowStart && findSendForWindow(currentClient.id, windowStart)) {
       return {
         ok: false,
@@ -1152,6 +1154,7 @@ export async function recordOutOfCycleProduction(
       status,
       note,
       productionBrief: JSON.stringify(brief),
+      productionCycle: body.explicitExtra === true ? "extra" : undefined,
       cadenceWindowStart: windowStart || null,
       requestedByClient: true,
     });

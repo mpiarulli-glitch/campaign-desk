@@ -261,4 +261,25 @@ test("a recent shoot, in the app or typed on the Basecamp schedule, covers the w
   const inside = enroll("Inside Window Co");
   const moved = production(inside, "2026-11-25", PRIOR_WINDOW);
   assert.equal(findSendForWindow(inside.id, WINDOW_START, TODAY)?.id, moved.id);
+
+  const late = enroll("Harbor Studio");
+  entries.push(shoot(2001, "Confirmed: Harbor Studio Production", "2026-12-02"));
+  listEntries = async () => ({ ok: true, entries, totalCount: entries.length });
+  useGateway();
+  const held = await runReminders({ today: TODAY, dryRun: true, only: late.id });
+  assert.equal(held.reachedOut.length, 0);
+  const { tracker } = await import("../src/lib/production-coverage");
+  const flagged = await tracker(late, nextWindow(late, TODAY), TODAY);
+  assert.equal(flagged.warning, true);
+  assert.match(flagged.reason, /Check late Basecamp shoot/);
+
+  const race = enroll("Juniper Coffee");
+  listEntries = async () => {
+    production(race, "2026-11-23", WINDOW_START);
+    return { ok: true, entries, totalCount: entries.length };
+  };
+  useGateway();
+  const duringRead = await runReminders({ today: TODAY, dryRun: true, only: race.id });
+  assert.equal(duringRead.reachedOut.length, 0);
+  assert.ok(findSendForWindow(race.id, WINDOW_START, TODAY));
 });

@@ -836,6 +836,7 @@ export interface ScheduledSend {
   // Groups a batch so it can be undone in one move.
   import_batch: string;
   // Monday (YYYY-MM-DD) of the cadence window this send fulfills, if any.
+  production_cycle?: string | null;
   cadence_window_start: string | null;
   requested_by_client: number;
   // Historical. Recorded when the day-before "your crew arrives tomorrow" email
@@ -3701,6 +3702,9 @@ function migrate(database: Database.Database) {
         `ALTER TABLE scheduled_sends ADD COLUMN ${col} TEXT NOT NULL DEFAULT ''`
       );
     }
+  }
+  if (sendCols.length && !sendCols.includes("production_cycle")) {
+    database.exec("ALTER TABLE scheduled_sends ADD COLUMN production_cycle TEXT");
   }
   if (sendCols.length && !sendCols.includes("cadence_window_start")) {
     database.exec(`ALTER TABLE scheduled_sends ADD COLUMN cadence_window_start TEXT`);

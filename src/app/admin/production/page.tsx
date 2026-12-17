@@ -147,7 +147,21 @@ type Reachout = {
   detail: string | null;
 };
 
+function monthLabel(month: string) {
+  return new Date(month + "-01T12:00:00Z").toLocaleDateString("en-US", {
+    month: "short", year: "numeric", timeZone: "UTC",
+  });
+}
+
 type Row = {
+  tracker: {
+    cycles: Array<{ month: string; state: string; date?: string }>;
+    options: Array<{ month: string; start: string; end: string }>;
+    outstanding: string;
+    basecampBooked: boolean;
+    warning: boolean;
+    reason: string;
+  };
   client: Client;
   window: { start: string; end: string } | null;
   // What to display: the hand-set status if there is one, else the real one.
@@ -184,7 +198,7 @@ function outreachCount(r: Row): number {
 
 type ProductionStatus = "requested" | "planned" | "scheduled" | "sent";
 type ProductionTab = "clients" | "bookings" | "activity";
-type BookingFilter = "requested" | "upcoming" | "done" | "cancelled";
+type BookingFilter = "past" | "requested" | "upcoming" | "done" | "cancelled";
 
 // The "Log a production" form: a production that was arranged over the phone or
 // in another booking system, recorded after the fact.
@@ -199,10 +213,6 @@ type LogForm = {
   notifyClient: boolean;
   notifyTeam: boolean;
   advanceAnchor: boolean;
-  // Regular (counts toward their production week) or extra is worked out from
-  // the date by logIsExtra(). An admin can force it under More options; ""
-  // means automatic.
-  weekOverride: "" | "regular" | "extra";
 };
 
 type Production = {
@@ -276,12 +286,12 @@ const ACCOUNT_MANAGER_OPTIONS = [
 // The desk answers three things: who still needs a shoot, when it is, and how
 // many they have already done. These buckets are those questions, not the
 // cadence engine's full status list.
-type StatusFilter = "all" | "need" | "asked" | "booked";
+type StatusFilter = "review" | "all" | "need" | "asked" | "booked";
 type ViewBucket = "need" | "asked" | "booked" | "ok";
 
 function viewBucket(r: Row): ViewBucket {
-  if (r.existingSend) return "booked";
-  if (!r.client.last_production_date) return "need";
+  if (r.existingSend || r.tracker.basecampBooked) return "booked";
+  if (r.tracker.outstanding || !r.client.last_production_date) return "need";
   if (r.status === "requested" || r.status === "due") return "need";
   if (!r.window) return "need";
   if (r.status === "outreach_sent" || outreachCount(r) > 0) return "asked";
@@ -297,8 +307,9 @@ function waitingOnUs(r: Row): boolean {
 
 function needLabel(r: Row): string {
   if (waitingOnUs(r)) return "Confirm date";
-  if (r.existingSend) return "Booked";
-  if (!r.client.last_production_date) return "Needs a shoot";
+  if (r.existingSend || r.tracker.basecampBooked) return "Booked";
+  if (r.tracker.warning) return "Review";
+  if (r.tracker.outstanding || !r.client.last_production_date) return "Needs a shoot";
   if (r.status === "due" || !r.window) return "Needs a shoot";
   if (r.status === "outreach_sent" || outreachCount(r) > 0) return "Asked";
   return "Up to date";
@@ -724,7 +735,7 @@ export default function ProductionPage() {
       clientId,
       // Opening from a client's row prefills their current window, which is the
       // date wanted almost every time. Opening the blank form leaves it empty.
-      date: row?.window?.start || "",
+      date: row?.tracker.outstanding && row.tracker.outstanding < today ? today : row?.window?.start || "",
       time: "09:00",
       duration: "half",
       status: "scheduled",
@@ -733,7 +744,6 @@ export default function ProductionPage() {
       notifyClient: false,
       notifyTeam: false,
       advanceAnchor: true,
-      weekOverride: "",
     });
   }
 
@@ -745,29 +755,30 @@ export default function ProductionPage() {
     setLogging({
       ...logging,
       clientId,
-      date: logging.date || row?.window?.start || "",
-      weekOverride: "",
+      date: logging.date || (row?.tracker.outstanding && row.tracker.outstanding < today ? today : row?.window?.start || ""),
+      cadenceWindowStart: "",
     });
   }
 
-  // Regular or extra, decided the way a person would: no colour week or cadence
-  // means extra; a shoot that already happened is logged against their cadence
-  // so the anchor can move; a date inside their current window is regular;
-  // anything else is an extra shoot. These are the same two server paths the
-  // old "Date is outside their regular week" checkbox chose between.
-  function logIsExtra(form: LogForm): boolean {
+  function selectedCycle(form: LogForm) {
+    if (form.cadenceWindowStart) return form.cadenceWindowStart;
     const row = rows.find((r) => r.client.id === form.clientId);
-    if (!row?.window) return true;
-    if (form.weekOverride) return form.weekOverride === "extra";
-    if (form.status === "sent") return false;
-    if (form.date && form.date >= row.window.start && form.date <= row.window.end) return false;
-    return true;
+    if (!row?.window) return "extra";
+    const options = row.tracker.options;
+    if (isAdmin && form.date && form.date.slice(0, 7) < options[0]?.month) return "custom";
+    const inWeek = options.find(w => form.date >= w.start && form.date <= w.end);
+    const sameMonth = options.find(w => w.month === form.date.slice(0, 7));
+    const covered = row.tracker.cycles.some(w =>
+      w.month === sameMonth?.month && ["Booked", "Completed", "Pending confirmation", "Booked in Basecamp"].includes(w.state)
+    );
+    return inWeek?.start || (!covered && sameMonth?.start) || row.tracker.outstanding || row.window.start;
   }
 
   async function submitLog(e: FormEvent) {
     e.preventDefault();
     if (!logging) return;
-    const extra = logIsExtra(logging);
+    const cycle = selectedCycle(logging);
+    const extra = cycle === "extra";
     if (!logging.clientId) { setLogError("Pick a client."); return; }
     if (!logging.date) { setLogError("Pick the production date."); return; }
     if (extra && !isWeekdayYmd(logging.date)) {
@@ -787,9 +798,8 @@ export default function ProductionPage() {
         status: logging.status,
         note: logging.note,
         outOfCycle: extra,
-        cadenceWindowStart: extra
-          ? undefined
-          : logging.cadenceWindowStart || undefined,
+        explicitExtra: extra,
+        cadenceWindowStart: extra ? undefined : cycle,
         notifyClient: logging.notifyClient,
         notifyTeam: logging.notifyTeam,
         // Only meaningful on a completed production; the server ignores it
@@ -1245,7 +1255,7 @@ export default function ProductionPage() {
       enrolled
         .filter((r) => (showInactive ? true : r.client.active))
         .filter((r) => (colorFilter === "all" ? true : r.client.color_week === colorFilter))
-        .filter((r) => (statusFilter === "all" ? true : viewBucket(r) === statusFilter))
+        .filter((r) => (statusFilter === "review" ? r.tracker.warning : statusFilter === "all" || viewBucket(r) === statusFilter))
         .filter((r) =>
           search.trim()
             ? r.client.name.toLowerCase().includes(search.trim().toLowerCase())
@@ -1288,23 +1298,24 @@ export default function ProductionPage() {
     () => productions.filter((production) => production.cancelled_at),
     [productions]
   );
+  const pastProductions = liveProductions.filter(p => p.status !== "sent" && p.send_date < today);
   const requestedProductions = useMemo(
-    () => liveProductions.filter((production) => production.status === "requested"),
-    [liveProductions]
+    () => liveProductions.filter((production) => production.status === "requested" && production.send_date >= today),
+    [liveProductions, today]
   );
   const upcomingProductions = useMemo(
     () =>
       liveProductions.filter(
-        (production) => production.status !== "requested" && production.status !== "sent"
+        (production) => production.status !== "requested" && production.status !== "sent" && production.send_date >= today
       ),
-    [liveProductions]
+    [liveProductions, today]
   );
   const doneProductions = useMemo(
     () => liveProductions.filter((production) => production.status === "sent"),
     [liveProductions]
   );
   const visibleProductions =
-    bookingFilter === "requested"
+    bookingFilter === "past" ? pastProductions : bookingFilter === "requested"
       ? requestedProductions
       : bookingFilter === "upcoming"
         ? upcomingProductions
@@ -1327,17 +1338,6 @@ export default function ProductionPage() {
         .sort((a, b) => a.client.name.localeCompare(b.client.name)),
     [enrolled, showInactive]
   );
-  // Whether moving the anchor is consequential depends on the cadence: monthly
-  // windows don't move, longer cadences shift by whole months.
-  const logSelectedCadence = useMemo(
-    () =>
-      logging?.clientId
-        ? rows.find((r) => r.client.id === logging.clientId)?.client
-            .production_cadence || ""
-        : "",
-    [logging?.clientId, rows]
-  );
-
   const vidOptions = [
     { value: "", label: "Unassigned" },
     ...videographers.map((v) => ({ value: v.id, label: v.name })),
@@ -1522,9 +1522,11 @@ export default function ProductionPage() {
     ["need", "Needs a shoot", "Never shot, due now, waiting on us, or not set up."],
     ["asked", "Asked", "Contacted about this window and still no booking. Most chased first."],
     ["booked", "Booked", "A shoot is on the calendar."],
+    ["review", "Review", "Check production coverage before outreach."],
     ["all", "All", "Every client in production."],
   ];
   const chipCount: Record<StatusFilter, number> = {
+    review: enrolled.filter(r => (showInactive || r.client.active) && r.tracker.warning).length,
     need: counts.need,
     asked: counts.asked,
     booked: counts.booked,
@@ -1538,11 +1540,14 @@ export default function ProductionPage() {
     ? rows.find((r) => r.client.id === logging.clientId) || null
     : null;
   const logWindow = logRow?.window || null;
-  const logExtra = logging ? logIsExtra(logging) : false;
+  const cycle = logging ? selectedCycle(logging) : "";
+  const logExtra = cycle === "extra";
+  const selected = logRow?.tracker.options.find(w => w.start === cycle);
   // Every booking path refuses weekends now, so warn before the server does.
   const logDateIsWeekend = Boolean(logging?.date) && !isWeekdayYmd(logging?.date || "");
 
   const bookingCounts: Record<BookingFilter, number> = {
+    past: pastProductions.length,
     requested: requestedProductions.length,
     upcoming: upcomingProductions.length,
     done: doneProductions.length,
@@ -1846,6 +1851,12 @@ export default function ProductionPage() {
                           {r.lastText?.line ? <p className="pcon-hint">{r.lastText.line}</p> : null}
                           {linkMessage[c.id] ? <p className="pcon-hint">{linkMessage[c.id]}</p> : null}
                         </div>
+                        <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: "6px 20px", fontSize: 13 }}>
+                          {r.tracker.cycles.map(m => (
+                            <span key={m.month}><strong>{monthLabel(m.month)}</strong> · {m.state}{m.date && ` · ${fmtDate(m.date)}`}</span>
+                          ))}
+                          <span className={r.tracker.warning ? "error" : "muted"}>{r.tracker.reason}</span>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1859,6 +1870,7 @@ export default function ProductionPage() {
               {([
                 ["requested", "To confirm"],
                 ["upcoming", "Upcoming"],
+                ["past", "Past · review"],
                 ["done", "Done"],
                 ["cancelled", "Cancelled"],
               ] as Array<[BookingFilter, string]>).map(([key, label]) => (
@@ -1880,7 +1892,7 @@ export default function ProductionPage() {
               onRestore={(id) => setCancelled(id, false)}
               onDelete={removeProduction}
               emptyLabel={
-                bookingFilter === "requested"
+                bookingFilter === "past" ? "No past shoots to review." : bookingFilter === "requested"
                   ? "Nothing waiting for you to confirm."
                   : bookingFilter === "upcoming"
                     ? "No upcoming productions."
@@ -2095,7 +2107,7 @@ export default function ProductionPage() {
                   value={logging.date}
                   min={isAdmin ? undefined : today || undefined}
                   aria-invalid={logDateIsWeekend ? true : undefined}
-                  onChange={(e) => setLogging({ ...logging, date: e.target.value })}
+                  onChange={(e) => setLogging({ ...logging, cadenceWindowStart: "", date: e.target.value })}
                 />
               </div>
               <div className="field">
@@ -2138,17 +2150,28 @@ export default function ProductionPage() {
                 </select>
               </div>
             </div>
-            {logDateIsWeekend ? (
-              <p className="error" role="alert" style={{ margin: 0 }}>{WEEKDAY_ONLY_ERROR}</p>
-            ) : logRow ? (
-              <p className="pd-hint" style={{ margin: 0 }}>
-                {!logWindow
-                  ? "No colour week or cadence yet, so this books as an extra shoot."
-                  : logExtra
-                    ? `Their production week is ${fmtWindow(logWindow)}. This date is outside it, so it books as an extra shoot and leaves their schedule alone.`
-                    : `Counts as their production week (${fmtWindow(logWindow)}).`}
-              </p>
-            ) : null}
+            {logRow && logWindow ? (
+              <div className="field">
+                <label htmlFor="log-cycle">Counts toward</label>
+                <select id="log-cycle" className="select-clean" value={selected || logExtra ? cycle : "custom"}
+                  onChange={e => setLogging({ ...logging, cadenceWindowStart: e.target.value })}>
+                  {logRow.tracker.options.map(w => (
+                    <option key={w.start} value={w.start}>{monthLabel(w.month)} · {fmtWindow(w)}</option>
+                  ))}
+                  <option value="extra">Extra shoot</option>
+                  {isAdmin && <option value="custom">Other production week…</option>}
+                </select>
+                {!selected && !logExtra && (
+                  <input type="date" aria-label="Other production week" value={cycle === "custom" ? "" : cycle}
+                    onChange={e => setLogging({ ...logging, cadenceWindowStart: e.target.value })} />
+                )}
+                <span className="pd-hint">
+                  {selected ? `Stops booking outreach for ${monthLabel(selected.month)} only.`
+                    : logExtra ? "Regular booking outreach stays unchanged." : "Choose a day in the production week to credit."}
+                </span>
+              </div>
+            ) : logRow ? <p className="pd-hint">No cadence configured. This is an extra shoot.</p> : null}
+            {logDateIsWeekend && <p className="error" role="alert">{WEEKDAY_ONLY_ERROR}</p>}
             {logAvailability?.message ? (
               <p className="error" style={{ margin: 0 }}>{logAvailability.message}</p>
             ) : null}
@@ -2220,54 +2243,14 @@ export default function ProductionPage() {
               ) : null}
             </div>
 
-            {!logExtra && logging.status === "sent" && logging.advanceAnchor && logSelectedCadence ? (
-              <p className="pd-hint" style={{ margin: 0 }}>
-                {logSelectedCadence === "monthly"
-                  ? "Safe on a monthly client. Every month has a window, so their next one stays put."
-                  : `Careful on a ${logSelectedCadence === "quarterly" ? "quarterly" : "bi-monthly"} client. Their cadence counts forward from the last production, so this moves every future window.`}
-              </p>
-            ) : null}
-
-            {isAdmin && logWindow ? (
-              <details className="pd-advanced">
-                <summary>More options</summary>
-                <div className="field" style={{ marginTop: 10 }}>
-                  <label htmlFor="log-week">Count it as</label>
-                  <select
-                    id="log-week"
-                    className="select-clean"
-                    value={logging.weekOverride}
-                    onChange={(e) =>
-                      setLogging({ ...logging, weekOverride: e.target.value as LogForm["weekOverride"] })
-                    }
-                  >
-                    <option value="">Automatic (from the date)</option>
-                    <option value="regular">Their regular production</option>
-                    <option value="extra">An extra shoot</option>
-                  </select>
-                </div>
-                {!logExtra ? (
-                  <div className="field" style={{ marginTop: 10 }}>
-                    <label htmlFor="log-window">Counts toward window starting</label>
-                    <input
-                      id="log-window"
-                      type="date"
-                      value={logging.cadenceWindowStart}
-                      onChange={(e) => setLogging({ ...logging, cadenceWindowStart: e.target.value })}
-                    />
-                    <span className="pd-hint">
-                      Leave blank and it is worked out from the date. Any day inside a
-                      production week counts as that week.
-                    </span>
-                  </div>
-                ) : null}
-              </details>
-            ) : null}
+            {!logExtra && logging.status === "sent" && logging.advanceAnchor && (
+              <p className="pd-hint">Future production weeks follow the credited cycle. The actual shoot date stays in history.</p>
+            )}
 
             {logError ? <p className="error">{logError}</p> : null}
 
             <div className="pd-panel-foot">
-              <button className="btn" type="submit" disabled={logSaving || logDateIsWeekend}>
+              <button className="btn" type="submit" disabled={logSaving || logDateIsWeekend || cycle === "custom"}>
                 {logSaving ? "Saving..." : logging.status === "sent" ? "Log production" : "Schedule production"}
               </button>
               <button className="btn btn-ghost" type="button" onClick={closePanels}>

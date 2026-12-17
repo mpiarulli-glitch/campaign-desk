@@ -238,4 +238,43 @@ test("the window an override names", async (t) => {
     assert.equal(res.ok && res.send.cadence_window_start, null);
     if (res.ok) deleteSend(res.send.id);
   });
+
+  await t.test("an intentional extra inside the week does not stop reminders", async () => {
+    const { recordOutOfCycleProduction } = await import("../src/lib/scheduling");
+    const res = await recordOutOfCycleProduction(client, {
+      date: "2026-08-11", time: "09:00", explicitExtra: true,
+    });
+    assert.ok(res.ok);
+    assert.equal(res.send.production_cycle, "extra");
+    assert.equal(findSendForWindow(client.id, "2026-08-10"), null);
+    deleteSend(res.send.id);
+  });
+
+  await t.test("late credit belongs only to December until cancelled", async () => {
+    const { cancelSend } = await import("../src/lib/calendar");
+    const { tracker } = await import("../src/lib/production-coverage");
+    const res = await log({date:"2026-12-30", cadenceWindowStart:"2026-12-07"});
+    assert.ok(res.ok);
+    assert.equal(res.send.production_cycle, "2026-12");
+    assert.equal(findSendForWindow(client.id, "2027-01-11", "2026-12-31"), null);
+    const info = await tracker(client, nextWindow(client,"2026-12-01"), "2026-12-01");
+    assert.equal(info.cycles[0].state,"Booked");
+    assert.match(info.reason,/Outreach held/);
+    cancelSend(res.send.id,true);
+    assert.equal(findSendForWindow(client.id,"2026-12-07"),null);
+    deleteSend(res.send.id);
+  });
+
+  await t.test("a November shoot for December keeps March on the quarterly beat", async () => {
+    updateRevClient(client.id,{colorWeek:"purple", productionCadence:"quarterly"});
+    const result = await recordManualProduction(getRevClient(client.id)!, {
+      date:"2026-11-27", time:"09:00", status:"sent", advanceAnchor:true,
+      cadenceWindowStart:"2026-11-23",
+    });
+    assert.ok(result.ok);
+    assert.equal(result.send.production_cycle,"2026-12");
+    const updated = getRevClient(client.id)!;
+    assert.equal(updated.last_production_date,"2026-11-27");
+    assert.equal(nextWindow(updated,"2026-12-17")?.start,"2027-02-22");
+  });
 });
