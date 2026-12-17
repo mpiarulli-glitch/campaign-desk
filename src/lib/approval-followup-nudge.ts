@@ -59,11 +59,12 @@ export function approvalFollowupKind(status: string): ApprovalFollowupKind | nul
 }
 
 export function listDueApprovalFollowups(
-  asOfIso = new Date().toISOString()
+  asOfIso = new Date().toISOString(),
+  owner?: string
 ): ApprovalFollowupItem[] {
   const today = ymdInAppZone(asOfIso);
   const out: ApprovalFollowupItem[] = [];
-  for (const campaign of listOpenApprovalCampaigns()) {
+  for (const campaign of listOpenApprovalCampaigns(owner)) {
     const kind = approvalFollowupKind(campaign.status);
     if (!kind) continue;
     const waitingSince = waitingSinceFor(campaign);
@@ -97,9 +98,10 @@ export function followupActivityId(
 
 export function listApprovalFollowupActivity(
   asOfIso = new Date().toISOString(),
-  kindScope?: CampaignKindScope | null
+  kindScope?: CampaignKindScope | null,
+  owner?: string
 ): ActivityItem[] {
-  return listDueApprovalFollowups(asOfIso)
+  return listDueApprovalFollowups(asOfIso, owner)
     .filter((item) => campaignFitsKindScope(item.campaignId, kindScope))
     .map((item) => {
       const waiting =
@@ -133,9 +135,10 @@ export function mergeActivityWithFollowups(
   activity: ActivityItem[],
   asOfIso?: string,
   kindScope?: CampaignKindScope | null,
-  limit = 150
+  limit = 150,
+  owner?: string
 ): ActivityItem[] {
-  const followups = listApprovalFollowupActivity(asOfIso, kindScope);
+  const followups = listApprovalFollowupActivity(asOfIso, kindScope, owner);
   return [...followups, ...activity]
     .sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id))
     .slice(0, limit);

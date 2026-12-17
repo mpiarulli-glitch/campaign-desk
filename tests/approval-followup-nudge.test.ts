@@ -77,4 +77,34 @@ test("approval follow-up activity appears after two days", async (t) => {
 
   const merged = nudge.mergeActivityWithFollowups([], asOf, null, 10);
   assert.equal(merged[0].kind, "followup");
+
+  const { createRevClient } = await import("../src/lib/revenue");
+  const { assignEmailOwner } = await import("../src/lib/email-owner-assign");
+  const owner = "kristine_turner";
+  const acme = createRevClient({ name: "Acme", businessModel: "home_service" });
+  const beta = createRevClient({ name: "Beta Co", businessModel: "home_service" });
+  const link = getDb().prepare("UPDATE campaigns SET client_id = ? WHERE id = ?");
+  link.run(acme.id, internal.id);
+  link.run(beta.id, external.id);
+  assignEmailOwner(acme.id, owner);
+  assignEmailOwner(beta.id, "michael");
+  const reminders = () => nudge.mergeActivityWithFollowups([], asOf, null, 150, owner);
+  assert.deepEqual(reminders().map(r => r.campaign_id), [internal.id]);
+  assignEmailOwner(beta.id, owner);
+  assert.equal(reminders().length, 2);
+  assignEmailOwner(beta.id, "");
+  assert.equal(reminders().length, 1);
+
+  campaigns.addComment({ campaignId: internal.id, type: "general", body: "Owned" });
+  campaigns.addComment({ campaignId: external.id, type: "general", body: "Other" });
+  campaigns.updateCampaign(external.id, { status: "approved" });
+  const feed = () => campaigns.listActivity(150, undefined, null, owner);
+  assert.deepEqual(feed().map(r => r.body), ["Owned"]);
+  assert.equal(campaigns.listActivity().length, 3);
+  assignEmailOwner(acme.id, "michael");
+  assert.equal(feed().length, 0);
+  assignEmailOwner(beta.id, owner);
+  assert.deepEqual(feed().map(r => r.kind).sort(), ["approved", "feedback"]);
+  link.run(null, external.id);
+  assert.equal(feed().length, 0);
 });

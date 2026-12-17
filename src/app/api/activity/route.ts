@@ -20,12 +20,14 @@ export async function GET() {
   }
 
   const kindScope = await sessionCampaignKind();
-  const activity = listActivity(150, undefined, kindScope);
   const slug = viewerSlug(await getSession());
+  // Only scope the notification feed. Campaign access remains independent.
+  const owner = slug === "kristine_turner" ? slug : undefined;
+  const activity = listActivity(150, undefined, kindScope, owner);
   const includeInternal = wantsInternalReviewNotifications(slug);
   return NextResponse.json({
     activity: filterInternalReviewFollowups(
-      mergeActivityWithFollowups(activity, undefined, kindScope, 150),
+      mergeActivityWithFollowups(activity, undefined, kindScope, 150, owner),
       includeInternal
     ),
     notifyInternalReviews: includeInternal,
