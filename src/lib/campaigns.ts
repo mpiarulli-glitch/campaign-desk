@@ -378,16 +378,22 @@ export function getCampaignById(id: string): Campaign | null {
   );
 }
 
-export function listOpenApprovalCampaigns(): Campaign[] {
+// Apply before LIMIT so other accounts cannot crowd the owner's feed out.
+function activityOwnerClause(owner?: string) {
+  return owner ? "client_id IN (SELECT id FROM rev_clients WHERE email_owner = ?)" : "";
+}
+
+export function listOpenApprovalCampaigns(owner?: string): Campaign[] {
   return getDb()
     .prepare(
       `SELECT * FROM campaigns
         WHERE archived_at IS NULL
           AND status IN ('internal_review', 'in_review')
           AND ${rowOmitsArchivedClient("client_id", "client_name")}
+          ${owner ? "AND " + activityOwnerClause(owner) : ""}
         ORDER BY updated_at ASC`
     )
-    .all() as Campaign[];
+    .all(...(owner ? [owner] : [])) as Campaign[];
 }
 
 // Review-link audience → stored approval channel. The internal (boss/team)
@@ -2058,14 +2064,17 @@ export interface ActivityItem {
 export function listActivity(
   limit = 100,
   clientId?: string,
-  kindScope?: CampaignKindScope | null
+  kindScope?: CampaignKindScope | null,
+  owner?: string
 ): ActivityItem[] {
   const scope = sqlCampaignFitsKindScope("cam.id", kindScope);
-  const where = clientId ? `WHERE client_id = ?` : "";
+  const conditions = [clientId ? "client_id = ?" : "", activityOwnerClause(owner)].filter(Boolean);
+  const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
   const args = [
     ...scope.params,
     ...scope.params,
     ...(clientId ? [clientId] : []),
+    ...(owner ? [owner] : []),
     limit,
   ];
   return getDb()
