@@ -4,6 +4,7 @@ import { rankedReps, type BoardMetric } from "@/lib/sales/ranking";
 import {
   REP_KPI_TARGETS,
   TIME_ZONE,
+  pacificDay,
   type SalesData,
   type SalesRow,
 } from "@/lib/sales/model";
@@ -90,13 +91,19 @@ export function WinnerBoard({
     if (!selected && dialog.current?.open) dialog.current?.close();
   }, [selected]);
   const single = data.range.days.length === 1;
-  const period = single
-    ? data.range.days[0]
-    : `${data.range.days[0]} — ${data.range.days.at(-1)}`;
   const month = new Intl.DateTimeFormat("en-US", {
     timeZone: TIME_ZONE,
     month: "long",
   }).format(new Date(data.range.monthStart));
+  const monthToDate =
+    !single &&
+    data.range.start === data.range.monthStart &&
+    data.range.days.at(-1) === pacificDay(new Date());
+  const period = single
+    ? data.range.days[0]
+    : monthToDate
+      ? `${month} ${data.range.days[0].slice(0, 4)}`
+      : `${data.range.days[0]} — ${data.range.days.at(-1)}`;
   const leader = ranked[0];
   const hasWinner = leader?.rank === 1;
   const tied = hasWinner && ranked.filter((r) => r.rank === 1).length > 1;
@@ -179,7 +186,9 @@ export function WinnerBoard({
         <div className="arena-board-period">
           <span>THE PLAYING FIELD</span>
           <strong>{period}</strong>
-          <small>Pacific Time · selected reporting period</small>
+          <small>
+            Pacific Time · {monthToDate ? "month to date" : "selected reporting period"}
+          </small>
         </div>
       </header>
       <div className="arena-board-toolbar">

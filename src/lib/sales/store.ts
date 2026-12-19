@@ -16,19 +16,43 @@ function db() {
   }[];
   if (!columns.some((c) => c.name === "contactId"))
     d.exec("ALTER TABLE sales_won_ledger ADD COLUMN contactId TEXT");
+  // When Campaign Desk first learned about the win. Legacy rows stay NULL so they never replay as celebrations.
+  if (!columns.some((c) => c.name === "recordedAt"))
+    d.exec("ALTER TABLE sales_won_ledger ADD COLUMN recordedAt TEXT");
   return d;
 }
 // Immutable original owner/date; pipeline moves and owner reassignment cannot erase sales credit.
-export function recordWon(row: WonRecord) {
-  db()
+// Returns true only the first time a win is recorded.
+export function recordWon(row: WonRecord, recordedAt = new Date().toISOString()) {
+  const result = db()
     .prepare(
-      "INSERT OR IGNORE INTO sales_won_ledger (id,owner,value,wonAt,contactId) VALUES (@id,@owner,@value,@wonAt,@contactId)",
+      "INSERT OR IGNORE INTO sales_won_ledger (id,owner,value,wonAt,contactId,recordedAt) VALUES (@id,@owner,@value,@wonAt,@contactId,@recordedAt)",
     )
-    .run({ ...row, contactId: row.contactId || null });
+    .run({ ...row, contactId: row.contactId || null, recordedAt });
   if (row.contactId) attachWonContact(row.id, row.contactId);
+  return result.changes > 0;
 }
 export function wonRecords() {
-  return db().prepare("SELECT * FROM sales_won_ledger").all() as WonRecord[];
+  return db()
+    .prepare("SELECT id,owner,value,wonAt,contactId FROM sales_won_ledger")
+    .all() as WonRecord[];
+}
+export type CelebrationWin = Omit<WonRecord, "contactId"> & {
+  recordedAt: string;
+};
+// Fresh wins to celebrate: first recorded after the cursor and actually won recently,
+// so backfills of old deals do not set off fireworks.
+export function celebrationWins(
+  since: string,
+  now = new Date(),
+  freshForMs = 24 * 60 * 60 * 1000,
+) {
+  const wonAfter = new Date(now.getTime() - freshForMs).toISOString();
+  return db()
+    .prepare(
+      "SELECT id,owner,value,wonAt,recordedAt FROM sales_won_ledger WHERE recordedAt > ? AND wonAt >= ? ORDER BY recordedAt LIMIT 20",
+    )
+    .all(since, wonAfter) as CelebrationWin[];
 }
 
 export function attachWonContact(id: string, contactId: string) {
