@@ -1,3 +1,4 @@
+import { feedbackName, NAME_REQUIRED } from "@/lib/feedback-name";
 import { createHash } from "node:crypto";
 import { getDb } from "@/lib/db";
 import { NextResponse } from "next/server";
@@ -484,8 +485,8 @@ export async function POST(request: Request, { params }: Params) {
     if (channel === "external" && parent.channel !== "external") {
       return NextResponse.json({ error: "Comment not found" }, { status: 404 });
     }
-    const replyAuthor =
-      typeof body.authorName === "string" ? body.authorName : "Reviewer";
+    const replyAuthor = feedbackName(body.authorName);
+    if (!replyAuthor) return NextResponse.json({ error: NAME_REQUIRED }, { status: 400 });
     const reply = addReply({
       commentId: parent.id,
       campaignId: campaign.id,
@@ -505,8 +506,8 @@ export async function POST(request: Request, { params }: Params) {
   }
 
   const text = typeof body.body === "string" ? body.body.trim() : "";
-  const authorName =
-    typeof body.authorName === "string" ? body.authorName : "Reviewer";
+  const authorName = feedbackName(body.authorName);
+  if (!authorName) return NextResponse.json({ error: NAME_REQUIRED }, { status: 400 });
   const quoteText =
     typeof body.quoteText === "string"
       ? body.quoteText.trim().slice(0, MAX_QUOTE_CHARS)
