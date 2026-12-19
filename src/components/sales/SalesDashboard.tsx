@@ -11,6 +11,7 @@ import {
 import "./sales.css";
 import { FunnelScorecards } from "./FunnelScorecards";
 import { WinnerBoard } from "./WinnerBoard";
+import { WinCelebration } from "./WinCelebration";
 import { RepGoals } from "./RepGoals";
 import { SalesConnection } from "./SalesConnection";
 const money = (v: number) =>
@@ -92,7 +93,7 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <div className="sales-empty">{children}</div>;
 }
 export function SalesDashboard() {
-  const [range, setRange] = useState("Today"),
+  const [range, setRange] = useState("This Month"),
     [from, setFrom] = useState(""),
     [to, setTo] = useState("");
   const [view, setView] = useState("team"),
@@ -106,6 +107,8 @@ export function SalesDashboard() {
     "funnel",
   );
   const [retry, setRetry] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [previewSignal, setPreviewSignal] = useState(0);
   const [queue, setQueue] = useState<{
     tasks: Task[];
     syncedAt: string;
@@ -166,7 +169,9 @@ export function SalesDashboard() {
         if (!signal.aborted) setLoading(false);
       }
     },
-    [range, from, to, retry],
+    // reloadKey re-reads after a new win; the webhook already cleared the server cache.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [range, from, to, retry, reloadKey],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -339,6 +344,11 @@ export function SalesDashboard() {
   ];
   return (
     <main className="sales-dashboard">
+      <WinCelebration
+        rows={data?.rows || []}
+        onWin={() => setReloadKey((n) => n + 1)}
+        previewSignal={previewSignal}
+      />
       <header className="sales-heading">
         <div>
           <div className="sales-eyebrow">
@@ -350,6 +360,14 @@ export function SalesDashboard() {
           </p>
         </div>
         <div className="sales-heading-actions">
+          <button
+            type="button"
+            className="sales-celebrate-preview"
+            onClick={() => setPreviewSignal((n) => n + 1)}
+            title="Show what every screen sees when a deal closes"
+          >
+            Preview win celebration
+          </button>
           <div className="sales-live">Pacific Time</div>
           <details className="sales-connection-settings">
             <summary
