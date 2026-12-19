@@ -1,5 +1,6 @@
 "use client";
 
+import { feedbackName, NAME_REQUIRED } from "@/lib/feedback-name";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, forwardRef } from "react";
 import { adjacentPackageId } from "@/lib/email-package";
 import {
@@ -1002,7 +1003,11 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
       setComposeError("Write a short note.");
       return;
     }
-    const name = authorName.trim() || "Reviewer";
+    const name = feedbackName(authorName);
+    if (!name) {
+      setComposeError(NAME_REQUIRED);
+      return;
+    }
     setComposeBusy(true);
     setComposeError("");
     const ok = await onSubmitInline({
@@ -1299,7 +1304,10 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
               className="feedback-compose-name"
               value={authorName}
               onChange={(e) => onAuthorNameChange?.(e.target.value)}
-              placeholder="Your name"
+              placeholder="First and last name"
+              aria-label="First and last name"
+              autoComplete="name"
+              required
             />}
             <textarea
               ref={composeTextRef}

@@ -1,5 +1,6 @@
 "use client";
 
+import { feedbackName, NAME_REQUIRED } from "@/lib/feedback-name";
 import { type ReactNode, useRef, FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import "./review.css";
@@ -279,7 +280,7 @@ export default function ReviewPage() {
   const [requesting, setRequesting] = useState(false);
   const [stage, setStage] = useState("Start");
   const [ready, setReady] = useState<Record<string, string>>({});
-  const [signature, setSignature] = useState("");
+
   const [reviewed, setReviewed] = useState<string[]>([]);
   const [savingChoice, setSavingChoice] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -287,9 +288,12 @@ export default function ReviewPage() {
   async function submitReply(commentId: string) {
     const text = (replyDrafts[commentId] || "").trim();
     if (!text) return;
+    const name = feedbackName(authorName);
+    if (!name) {
+      setFormError(NAME_REQUIRED);
+      return;
+    }
     setReplyingId(commentId);
-    const name = authorName.trim() || "Reviewer";
-    if (!guided) localStorage.setItem("cd_reviewer_name", name);
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -340,10 +344,11 @@ export default function ReviewPage() {
     setImages((prev) => prev.filter((i) => i.id !== id));
   }
 
+  // Keep the name within this review. A shared device may have another
+  // reviewer's name (or the old "Reviewer" placeholder) in local storage.
   useEffect(() => {
-    const saved = localStorage.getItem("cd_reviewer_name");
-    if (saved) setAuthorName(saved);
-  }, []);
+    setAuthorName("");
+  }, [token]);
 
   // silent = true skips the full-page loading state so a reply, approval, or
   // comment submit doesn't blank the whole screen out from under the client
@@ -524,7 +529,6 @@ export default function ReviewPage() {
     setError("");
     setMessage("");
     try {
-      if (!guided) localStorage.setItem("cd_reviewer_name", name);
       const res = await fetch(`/api/review/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -565,8 +569,12 @@ export default function ReviewPage() {
       return;
     }
 
-    const name = guided ? "Reviewer" : authorName.trim() || "Reviewer";
-    if (!guided) localStorage.setItem("cd_reviewer_name", name);
+    const name = feedbackName(authorName);
+    if (!name) {
+      setFormError(NAME_REQUIRED);
+      setSubmitting(false);
+      return;
+    }
 
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
@@ -617,7 +625,6 @@ export default function ReviewPage() {
     setFormError("");
     setFormMessage("");
     if (!guided) {
-      localStorage.setItem("cd_reviewer_name", payload.authorName);
       setAuthorName(payload.authorName);
     }
 
@@ -721,7 +728,6 @@ export default function ReviewPage() {
     setApproving(true);
     setError("");
     setMessage("");
-    if (!guided) localStorage.setItem("cd_reviewer_name", name);
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -860,7 +866,7 @@ export default function ReviewPage() {
   ).length;
   const canSign = isFlow ? flowReady : signing.length > 0;
   async function signReview() {
-    if (!canSign || !isFullName(signature) || approving) return;
+    if (!canSign || !isFullName(authorName) || approving) return;
     setApproving(true);
     setError("");
     setMessage("");
@@ -870,7 +876,7 @@ export default function ReviewPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          approverName: signature.trim(),
+          approverName: authorName.trim(),
           signReview: selected.map((e) => ({
             id: e.id,
             digest: e.reviewDigest,
@@ -883,7 +889,6 @@ export default function ReviewPage() {
         return;
       }
       setReady({});
-      setSignature("");
       await load(currentEmail.id, { silent: true });
       if (!result.allApproved)
         setMessage(
@@ -1181,13 +1186,13 @@ export default function ReviewPage() {
                     placeholder="Your full name"
                     autoComplete="name"
                     disabled={approving}
-                    value={signature}
-                    onChange={(e) => setSignature(e.target.value)}
+                    value={authorName}
+                    onChange={(e) => setAuthorName(e.target.value)}
                   />
                 </label>
                 <button
                   className="btn mg-sign"
-                  disabled={approving || !isFullName(signature)}
+                  disabled={approving || !isFullName(authorName)}
                   onClick={signReview}
                 >
                   {approving
@@ -1448,8 +1453,8 @@ export default function ReviewPage() {
                         activePinId={activePinId}
                         pinMode={mode === "pin" && !locked}
                         onSelectPin={setActivePinId}
-                        authorName={guided ? "" : authorName}
-                        onAuthorNameChange={guided ? undefined : setAuthorName}
+                        authorName={authorName}
+                        onAuthorNameChange={setAuthorName}
                         onSubmitInline={
                           locked || (guided && !!activeEmail.approved_at)
                             ? undefined
@@ -1619,21 +1624,20 @@ export default function ReviewPage() {
                         </p>
                       </div>
 
-                      {!guided && (
-                        <div className="field">
-                          <label htmlFor="name">Your name</label>
-                          <input
-                            id="name"
-                            value={authorName}
-                            onChange={(e) => setAuthorName(e.target.value)}
-                            placeholder="First and last name"
-                            autoComplete="name"
-                          />
-                          <span className="rv-label-note">
-                            Used to sign comments and approval.
-                          </span>
-                        </div>
-                      )}
+                      <div className="field">
+                        <label htmlFor="name">First and last name</label>
+                        <input
+                          id="name"
+                          required
+                          value={authorName}
+                          onChange={(e) => setAuthorName(e.target.value)}
+                          placeholder="First and last name"
+                          autoComplete="name"
+                        />
+                        <span className="rv-label-note">
+                          We’ll use this name for feedback and final approval.
+                        </span>
+                      </div>
 
                       <div className="field">
                         <label htmlFor="body">Comment</label>
@@ -1844,8 +1848,18 @@ export default function ReviewPage() {
                               {!locked ? (
                                 <div
                                   className="reply-form"
+                                  style={{ flexWrap: "wrap" }}
                                   onClick={(e) => e.stopPropagation()}
                                 >
+                                  <input
+                                    style={{ flexBasis: "100%" }}
+                                    placeholder="First and last name"
+                                    aria-label="First and last name for reply"
+                                    autoComplete="name"
+                                    required
+                                    value={authorName}
+                                    onChange={(e) => setAuthorName(e.target.value)}
+                                  />
                                   <input
                                     aria-label={`Reply to ${c.author_name}`}
                                     value={replyDrafts[c.id] || ""}
@@ -1867,6 +1881,7 @@ export default function ReviewPage() {
                                     type="button"
                                     className="btn btn-sm"
                                     disabled={
+                                      !feedbackName(authorName) ||
                                       replyingId === c.id ||
                                       !(replyDrafts[c.id] || "").trim()
                                     }

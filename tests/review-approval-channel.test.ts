@@ -41,6 +41,32 @@ test("internal vs client approval channels", async (t) => {
     return GET(req, { params: Promise.resolve({ token }) });
   }
 
+  for (const channel of ["internal", "external"]) {
+    await t.test(channel + " feedback requires a name before saving", async () => {
+      const c = campaign();
+      if (channel === "external") campaigns.markApproved(c.id, "Alex Rose", "internal");
+      const token = channel === "internal" ? c.magic_token : c.external_token;
+      const pin = { type: "inline", pinX: 0.5, pinY: 0.3, body: "New image" };
+      for (const authorName of [undefined, "  ", "Reviewer", "First Last", "A 123", "Pat"]) {
+        for (const payload of [pin, { body: "General" }, { body: "Edit", quoteText: "Hello" }]) {
+          const res = await postToken(token, { ...payload, authorName });
+          assert.equal(res.status, 400);
+          assert.match((await res.json()).error, /first and last name/);
+        }
+      }
+      assert.equal(campaigns.listCommentsWithAttachments(c.id).length, 0);
+      const res = await postToken(token, { ...pin, authorName: "  Zoë   Lee  " });
+      assert.equal(res.status, 201);
+      const { comment } = await res.json();
+      assert.equal(comment.author_name, "Zoë Lee");
+      const reply = { replyTo: comment.id, body: "Thanks" };
+      assert.equal((await postToken(token, reply)).status, 400);
+      const named = await postToken(token, { ...reply, authorName: "Zoë Lee" });
+      assert.equal(named.status, 201);
+      assert.equal((await named.json()).reply.author_name, "Zoë Lee");
+    });
+  }
+
   await t.test("internal review token records approved_channel internal", async () => {
     const created = campaign();
     const res = await postToken(created.magic_token, {
@@ -151,7 +177,7 @@ test("internal vs client approval channels", async (t) => {
     const selected=await choices(c.external_token);
     const sign=(signReview:unknown)=>postToken(c.external_token,{signReview,approverName:"Taylor Green"});
     assert.equal((await sign([selected[0]])).status,409);
-    const note=await postToken(c.external_token,{emailId:selected[1].id,authorName:"Reviewer",body:"Change the offer"});
+    const note=await postToken(c.external_token,{emailId:selected[1].id,authorName:"Katie Jones",body:"Change the offer"});
     assert.equal(note.status,201);
     assert.equal((await sign(selected)).status,409);
     assert.ok(campaigns.listEmails(c.id).every(e=>!e.approved_at));
