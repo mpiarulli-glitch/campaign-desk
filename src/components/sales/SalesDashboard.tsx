@@ -8,6 +8,7 @@ import {
   type SalesRow,
 } from "@/lib/sales/model";
 import "./sales.css";
+import { SalesConnection } from "./SalesConnection";
 const money = (v: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -276,6 +277,7 @@ export function SalesDashboard() {
         </div>
         <div className="sales-live">GHL · Pacific Time</div>
       </header>
+      <SalesConnection onConnected={() => setRetry((n) => n + 1)} />
       <section className="sales-controls" aria-label="Dashboard filters">
         <div className="sales-filter">
           <label htmlFor="sales-range">Reporting period</label>
@@ -361,11 +363,22 @@ export function SalesDashboard() {
           <button onClick={() => setRetry((n) => n + 1)}>Try again</button>
         </div>
       )}
-      {data?.errors.map((e) => (
-        <div className="sales-error" role="alert" key={e.source}>
-          <strong>{e.source} unavailable.</strong> {e.message}
-        </div>
-      ))}
+      {data?.errors
+        .filter(
+          (e, i, all) => all.findIndex((x) => x.message === e.message) === i,
+        )
+        .map((e) => (
+          <div className="sales-error" role="alert" key={e.source}>
+            <strong>
+              {data.errors
+                .filter((x) => x.message === e.message)
+                .map((x) => x.source)
+                .join(", ")}{" "}
+              unavailable.
+            </strong>{" "}
+            {e.message}
+          </div>
+        ))}
       {data?.warnings.length ? (
         <details className="sales-notices">
           <summary>

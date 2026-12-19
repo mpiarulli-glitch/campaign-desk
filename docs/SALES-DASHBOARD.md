@@ -4,7 +4,7 @@ Native Campaign Desk page: `/admin/sales`. The sidebar and page/API access use t
 
 ## Setup
 
-1. Set `GHL_API_KEY` in the server environment to a **location Private Integration Token** for `0GKlxMiOTyF1FJ3vPBfo`. Do not use `NEXT_PUBLIC_` variables. It requires users.readonly, opportunities.readonly, contacts.readonly, calendars/events.readonly, conversations.readonly and conversations/message.readonly. No write scopes are needed.
+1. As the Campaign Desk owner, open **Sales → Connect GHL**, paste a **location Private Integration Token** for `0GKlxMiOTyF1FJ3vPBfo`, and click **Save & connect**. The server verifies the token against the fixed MEG location and its opportunities, encrypts it with Campaign Desk’s existing secret-storage helper, and saves it in the persistent database. The key is never returned to the browser or shown again. Only the owner can save or replace it; sales viewers see connection status. Required scopes: locations.readonly, users.readonly, opportunities.readonly, contacts.readonly, calendars/events.readonly, conversations.readonly and conversations/message.readonly. No write scopes are needed. Alternatively set `GHL_API_KEY` on the server; a saved UI connection takes precedence. Never use `NEXT_PUBLIC_` variables. Production requires the existing `SESSION_SECRET` for encryption. Rotating that secret requires reconnecting stored integrations.
 2. Set optional `GHL_SALES_REPS_JSON` to map immutable GHL user IDs and overrides. Without overrides, the server resolves unique exact names from `/users/`; unresolved owners are flagged, with unavailable KPI totals instead of guessed identities. Chris's Discovery calendar was not supplied and must be configured for meeting reporting.
 
 ```json
@@ -44,6 +44,7 @@ The value above describes the payload type; map it to the real opportunity monet
 ## API and service layer
 
 - `GET /api/sales?range=Today` (also Yesterday, This Week, This Month, Last 30 Days, Custom). Custom accepts `from=YYYY-MM-DD&to=YYYY-MM-DD`, inclusive calendar dates, maximum 93 days. `refresh=1` bypasses cached results. Responses require the `page.sales` capability and use `Cache-Control: private, no-store`.
+- `GET /api/sales/connection`: status only, restricted to sales viewers. `POST /api/sales/connection`: owner-only token verification and encrypted storage; same-origin validation and no key in responses. Successful replacement invalidates cached dashboard reads.
 - `POST /api/sales/won`: authenticated GHL workflow ingestion. No browser token or GHL token is returned.
 - `src/lib/sales/client.ts`: server-side GHL API v2 using `Version: 2021-07-28`, paginated opportunities, users, pipelines, conversations/call messages and contacts/tasks; per-calendar events in weekly windows. Fixed API host and location. Request timeouts, bounded concurrency and retry on 429/5xx. Upstream response bodies/tokens are not exposed in errors.
 - `src/lib/sales/service.ts`: 90-second in-process cache, concurrent request coalescing, at most 16 cached date ranges. Separate failures per module; incomplete pagination fails the entire affected source instead of showing partial totals. Cache is per app instance. Manual refresh runs live reads. Failed sources show unavailable metrics, not zero. Last synced is labeled “Last sync attempt” on partial failures.

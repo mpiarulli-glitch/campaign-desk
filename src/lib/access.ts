@@ -79,7 +79,6 @@ export type Capability = {
    ------------------------------------------------------------------------- */
 
 export const PAGES: Capability[] = [
-  { key: "page.sales", label: "Sales", group: "page", href: "/admin/sales", icon: "bars", blurb: "MEG sales activity, pipeline, revenue and quotas." },
   {
     key: "page.home",
     label: "MEG Team Hub",
@@ -89,6 +88,7 @@ export const PAGES: Capability[] = [
     blurb: "SOPs, training, HR and team sentiment. Where every sign in lands.",
     fixed: true,
   },
+  { key: "page.sales", label: "Sales", group: "page", href: "/admin/sales", icon: "bars", blurb: "MEG sales activity, pipeline, revenue and quotas." },
   {
     key: "page.clients",
     label: "Clients",

@@ -1,3 +1,4 @@
+import { readSalesApiKey } from "./connection";
 import {
   LOCATION_ID,
   type Deal,
@@ -8,10 +9,12 @@ import {
 } from "./model";
 const BASE = "https://services.leadconnectorhq.com";
 export class SalesGhlClient {
-  constructor(private token = process.env.GHL_API_KEY) {}
+  constructor(private token = readSalesApiKey()) {}
   async get<T>(path: string, params: Record<string, string> = {}): Promise<T> {
     if (!this.token)
-      throw new Error("Set the server-side GHL_API_KEY to connect live data.");
+      throw new Error(
+        "Connect GoHighLevel in Sales connection settings to load live data.",
+      );
     const url = new URL(path, BASE);
     Object.entries(params).forEach(([k, v]) => {
       if (v) url.searchParams.set(k, v);
