@@ -1,3 +1,4 @@
+import { salesPipelines, salesOpenDeals } from "./pipelines";
 import { SalesGhlClient } from "./client";
 import {
   ROSTER,
@@ -208,6 +209,7 @@ async function load(range: DateRange): Promise<SalesData> {
       [],
     ),
   ]);
+  const scopedOpenDeals = salesOpenDeals(deals);
   let won: WonRecord[] = [];
   await source(
     "won ledger",
@@ -265,7 +267,7 @@ async function load(range: DateRange): Promise<SalesData> {
         rep,
         calls,
         appointments,
-        deals,
+        scopedOpenDeals,
         won,
         range.start,
         range.end,
@@ -275,17 +277,15 @@ async function load(range: DateRange): Promise<SalesData> {
         rep,
         calls,
         appointments,
-        deals,
+        scopedOpenDeals,
         won,
         range.previousStart,
         range.previousEnd,
         range,
       ),
     })),
-    deals: deals.filter(
-      (d) => d.status === "open" && reps.some((r) => r.userId === d.assignedTo),
-    ),
-    pipelines,
+    deals: scopedOpenDeals,
+    pipelines: salesPipelines(pipelines),
     appointments: appointments.filter(
       (a) =>
         a.appointmentStatus === "confirmed" &&

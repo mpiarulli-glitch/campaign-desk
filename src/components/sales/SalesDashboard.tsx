@@ -37,7 +37,7 @@ const tooltips: Record<string, string> = {
   "Discovery meetings":
     "Non-cancelled Discovery appointments scheduled in this period. Show rate = showed / (showed + noshow) for past meetings with a recorded outcome.",
   "Open pipeline":
-    "Current open opportunity value across all pipelines for the selected owners. A live snapshot, independent of date range; historical deltas unavailable.",
+    "Current open opportunity value in the approved sales pipelines for the selected roster owners. A live snapshot, independent of date range; historical deltas unavailable.",
   "Won opportunity value":
     "GHL opportunity monetary value as entered, retained at the first observed win and credited to the original sales owner. This is not recognized revenue or a calculated 12-month contract value.",
 };
@@ -180,7 +180,7 @@ export function SalesDashboard() {
   const deals =
     data?.deals.filter(
       (d) =>
-        owners.includes(d.assignedTo || "") &&
+        (view === "team" || owners.includes(d.assignedTo || "")) &&
         (pipeline === "all" || d.pipelineId === pipeline),
     ) || [];
   const pipelineStages =
@@ -682,7 +682,7 @@ export function SalesDashboard() {
                   <h2>
                     Pipeline breakdown <Help label="Open pipeline" />
                   </h2>
-                  <p>Current open deals · select a stage to inspect</p>
+                  <p>Approved sales pipelines · select a stage to inspect</p>
                 </div>
                 <select
                   aria-label="Pipeline"
@@ -692,7 +692,7 @@ export function SalesDashboard() {
                     setStage(null);
                   }}
                 >
-                  <option value="all">All pipelines</option>
+                  <option value="all">All sales pipelines</option>
                   {data.pipelines.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
