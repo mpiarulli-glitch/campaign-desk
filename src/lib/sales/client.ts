@@ -157,79 +157,59 @@ export class SalesGhlClient {
     return batches.flat();
   }
   async calls(since: string) {
-    const conversations: { id: string; lastMessageDate: number }[] = [];
+    // Export every call directly; conversation-by-conversation reads can take minutes
+    // and miss records whose conversation search index is not current.
+    const out = new Map<string, Call>();
+    const seenCursors = new Set<string>();
+    const endDate = new Date().toISOString();
     let cursor = "";
-    for (let page = 0; ; page++) {
-      if (page >= 1000)
-        throw new Error("Conversation scan exceeded safety limit.");
+    let expectedTotal: number | undefined;
+    for (let page = 0; page < 1000; page++) {
       const r = await this.get<{
-        conversations: { id: string; lastMessageDate: number }[];
-      }>("/conversations/search", {
+        messages: Call[];
+        nextCursor?: string | null;
+        total: number;
+      }>("/conversations/messages/export", {
         locationId: LOCATION_ID,
-        limit: "100",
-        sort: "desc",
-        sortBy: "last_message_date",
-        startAfterDate: cursor,
+        channel: "Call",
+        limit: "1000",
+        sortBy: "createdAt",
+        sortOrder: "desc",
+        startDate: since,
+        endDate,
+        cursor,
       });
-      if (!Array.isArray(r.conversations))
-        throw new Error("Unexpected conversations response.");
-      conversations.push(
-        ...r.conversations.filter(
-          (c) => c.lastMessageDate >= Date.parse(since),
-        ),
-      );
-      if (
-        r.conversations.length < 100 ||
-        r.conversations.at(-1)!.lastMessageDate < Date.parse(since)
-      )
-        break;
-      const next = String(r.conversations.at(-1)!.lastMessageDate);
-      if (cursor === next)
-        throw new Error(
-          "Conversation cursor did not advance; call totals unavailable.",
-        );
-      cursor = next;
-    }
-    const calls = await mapLimit(
-      [...new Map(conversations.map((c) => [c.id, c])).values()],
-      4,
-      async (c) => {
-        const out: Call[] = [];
-        let last = "";
-        for (let page = 0; page < 1000; page++) {
-          const r = await this.get<{
-            messages: {
-              messages: Call[];
-              nextPage: boolean;
-              lastMessageId: string;
-            };
-          }>(`/conversations/${encodeURIComponent(c.id)}/messages`, {
-            limit: "100",
-            type: "TYPE_CALL",
-            lastMessageId: last,
-          });
-          if (!Array.isArray(r.messages?.messages))
-            throw new Error("Unexpected call messages response.");
-          out.push(
-            ...r.messages.messages.filter(
-              (m) => Date.parse(m.dateAdded) >= Date.parse(since),
-            ),
+      if (!Array.isArray(r.messages) || !Number.isFinite(r.total))
+        throw new Error("Unexpected call export response.");
+      if (expectedTotal === undefined) expectedTotal = r.total;
+      for (const call of r.messages) {
+        if (
+          !call.id ||
+          !Number.isFinite(Date.parse(call.dateAdded)) ||
+          !["inbound", "outbound"].includes(call.direction)
+        )
+          throw new Error(
+            "A call record is missing attribution or timestamp fields; totals unavailable.",
           );
-          if (
-            !r.messages.nextPage ||
-            r.messages.messages.some(
-              (m) => Date.parse(m.dateAdded) < Date.parse(since),
-            )
-          )
-            return out;
-          if (!r.messages.lastMessageId || last === r.messages.lastMessageId)
-            throw new Error("Call pagination did not advance.");
-          last = r.messages.lastMessageId;
-        }
-        throw new Error("Call scan exceeded safety limit.");
-      },
+        out.set(call.id, call);
+      }
+      if (!r.nextCursor) {
+        if (out.size !== expectedTotal)
+          throw new Error(
+            "Call export was incomplete or changed during sync. Refresh to retry.",
+          );
+        return [...out.values()];
+      }
+      if (seenCursors.has(r.nextCursor))
+        throw new Error(
+          "Call export cursor did not advance; totals unavailable.",
+        );
+      seenCursors.add(r.nextCursor);
+      cursor = r.nextCursor;
+    }
+    throw new Error(
+      "Call export exceeded safety limit; no partial totals shown.",
     );
-    return [...new Map(calls.flat().map((c) => [c.id, c])).values()];
   }
 }
 async function mapLimit<T, R>(

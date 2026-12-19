@@ -13,6 +13,7 @@ import {
   type Metrics,
   type Rep,
   type SalesData,
+  type Task,
 } from "./model";
 import { recordWon, wonRecords, type WonRecord } from "./store";
 const cache = new Map<string, { expires: number; data: SalesData }>();
@@ -176,7 +177,7 @@ async function load(range: DateRange): Promise<SalesData> {
   const upcomingEnd = midnight(shiftDay(pacificDay(new Date()), 4));
   const meetingMonthEnd = monthlyMeetingEnd(range.monthStart);
   const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
-  const [deals, pipelines, calls, appointments, tasks] = await Promise.all([
+  const [deals, pipelines, calls, appointments] = await Promise.all([
     source("opportunities", () => client.opportunities(), []),
     source("pipelines", () => client.pipelines(), []),
     source("calls", () => client.calls(since), []),
@@ -206,7 +207,6 @@ async function load(range: DateRange): Promise<SalesData> {
       },
       [],
     ),
-    source("tasks", () => client.tasks(), []),
   ]);
   let won: WonRecord[] = [];
   await source(
@@ -254,7 +254,7 @@ async function load(range: DateRange): Promise<SalesData> {
       ["opportunities", "won ledger"].includes(e.source),
     ),
     appointments: !errors.some((e) => e.source === "appointments"),
-    tasks: !errors.some((e) => e.source === "tasks"),
+    tasks: false, // Follow-ups sync independently through /api/sales/tasks.
   };
   return {
     syncedAt: new Date().toISOString(),
@@ -293,9 +293,7 @@ async function load(range: DateRange): Promise<SalesData> {
         Date.parse(a.startTime) < Date.parse(upcomingEnd) &&
         repForAppointment(a, reps),
     ),
-    tasks: tasks.filter(
-      (t) => !t.completed && reps.some((r) => r.userId === t.assignedTo),
-    ),
+    tasks: [],
     daily: range.days.flatMap((day) =>
       reps.map((rep) => {
         const c = calls.filter(
@@ -318,5 +316,44 @@ async function load(range: DateRange): Promise<SalesData> {
   };
 }
 export function invalidateSalesCache() {
+  taskCache = null;
   cache.clear();
+}
+
+let taskCache: { tasks: Task[]; syncedAt: string; expires: number } | null =
+  null;
+let taskPending: Promise<{ tasks: Task[]; syncedAt: string }> | null = null;
+export async function salesTaskQueue(force = false) {
+  if (!force && taskCache && taskCache.expires > Date.now())
+    return { tasks: taskCache.tasks, syncedAt: taskCache.syncedAt };
+  if (taskPending) return taskPending;
+  taskPending = (async () => {
+    const client = new SalesGhlClient();
+    const [users, tasks] = await Promise.all([client.users(), client.tasks()]);
+    const config = salesConfig();
+    const owners = ROSTER.map((r) => {
+      const exact = users.filter(
+        (u) =>
+          (u.name || `${u.firstName || ""} ${u.lastName || ""}`)
+            .trim()
+            .toLowerCase() === r.name.toLowerCase(),
+      );
+      return (
+        config[r.slug]?.userId || (exact.length === 1 ? exact[0].id : null)
+      );
+    }).filter(Boolean);
+    const result = {
+      tasks: tasks.filter(
+        (t) => !t.completed && owners.includes(t.assignedTo || ""),
+      ),
+      syncedAt: new Date().toISOString(),
+    };
+    taskCache = { ...result, expires: Date.now() + 90000 };
+    return result;
+  })();
+  try {
+    return await taskPending;
+  } finally {
+    taskPending = null;
+  }
 }
