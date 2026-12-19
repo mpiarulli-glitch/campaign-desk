@@ -1,0 +1,224 @@
+export const LOCATION_ID = "0GKlxMiOTyF1FJ3vPBfo";
+export const TIME_ZONE = "America/Los_Angeles";
+export const ROSTER = [
+  {
+    slug: "luis",
+    name: "Luis Gomez",
+    role: "Head of Sales",
+    calendarId: "zZI1RmGfXrEG4sQLETVg",
+    phone: "+19514946332",
+    quota: 100000,
+  },
+  {
+    slug: "jaycob",
+    name: "Jaycob Forrest",
+    role: "Sales",
+    calendarId: "5EXxu6vanrFv2ewh4fjY",
+    phone: "+19514984346",
+    quota: 100000,
+  },
+  {
+    slug: "lauren",
+    name: "Lauren York",
+    role: "Sales",
+    calendarId: "EspGLZF719P7K7FzVh8P",
+    phone: "+19515958759",
+    quota: 20000,
+  },
+  {
+    slug: "jason",
+    name: "Jason Lucaci",
+    role: "Sales",
+    calendarId: "iRIMEt75Mh6YZjEjh5I1",
+    phone: "+19514195746",
+    quota: 20000,
+  },
+  {
+    slug: "chris",
+    name: "Chris Evans",
+    role: "Sales",
+    calendarId: "",
+    phone: "+19513836492",
+    quota: 20000,
+  },
+];
+export type Rep = (typeof ROSTER)[number] & { userId: string | null };
+export type Deal = {
+  id: string;
+  name: string;
+  assignedTo?: string;
+  contactId: string;
+  pipelineId: string;
+  pipelineStageId: string;
+  monetaryValue: number;
+  status: string;
+  lastStatusChangeAt?: string;
+  createdAt?: string;
+};
+export type Call = {
+  id: string;
+  dateAdded: string;
+  userId?: string;
+  direction: string;
+  from?: string;
+  status?: string;
+  messageType?: string;
+  type?: number;
+  meta?: { call?: { status?: string; from?: string; duration?: number } };
+};
+export type Appointment = {
+  id: string;
+  calendarId: string;
+  assignedUserId?: string;
+  title: string;
+  startTime: string;
+  appointmentStatus: string;
+  contactId?: string;
+};
+export type Task = {
+  id: string;
+  title: string;
+  dueDate: string;
+  assignedTo?: string;
+  completed: boolean;
+  contactId: string;
+};
+export type Metrics = {
+  dials: number;
+  answers: number;
+  booked: number | null;
+  shows: number | null;
+  elapsedMeetings: number | null;
+  openValue: number;
+  openCount: number;
+  wonValue: number;
+  wonCount: number;
+  monthlyWon: number;
+};
+export type SalesRow = { rep: Rep; current: Metrics; previous: Metrics };
+export type Pipeline = {
+  id: string;
+  name: string;
+  stages: { id: string; name: string; position: number }[];
+};
+export type SalesData = {
+  syncedAt: string;
+  range: DateRange;
+  rows: SalesRow[];
+  pipelines: Pipeline[];
+  deals: Deal[];
+  appointments: Appointment[];
+  tasks: Task[];
+  daily: { day: string; rep: string; dials: number; answers: number }[];
+  errors: { source: string; message: string }[];
+  available: {
+    calls: boolean;
+    opportunities: boolean;
+    appointments: boolean;
+    tasks: boolean;
+  };
+  warnings: string[];
+};
+export type DateRange = {
+  start: string;
+  end: string;
+  previousStart: string;
+  previousEnd: string;
+  monthStart: string;
+  monthEnd: string;
+  days: string[];
+};
+export const pacificDay = (date: Date) =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+export function shiftDay(day: string, n: number) {
+  return new Date(Date.parse(day + "T12:00:00Z") + n * 86400000)
+    .toISOString()
+    .slice(0, 10);
+}
+export function midnight(day: string) {
+  const target = Date.parse(day + "T00:00:00Z");
+  let guess = target;
+  for (let i = 0; i < 3; i++) {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(guess));
+    const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+    guess +=
+      target -
+      Date.parse(
+        `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}Z`,
+      );
+  }
+  return new Date(guess).toISOString();
+}
+export function dateRange(
+  preset: string,
+  from?: string | null,
+  to?: string | null,
+  now = new Date(),
+): DateRange {
+  const today = pacificDay(now);
+  let start = today,
+    last = today;
+  if (preset === "Yesterday") start = last = shiftDay(today, -1);
+  else if (preset === "This Week") {
+    const weekday = new Date(today + "T12:00:00Z").getUTCDay();
+    start = shiftDay(today, -((weekday + 6) % 7));
+  } else if (preset === "This Month") start = today.slice(0, 7) + "-01";
+  else if (preset === "Last 30 Days") start = shiftDay(today, -29);
+  else if (preset === "Custom") {
+    if (
+      !from ||
+      !to ||
+      ![from, to].every(
+        (x) =>
+          /^\d{4}-\d{2}-\d{2}$/.test(x) &&
+          !isNaN(Date.parse(x)) &&
+          new Date(x).toISOString().slice(0, 10) === x,
+      )
+    )
+      throw new Error("Choose valid start and end dates.");
+    start = from;
+    last = to;
+  } else if (preset !== "Today") throw new Error("Unknown date range.");
+  const count =
+    Math.round((Date.parse(last) - Date.parse(start)) / 86400000) + 1;
+  if (count < 1 || count > 93 || last > today)
+    throw new Error("Choose a past or current date range of up to 93 days.");
+  const month = today.slice(0, 7) + "-01";
+  return {
+    start: midnight(start),
+    end: midnight(shiftDay(last, 1)),
+    previousStart: midnight(shiftDay(start, -count)),
+    previousEnd: midnight(start),
+    monthStart: midnight(month),
+    monthEnd: midnight(shiftDay(today, 1)),
+    days: Array.from({ length: count }, (_, i) => shiftDay(start, i)),
+  };
+}
+export const inRange = (date: string | undefined, start: string, end: string) =>
+  !!date &&
+  Date.parse(date) >= Date.parse(start) &&
+  Date.parse(date) < Date.parse(end);
+export function answered(call: Call) {
+  return ["answered", "completed", "connected"].includes(
+    call.meta?.call?.status || call.status || "",
+  );
+}
+export function csvCell(value: string | number | null) {
+  let s = String(value ?? "");
+  if (/^[=+@\-\t\r]/.test(s)) s = "'" + s;
+  return '"' + s.replaceAll('"', '""') + '"';
+}

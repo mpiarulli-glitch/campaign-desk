@@ -1,0 +1,167 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  dateRange,
+  midnight,
+  inRange,
+  answered,
+  csvCell,
+  ROSTER,
+  type Rep,
+  type Call,
+  type Deal,
+} from "../src/lib/sales/model";
+import { metrics, repForCall } from "../src/lib/sales/service";
+import { SalesGhlClient } from "../src/lib/sales/client";
+const rep: Rep = { ...ROSTER[0], userId: "user-luis" };
+test("Pacific midnight follows DST, including 23 and 25 hour days", () => {
+  assert.equal(midnight("2026-03-08"), "2026-03-08T08:00:00.000Z");
+  assert.equal(midnight("2026-03-09"), "2026-03-09T07:00:00.000Z");
+  assert.equal(
+    Date.parse(midnight("2026-11-02")) - Date.parse(midnight("2026-11-01")),
+    25 * 3600000,
+  );
+});
+test("Today is Pacific, custom is inclusive by calendar day, invalid dates fail", () => {
+  const r = dateRange("Today", null, null, new Date("2026-12-20T02:00:00Z"));
+  assert.deepEqual(r.days, ["2026-12-19"]);
+  assert.equal(r.previousEnd, r.start);
+  assert.equal(inRange(r.end, r.start, r.end), false);
+  assert.throws(() => dateRange("Custom", "2026-02-30", "2026-03-01"));
+  assert.throws(() => dateRange("Custom", "2026-01-01", "2026-12-01"));
+});
+test("Attribution prefers user IDs and uses phone only for missing IDs", () => {
+  const c: Call = {
+    id: "1",
+    dateAdded: "2026-12-19T17:00:00Z",
+    direction: "outbound",
+    userId: "another",
+    from: rep.phone,
+  };
+  assert.equal(repForCall(c, [rep]), undefined);
+  assert.equal(repForCall({ ...c, userId: undefined }, [rep])?.slug, "luis");
+  assert.equal(
+    answered({ ...c, meta: { call: { status: "no-answer" } } }),
+    false,
+  );
+  assert.equal(
+    answered({ ...c, meta: { call: { status: "completed" } } }),
+    true,
+  );
+});
+test("Won credit survives moving/reassigning the live opportunity into onboarding", () => {
+  const range = dateRange(
+    "Today",
+    null,
+    null,
+    new Date("2026-12-19T20:00:00Z"),
+  );
+  const moved: Deal = {
+    id: "sale",
+    name: "Signed client",
+    assignedTo: "onboarding-owner",
+    contactId: "c",
+    pipelineId: "onboarding",
+    pipelineStageId: "welcome",
+    monetaryValue: 20000,
+    status: "open",
+  };
+  const ledger = [
+    {
+      id: "sale",
+      owner: rep.userId!,
+      value: 20000,
+      wonAt: "2026-12-19T17:00:00Z",
+    },
+  ];
+  const m = metrics(
+    rep,
+    [],
+    [],
+    [moved],
+    ledger,
+    range.start,
+    range.end,
+    range,
+  );
+  assert.equal(m.wonValue, 20000);
+  assert.equal(m.wonCount, 1);
+  assert.equal(m.openValue, 0);
+  assert.equal(m.monthlyWon, 20000);
+  assert.equal(
+    metrics(
+      rep,
+      [],
+      [],
+      [],
+      ledger,
+      range.previousStart,
+      range.previousEnd,
+      range,
+    ).wonCount,
+    0,
+  );
+});
+test("Show rate excludes future and missing-outcome meetings", () => {
+  const range = dateRange(
+    "Today",
+    null,
+    null,
+    new Date("2026-12-19T20:00:00Z"),
+  );
+  const apps = ["showed", "noshow", "confirmed", "cancelled"].map(
+    (appointmentStatus, i) => ({
+      id: String(i),
+      calendarId: rep.calendarId,
+      title: "Discovery",
+      startTime: "2026-12-19T17:00:00Z",
+      appointmentStatus,
+    }),
+  );
+  const m = metrics(
+    rep,
+    [],
+    apps,
+    [],
+    [],
+    range.start,
+    range.end,
+    range,
+    new Date("2026-12-19T20:00:00Z"),
+  );
+  assert.equal(m.booked, 3);
+  assert.equal(m.shows, 1);
+  assert.equal(m.elapsedMeetings, 2);
+});
+test("CSV escapes formulas, commas and quotes", () => {
+  assert.equal(csvCell("=SUM(A1)"), `"'=SUM(A1)"`);
+  assert.equal(csvCell('a,"b"'), '"a,""b"""');
+});
+test("GHL pagination fails closed on a stuck cursor and sends no token to URLs", async () => {
+  const original = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = async (input, init) => {
+    assert.ok(!String(input).includes("private-token"));
+    assert.equal(
+      (init?.headers as Record<string, string>).Authorization,
+      "Bearer private-token",
+    );
+    n++;
+    return new Response(
+      JSON.stringify({
+        opportunities: [{ id: "one" }],
+        meta: { nextPageUrl: "next", startAfter: 42, startAfterId: "one" },
+      }),
+      { status: 200 },
+    );
+  };
+  try {
+    await assert.rejects(
+      () => new SalesGhlClient("private-token").opportunities(),
+      /did not advance/,
+    );
+    assert.equal(n, 2);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

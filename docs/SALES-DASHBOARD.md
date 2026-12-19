@@ -1,0 +1,64 @@
+# MEG Sales Dashboard
+
+Native Campaign Desk page: `/admin/sales`. The sidebar and page/API access use the new `page.sales` capability, enabled for admins by default. Grant it to additional staff through Admin Access. Both Team and Individual modes are filters over the same authorized sales dataset; Individual mode is not a privacy boundary.
+
+## Setup
+
+1. Set `GHL_API_KEY` in the server environment to a **location Private Integration Token** for `0GKlxMiOTyF1FJ3vPBfo`. Do not use `NEXT_PUBLIC_` variables. It requires users.readonly, opportunities.readonly, contacts.readonly, calendars/events.readonly, conversations.readonly and conversations/message.readonly. No write scopes are needed.
+2. Set optional `GHL_SALES_REPS_JSON` to map immutable GHL user IDs and overrides. Without overrides, the server resolves unique exact names from `/users/`; unresolved owners are flagged, with unavailable KPI totals instead of guessed identities. Chris's Discovery calendar was not supplied and must be configured for meeting reporting.
+
+```json
+{
+  "luis": { "userId": "ACTUAL_GHL_USER_ID", "quota": 100000 },
+  "jaycob": { "userId": "ACTUAL_GHL_USER_ID", "quota": 100000 },
+  "lauren": { "userId": "ACTUAL_GHL_USER_ID", "quota": 20000 },
+  "jason": { "userId": "ACTUAL_GHL_USER_ID", "quota": 20000 },
+  "chris": {
+    "userId": "ACTUAL_GHL_USER_ID",
+    "calendarId": "ACTUAL_DISCOVERY_CALENDAR_ID",
+    "quota": 20000
+  }
+}
+```
+
+Replace the example IDs with real values; do not deploy them as-is. Quotas must be positive USD amounts. Defaults are the amounts requested above. Configuration changes take effect after server restart. Configure quotas here rather than entering a browser-only value.
+
+3. Preserve Campaign Desk's existing persistent SQLite volume. `sales_won_ledger` is created lazily and stores only opportunity ID, original owner, won value, and won timestamp. Back up the volume with the app's existing database backups.
+4. Configure a GHL workflow triggered **when an opportunity becomes won**, before any onboarding pipeline/status/owner changes. Set `GHL_SALES_WEBHOOK_SECRET` to a random secret. Send `POST https://hub.marketingempiregroup.com/api/sales/won`, `Content-Type: application/json`, and `Authorization: Bearer <secret>` with actual GHL workflow fields:
+
+```json
+{
+  "locationId": "0GKlxMiOTyF1FJ3vPBfo",
+  "id": "<original opportunity ID>",
+  "owner": "<sales rep GHL user ID at close>",
+  "value": 0,
+  "wonAt": "<actual ISO timestamp when won>"
+}
+```
+
+The value above describes the payload type; map it to the real opportunity monetary value. The dashboard contains no sample performance data. Duplicate delivery is idempotent by original opportunity ID. The first win is immutable, so an onboarding copy must not trigger a second won event. Use the original ID for backfills as well.
+
+5. Backfill historical wins already moved/reassigned before installation through the same authenticated endpoint using their original IDs, owners, amounts and won dates. Current won opportunities are also captured on successful scans using `lastStatusChangeAt`. Original owner history cannot be reconstructed from current GHL records after reassignment. This integration cannot infer previously deleted wins or changed historical owners. Refund/reversal and corrections require a deliberate ledger correction by an administrator; reopening an opportunity does not erase its original sale.
+6. Install dependencies (`npm ci`), run `npm run typecheck`, `npm test`, and `npm run build`, then deploy through Campaign Desk's normal process. Verify live source responses and owner mappings before relying on the dashboard. No production environment variables are changed by this patch.
+
+## API and service layer
+
+- `GET /api/sales?range=Today` (also Yesterday, This Week, This Month, Last 30 Days, Custom). Custom accepts `from=YYYY-MM-DD&to=YYYY-MM-DD`, inclusive calendar dates, maximum 93 days. `refresh=1` bypasses cached results. Responses require the `page.sales` capability and use `Cache-Control: private, no-store`.
+- `POST /api/sales/won`: authenticated GHL workflow ingestion. No browser token or GHL token is returned.
+- `src/lib/sales/client.ts`: server-side GHL API v2 using `Version: 2021-07-28`, paginated opportunities, users, pipelines, conversations/call messages and contacts/tasks; per-calendar events in weekly windows. Fixed API host and location. Request timeouts, bounded concurrency and retry on 429/5xx. Upstream response bodies/tokens are not exposed in errors.
+- `src/lib/sales/service.ts`: 90-second in-process cache, concurrent request coalescing, at most 16 cached date ranges. Separate failures per module; incomplete pagination fails the entire affected source instead of showing partial totals. Cache is per app instance. Manual refresh runs live reads. Failed sources show unavailable metrics, not zero. Last synced is labeled “Last sync attempt” on partial failures.
+- `src/lib/sales/store.ts`: durable won ledger on the existing SQLite database.
+- `src/components/sales/SalesDashboard.tsx` and `sales.css`: responsive controls, tooltips, skeletons, KPI deltas, leaderboard, quotas, grouped bars, stage drilldown, meetings, follow-up queue and CSV export (with spreadsheet formula protection).
+
+## Metric definitions and limits
+
+- Reporting uses `America/Los_Angeles` with DST-aware boundaries. Weeks begin Monday. Previous period is the immediately preceding equal number of calendar days; today is compared with the full previous day. The custom upper date is inclusive. Quota attainment always uses the current Pacific month, regardless of reporting range.
+- Outbound dials count outbound `TYPE_CALL` messages. GHL message `userId` determines attribution; the sender phone matches the supplied roster only when no user ID exists. Automated/API calls may be attributed by GHL to an assigned user; these are included. Unattributed calls are excluded with a coverage notice. Calls are not restricted by conversation last-message type, which would miss older calls followed by texts.
+- Answered calls mean GHL call status answered, completed or connected; this is connection rate, not verified human answer rate. Voicemail/no-answer/busy/failed calls are excluded from answers.
+- Booked means non-cancelled Discovery appointments **scheduled to occur** in the selected period, not bookings created during that period. Show rate uses past appointments with showed/noshow outcomes; unrecorded outcomes are excluded. Upcoming queue includes confirmed meetings from now through the next three Pacific calendar days. Missing Discovery calendars are surfaced as incomplete coverage, not assigned unrelated calendars.
+- Pipeline is the **current open** value and count, across all pipelines for selected owners, with a selector and stage drilldown. Date filters do not imply historical open snapshots. A historical pipeline delta is intentionally unavailable rather than fabricated. Pipeline selection only affects the breakdown; other KPI cards remain across all pipelines.
+- Won revenue means opportunity value credited at close, not payments received. It is never restricted to an active sales pipeline. The ledger retains original credit through onboarding moves and owner changes once captured. Do not count onboarding opportunities as additional sales.
+- Contact tasks are fetched for every paginated contact, then filtered to incomplete assigned tasks. This is intentionally complete but can be slow for a large location; call scans can also be expensive. For high volume, add scheduled incremental ingestion into the existing DB rather than narrowing searches silently or displaying truncated totals. The current 90-second cache is request-driven, not a background synchronization job. Enable the won workflow to capture changes while nobody is viewing the dashboard.
+- No private token is required to render the empty/error states. Actual GHL data and production end-to-end verification require the token and mappings above.
+
+API references: [GHL opportunities v2](https://marketplace.gohighlevel.com/docs/2021-07-28/ghl/opportunities/search-opportunity/index.html), [conversations](https://marketplace.gohighlevel.com/docs/2021-07-28/ghl/conversations/search-conversation/index.html), [messages](https://marketplace.gohighlevel.com/docs/2021-07-28/ghl/conversations/get-messages/index.html).
