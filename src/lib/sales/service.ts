@@ -1,8 +1,10 @@
+import { buildRepFunnel } from "./funnel";
 import { salesPipelines, salesOpenDeals } from "./pipelines";
 import { SalesGhlClient } from "./client";
 import {
   ROSTER,
   answered,
+  repForCall,
   inRange,
   midnight,
   pacificDay,
@@ -16,32 +18,42 @@ import {
   type SalesData,
   type Task,
 } from "./model";
-import { recordWon, wonRecords, type WonRecord } from "./store";
+import {
+  recordWon,
+  wonRecords,
+  attachWonContact,
+  type WonRecord,
+} from "./store";
 const cache = new Map<string, { expires: number; data: SalesData }>();
 const pending = new Map<string, Promise<SalesData>>();
 export function salesConfig() {
   const config = JSON.parse(process.env.GHL_SALES_REPS_JSON || "{}") as Record<
     string,
-    { userId?: string; calendarId?: string; quota?: number }
+    {
+      userId?: string;
+      calendarId?: string;
+      quota?: number;
+      strategyCalendarIds?: string[];
+    }
   >;
   for (const [key, v] of Object.entries(config)) {
     if (
       !ROSTER.some((r) => r.slug === key) ||
       !v ||
+      (v.strategyCalendarIds !== undefined &&
+        (!Array.isArray(v.strategyCalendarIds) ||
+          v.strategyCalendarIds.length > 20 ||
+          v.strategyCalendarIds.some(
+            (id) =>
+              typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(id),
+          ))) ||
       (v.quota !== undefined && (!Number.isFinite(v.quota) || v.quota <= 0))
     )
       throw new Error("Invalid GHL_SALES_REPS_JSON configuration.");
   }
   return config;
 }
-export function repForCall(call: Call, reps: Rep[]) {
-  return reps.find(
-    (r) =>
-      (r.userId && r.userId === call.userId) ||
-      (!call.userId &&
-        call.from?.replace(/\D/g, "") === r.phone.replace(/\D/g, "")),
-  );
-}
+export { repForCall } from "./model";
 export function repForAppointment(a: Appointment, reps: Rep[]) {
   return reps.find((r) => r.calendarId && r.calendarId === a.calendarId);
 }
@@ -72,6 +84,7 @@ export function metrics(
     (a) =>
       rep.calendarId &&
       a.calendarId === rep.calendarId &&
+      !a.deleted &&
       inRange(a.startTime, start, end) &&
       !["cancelled", "canceled", "invalid"].includes(a.appointmentStatus),
   );
@@ -107,6 +120,7 @@ export function metrics(
       ? appointments.filter(
           (a) =>
             a.calendarId === rep.calendarId &&
+            !a.deleted &&
             inRange(
               a.startTime,
               range.monthStart,
@@ -178,37 +192,63 @@ async function load(range: DateRange): Promise<SalesData> {
   const upcomingEnd = midnight(shiftDay(pacificDay(new Date()), 4));
   const meetingMonthEnd = monthlyMeetingEnd(range.monthStart);
   const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
-  const [deals, pipelines, calls, appointments] = await Promise.all([
-    source("opportunities", () => client.opportunities(), []),
-    source("pipelines", () => client.pipelines(), []),
-    source("calls", () => client.calls(since), []),
-    source(
-      "appointments",
-      async () => {
-        const out: Appointment[] = [];
-        for (const r of reps.filter((r) => r.calendarId)) {
-          // GHL bounds calendar queries; read weekly windows and deduplicate boundary events.
-          for (
-            let day = pacificDay(
-              new Date([range.previousStart, range.monthStart].sort()[0]),
-            );
-            midnight(day) < calendarEnd;
-            day = shiftDay(day, 7)
-          ) {
-            out.push(
-              ...(await client.appointments(
-                midnight(day),
-                [midnight(shiftDay(day, 7)), calendarEnd].sort()[0],
-                r.calendarId,
-              )),
-            );
+  const [deals, pipelines, calls, appointments, strategyAppointments] =
+    await Promise.all([
+      source("opportunities", () => client.opportunities(), []),
+      source("pipelines", () => client.pipelines(), []),
+      source("calls", () => client.calls(since), []),
+      source(
+        "appointments",
+        async () => {
+          const out: Appointment[] = [];
+          for (const r of reps.filter((r) => r.calendarId)) {
+            // GHL bounds calendar queries; read weekly windows and deduplicate boundary events.
+            for (
+              let day = pacificDay(
+                new Date([range.previousStart, range.monthStart].sort()[0]),
+              );
+              midnight(day) < calendarEnd;
+              day = shiftDay(day, 7)
+            ) {
+              out.push(
+                ...(await client.appointments(
+                  midnight(day),
+                  [midnight(shiftDay(day, 7)), calendarEnd].sort()[0],
+                  r.calendarId,
+                )),
+              );
+            }
           }
-        }
-        return [...new Map(out.map((a) => [a.id, a])).values()];
-      },
-      [],
-    ),
-  ]);
+          return [...new Map(out.map((a) => [a.id, a])).values()];
+        },
+        [],
+      ),
+      source(
+        "strategy appointments",
+        async () => {
+          const out: Appointment[] = [];
+          for (const calendarId of [
+            ...new Set(reps.flatMap((r) => r.strategyCalendarIds)),
+          ]) {
+            for (
+              let day = pacificDay(new Date(range.start));
+              midnight(day) < range.end;
+              day = shiftDay(day, 7)
+            ) {
+              out.push(
+                ...(await client.appointments(
+                  midnight(day),
+                  [midnight(shiftDay(day, 7)), range.end].sort()[0],
+                  calendarId,
+                )),
+              );
+            }
+          }
+          return [...new Map(out.map((a) => [a.id, a])).values()];
+        },
+        [],
+      ),
+    ]);
   const scopedOpenDeals = salesOpenDeals(deals);
   let won: WonRecord[] = [];
   await source(
@@ -225,6 +265,7 @@ async function load(range: DateRange): Promise<SalesData> {
             owner: d.assignedTo,
             value: Number(d.monetaryValue || 0),
             wonAt: d.lastStatusChangeAt,
+            contactId: d.contactId,
           });
         else
           warnings.push(
@@ -232,6 +273,14 @@ async function load(range: DateRange): Promise<SalesData> {
           );
       }
       won = wonRecords();
+      const contacts = new Map(deals.map((d) => [d.id, d.contactId]));
+      for (const record of won) {
+        const contactId = contacts.get(record.id);
+        if (!record.contactId && contactId) {
+          attachWonContact(record.id, contactId);
+          record.contactId = contactId;
+        }
+      }
       return true;
     },
     false,
@@ -259,6 +308,23 @@ async function load(range: DateRange): Promise<SalesData> {
     tasks: false, // Follow-ups sync independently through /api/sales/tasks.
   };
   return {
+    funnel: reps.map((rep) =>
+      buildRepFunnel({
+        rep,
+        calls,
+        discoveries: appointments,
+        strategies: strategyAppointments,
+        won,
+        deals,
+        range,
+        available: {
+          calls: available.calls,
+          discoveries: available.appointments,
+          strategies: !errors.some((e) => e.source === "strategy appointments"),
+          wins: available.opportunities,
+        },
+      }),
+    ),
     syncedAt: new Date().toISOString(),
     range,
     rows: reps.map((rep) => ({
@@ -288,6 +354,7 @@ async function load(range: DateRange): Promise<SalesData> {
     pipelines: salesPipelines(pipelines),
     appointments: appointments.filter(
       (a) =>
+        !a.deleted &&
         a.appointmentStatus === "confirmed" &&
         Date.parse(a.startTime) >= Date.now() &&
         Date.parse(a.startTime) < Date.parse(upcomingEnd) &&

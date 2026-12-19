@@ -1779,3 +1779,383 @@
     padding-top: 10px;
   }
 }
+.sales-dashboard .sales-heading h1 {
+  font-size: clamp(58px, 8vw, 112px);
+  letter-spacing: -5.8px;
+  line-height: 1.02;
+  margin-block: 17px;
+}
+.sales-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+}
+.sales-connection-settings {
+  position: relative;
+  z-index: 40;
+}
+.sales-connection-settings > summary {
+  cursor: pointer;
+  list-style: none;
+  width: 35px;
+  height: 35px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--sales-line);
+  border-radius: 50%;
+  background: var(--surface);
+  font-size: 17px;
+  color: var(--sales-muted);
+}
+.sales-connection-settings > summary::-webkit-details-marker {
+  display: none;
+}
+.sales-connection-settings[open] > summary {
+  color: var(--sales-teal);
+  border-color: var(--sales-teal);
+}
+.sales-connection-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 12px);
+  width: 390px;
+  max-width: calc(100vw - 28px);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: var(--shadow-lift);
+  background: var(--surface);
+}
+.sales-connection-settings .sales-connection {
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+.sales-connection-settings .sales-connection strong {
+  font-size: 12px;
+}
+.sales-connection-settings .sales-connection form > div {
+  flex-direction: column;
+}
+.sales-connection-settings .sales-connection button {
+  font-size: 11px;
+}
+.sales-connection-settings .sales-connection input {
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .sales-dashboard .sales-heading h1 {
+    font-size: 58px;
+    letter-spacing: -3.5px;
+  }
+  .sales-heading {
+    position: relative;
+    padding-right: 0;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .sales-heading-actions {
+    position: absolute;
+    right: 0;
+    top: -3px;
+  }
+  .sales-heading-actions .sales-live {
+    display: none;
+  }
+  .sales-connection-settings > summary {
+    width: 30px;
+    height: 30px;
+    font-size: 15px;
+  }
+  .sales-eyebrow {
+    padding-right: 32px;
+  }
+}
+.sales-performance-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 30px 0 17px;
+  padding: 0 3px;
+}
+.sales-performance-toolbar h2 {
+  font-size: 20px;
+  letter-spacing: -0.6px;
+}
+.sales-performance-toolbar p {
+  font-size: 11px;
+  color: var(--sales-muted);
+  margin: 6px 0 0;
+}
+.sales-performance-toolbar .arena-metric-switch button {
+  min-width: 75px;
+}
+.sales-funnel-intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-inline: 3px;
+  color: var(--sales-muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.sales-funnel-intro p {
+  margin: 0;
+  color: var(--text-body);
+  font-weight: 500;
+}
+.sales-funnel-intro > span {
+  font-size: 9px;
+}
+.sales-funnel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+.sales-funnel-card {
+  border: 1px solid var(--sales-line);
+  border-radius: 20px;
+  padding: 22px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.sales-funnel-card > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 25px;
+}
+.sales-funnel-card > header > div {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.sales-funnel-card h3 {
+  font-size: 13px;
+  letter-spacing: -0.25px;
+  margin: 0;
+  font-weight: 600;
+}
+.sales-funnel-card header p {
+  font-size: 9px;
+  color: var(--sales-muted);
+  margin: 5px 0 0;
+}
+.sales-funnel-period-label {
+  font-size: 8px;
+  letter-spacing: 1.1px;
+  color: var(--sales-muted);
+  white-space: nowrap;
+}
+.sales-funnel-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11px;
+  margin: 0;
+  padding: 0 0 22px;
+  border-bottom: 1px solid var(--sales-line);
+}
+.sales-funnel-steps li {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-width: 0;
+}
+.sales-funnel-step-number {
+  font-size: 8px;
+  letter-spacing: 1.2px;
+  color: var(--sales-teal);
+  margin-bottom: 9px;
+}
+.sales-funnel-steps strong {
+  font-size: 30px;
+  letter-spacing: -1.1px;
+  font-weight: 550;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.sales-funnel-step-label {
+  font-size: 10px;
+  line-height: 1.5;
+  font-weight: 500;
+  margin-top: 10px;
+  min-height: 30px;
+}
+.sales-funnel-steps small {
+  font-size: 8px;
+  line-height: 1.5;
+  color: var(--sales-muted);
+}
+.sales-funnel-steps i {
+  position: absolute;
+  right: 6px;
+  top: 27px;
+  font-style: normal;
+  color: var(--border-strong);
+  font-size: 16px;
+}
+.sales-funnel-rates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 15px;
+  margin: 20px 0 14px;
+}
+.sales-funnel-rate {
+  min-width: 0;
+}
+.sales-funnel-rate > span {
+  display: block;
+  font-size: 9px;
+  line-height: 1.6;
+  color: var(--sales-muted);
+  min-height: 29px;
+}
+.sales-funnel-rate > span > span {
+  font-size: 9px;
+  cursor: help;
+}
+.sales-funnel-rate strong {
+  font-size: 21px;
+  font-weight: 550;
+  letter-spacing: -0.7px;
+  color: var(--sales-teal);
+  display: block;
+  margin: 6px 0;
+}
+.sales-funnel-rate small {
+  font-size: 8px;
+  color: var(--sales-muted);
+  line-height: 1.6;
+  display: block;
+}
+.sales-funnel-method,
+.sales-funnel-coverage {
+  font-size: 9px;
+  color: var(--sales-muted);
+  line-height: 1.7;
+  margin: 10px 0;
+}
+.sales-funnel-method summary,
+.sales-funnel-coverage summary {
+  cursor: pointer;
+}
+.sales-funnel-method p {
+  margin: 10px 0;
+}
+.sales-funnel-coverage ul {
+  padding-left: 16px;
+}
+.sales-funnel-coaching {
+  background: var(--bg-soft);
+  border: 1px solid var(--sales-line);
+  border-radius: 12px;
+  padding: 14px 15px;
+  margin-top: 18px;
+}
+.sales-funnel-coaching > div {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.sales-funnel-coaching > div > span {
+  color: var(--sales-teal);
+  font-size: 11px;
+}
+.sales-funnel-coaching strong {
+  font-size: 10px;
+  font-weight: 550;
+}
+.sales-funnel-coaching small {
+  font-size: 8px;
+  color: var(--sales-muted);
+  width: 100%;
+  margin-top: 4px;
+}
+.sales-funnel-coaching ul {
+  padding: 0 0 0 14px;
+  margin: 10px 0 0;
+}
+.sales-funnel-coaching li {
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--text-body);
+  margin: 3px 0;
+}
+.sales-funnel-card:last-child:nth-child(odd) {
+  grid-column: 1/-1;
+}
+.sales-funnel-card:last-child:nth-child(odd) .sales-funnel-step-label {
+  min-height: 0;
+}
+@media (max-width: 1100px) {
+  .sales-funnel-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .sales-funnel-intro {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sales-funnel-card {
+    padding: 19px 16px;
+    border-radius: 17px;
+  }
+  .sales-funnel-card > header {
+    gap: 7px;
+  }
+  .sales-funnel-period-label {
+    font-size: 7px;
+    letter-spacing: 0.5px;
+  }
+  .sales-performance-toolbar h2 {
+    font-size: 18px;
+  }
+  .sales-performance-toolbar .arena-metric-switch button {
+    min-width: 60px;
+    font-size: 10px;
+  }
+  .sales-funnel-steps {
+    gap: 8px;
+  }
+  .sales-funnel-steps strong {
+    font-size: 27px;
+  }
+  .sales-funnel-step-label {
+    font-size: 9px;
+  }
+  .sales-funnel-rates {
+    gap: 11px;
+  }
+  .sales-funnel-rate > span {
+    font-size: 8px;
+  }
+  .sales-funnel-rate strong {
+    font-size: 19px;
+  }
+  .sales-funnel-steps i {
+    right: 0;
+    top: 25px;
+    font-size: 13px;
+  }
+  .sales-funnel-card:last-child:nth-child(odd) .sales-funnel-step-label {
+    min-height: 30px;
+  }
+}
+.sales-funnel-rate-heading {
+  font-size: 8px;
+  color: var(--sales-muted);
+  letter-spacing: 0.25px;
+  margin: 18px 0 0;
+}
+.sales-funnel-rate-heading + .sales-funnel-rates {
+  margin-top: 12px;
+}

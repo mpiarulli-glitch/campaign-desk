@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
-  const { locationId, id, owner, value, wonAt } = body || {};
+  const { locationId, id, owner, value, wonAt, contactId } = body || {};
   if (
     locationId !== LOCATION_ID ||
     typeof id !== "string" ||
@@ -37,10 +37,18 @@ export async function POST(request: NextRequest) {
     value < 0 ||
     typeof wonAt !== "string" ||
     !Number.isFinite(Date.parse(wonAt)) ||
-    Date.parse(wonAt) > Date.now()
+    Date.parse(wonAt) > Date.now() ||
+    (contactId !== undefined &&
+      (typeof contactId !== "string" || !contactId || contactId.length > 100))
   )
     return NextResponse.json({ error: "Invalid won event" }, { status: 400 });
-  recordWon({ id, owner, value, wonAt: new Date(wonAt).toISOString() });
+  recordWon({
+    id,
+    owner,
+    value,
+    wonAt: new Date(wonAt).toISOString(),
+    contactId,
+  });
   invalidateSalesCache();
   return NextResponse.json({ ok: true });
 }
