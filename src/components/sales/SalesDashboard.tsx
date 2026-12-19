@@ -42,6 +42,8 @@ const tooltips: Record<string, string> = {
     "Current open opportunity value in the approved sales pipelines for the selected roster owners. A live snapshot, independent of date range; historical deltas unavailable.",
   "Won opportunity value":
     "GHL opportunity monetary value as entered, retained at the first observed win and credited to the original sales owner. This is not recognized revenue or a calculated 12-month contract value.",
+  "Won full contract value":
+    "Won opportunity value multiplied by the GHL Contract Length field (months) on each deal. Deals with no Contract Length count at their opportunity value and are flagged. This is contract value, not recognized revenue.",
 };
 function Help({ label, text }: { label: string; text?: string }) {
   return (
@@ -82,6 +84,8 @@ function sum(rows: SalesRow[], key: "current" | "previous") {
       openValue: 0,
       openCount: 0,
       wonValue: 0,
+      wonContractValue: 0,
+      wonMissingContract: 0,
       wonCount: 0,
       monthlyWon: 0,
       monthlyWonCount: 0,
@@ -109,6 +113,7 @@ export function SalesDashboard() {
   const [retry, setRetry] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [previewSignal, setPreviewSignal] = useState(0);
+  const [fullContract, setFullContract] = useState(false);
   const [queue, setQueue] = useState<{
     tasks: Task[];
     syncedAt: string;
@@ -178,8 +183,20 @@ export function SalesDashboard() {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+  // The contract toggle swaps won value for value × Contract Length everywhere
+  // won value shows. Quota attainment stays on opportunity value.
+  const asContract = (m: Metrics): Metrics => ({
+    ...m,
+    wonValue: m.wonContractValue,
+  });
   const rows =
-    data?.rows.filter((r) => view === "team" || r.rep.slug === rep) || [];
+    data?.rows
+      .filter((r) => view === "team" || r.rep.slug === rep)
+      .map((r) =>
+        fullContract
+          ? { ...r, current: asContract(r.current), previous: asContract(r.previous) }
+          : r,
+      ) || [];
   const current = sum(rows, "current"),
     previous = sum(rows, "previous");
   const available = data?.available;
@@ -229,7 +246,7 @@ export function SalesDashboard() {
       "Answer %",
       "Discovery booked",
       "Open pipeline USD",
-      "Won sales value USD",
+      fullContract ? "Won full contract value USD" : "Won sales value USD",
       "Monthly sales quota USD",
       "Month to date won USD",
       "Monthly sales quota %",
@@ -335,9 +352,13 @@ export function SalesDashboard() {
       key: "openValue" as const,
     },
     {
-      label: "Won opportunity value",
+      label: fullContract ? "Won full contract value" : "Won opportunity value",
       value: money(current.wonValue),
-      detail: `${num(current.wonCount)} won deals`,
+      detail:
+        `${num(current.wonCount)} won deals` +
+        (fullContract && current.wonMissingContract
+          ? ` · ${num(current.wonMissingContract)} missing Contract Length`
+          : ""),
       ok: available?.opportunities && mapped,
       key: "wonValue" as const,
     },
@@ -348,6 +369,7 @@ export function SalesDashboard() {
         rows={data?.rows || []}
         onWin={() => setReloadKey((n) => n + 1)}
         previewSignal={previewSignal}
+        fullContract={fullContract}
       />
       <header className="sales-heading">
         <div>
@@ -360,6 +382,27 @@ export function SalesDashboard() {
           </p>
         </div>
         <div className="sales-heading-actions">
+          <div
+            className="sales-contract-toggle"
+            role="group"
+            aria-label="Won value basis"
+          >
+            <button
+              type="button"
+              aria-pressed={!fullContract}
+              onClick={() => setFullContract(false)}
+            >
+              Opportunity value
+            </button>
+            <button
+              type="button"
+              aria-pressed={fullContract}
+              onClick={() => setFullContract(true)}
+              title="Opportunity value × the GHL Contract Length field (months)"
+            >
+              Full contract
+            </button>
+          </div>
           <button
             type="button"
             className="sales-celebrate-preview"
@@ -517,7 +560,7 @@ export function SalesDashboard() {
         </Empty>
       ) : (
         <>
-          <WinnerBoard data={data} rows={rows} />
+          <WinnerBoard data={data} rows={rows} fullContract={fullContract} />
           <section
             className="sales-kpis"
             aria-label="Key performance indicators"
@@ -600,7 +643,7 @@ export function SalesDashboard() {
                         "Answer %",
                         "Booked",
                         "Open pipeline",
-                        "Won sales value",
+                        fullContract ? "Won full contract" : "Won sales value",
                         "Monthly sales quota",
                       ].map((h, i) => (
                         <th key={h}>

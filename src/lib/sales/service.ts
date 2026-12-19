@@ -3,7 +3,10 @@ import { salesPipelines, salesOpenDeals } from "./pipelines";
 import { SalesGhlClient } from "./client";
 import {
   ROSTER,
+  CONTRACT_LENGTH_FIELD_NAME,
   answered,
+  contractMonths,
+  fullContractValue,
   repForCall,
   inRange,
   midnight,
@@ -22,6 +25,7 @@ import {
   recordWon,
   wonRecords,
   attachWonContact,
+  setWonContractMonths,
   type WonRecord,
 } from "./store";
 const cache = new Map<string, { expires: number; data: SalesData }>();
@@ -110,6 +114,11 @@ export function metrics(
     openValue: open.reduce((s, d) => s + Number(d.monetaryValue || 0), 0),
     openCount: open.length,
     wonValue: wins.reduce((s, d) => s + d.value, 0),
+    wonContractValue: wins.reduce(
+      (s, d) => s + fullContractValue(d.value, d.contractMonths),
+      0,
+    ),
+    wonMissingContract: wins.filter((d) => !d.contractMonths).length,
     wonCount: wins.length,
     monthlyWonCount: won.filter(
       (d) =>
@@ -250,6 +259,16 @@ async function load(range: DateRange): Promise<SalesData> {
       ),
     ]);
   const scopedOpenDeals = salesOpenDeals(deals);
+  let contractFieldId: string | null = null;
+  try {
+    contractFieldId = await client.contractLengthFieldId(
+      CONTRACT_LENGTH_FIELD_NAME,
+    );
+  } catch {
+    warnings.push(
+      `Full contract value needs the GHL "${CONTRACT_LENGTH_FIELD_NAME}" field. Set GHL_CONTRACT_LENGTH_FIELD_ID or grant locations/customFields.readonly.`,
+    );
+  }
   let won: WonRecord[] = [];
   await source(
     "won ledger",
@@ -266,6 +285,7 @@ async function load(range: DateRange): Promise<SalesData> {
             value: Number(d.monetaryValue || 0),
             wonAt: d.lastStatusChangeAt,
             contactId: d.contactId,
+            contractMonths: contractMonths(d, contractFieldId),
           });
         else
           warnings.push(
@@ -273,6 +293,16 @@ async function load(range: DateRange): Promise<SalesData> {
           );
       }
       won = wonRecords();
+      const months = new Map(
+        deals.map((d) => [d.id, contractMonths(d, contractFieldId)]),
+      );
+      for (const record of won) {
+        const m = months.get(record.id);
+        if (m && m !== record.contractMonths) {
+          setWonContractMonths(record.id, m);
+          record.contractMonths = m;
+        }
+      }
       const contacts = new Map(deals.map((d) => [d.id, d.contactId]));
       for (const record of won) {
         const contactId = contacts.get(record.id);
@@ -308,6 +338,7 @@ async function load(range: DateRange): Promise<SalesData> {
     tasks: false, // Follow-ups sync independently through /api/sales/tasks.
   };
   return {
+    contractLengthField: Boolean(contractFieldId),
     funnel: reps.map((rep) =>
       buildRepFunnel({
         rep,

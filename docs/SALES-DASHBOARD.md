@@ -95,3 +95,11 @@ Activity tiles show call attempts, non-cancelled/non-deleted Discovery and Strat
 Missing calendar mappings, unavailable sources, missing contact links, zero starting contacts, and undated historical wins produce an unavailable rate with an explanation. Actual zero progression with a nonzero, complete denominator displays 0%. Historical wins with missing original dates do not produce a guessed period win total in the funnel. Verified ledger backfills restore coverage. Coaching cues use the actual 50/day, 15/month and two/month goals, with no invented industry conversion benchmarks. CSV export includes Strategy counts, progression percentages and starting-contact denominators.
 
 The won ledger gains a nullable `contactId` column through an additive migration. Existing owner, amount and won timestamp stay unchanged. Original contacts are attached from real opportunity records when available and retained after subsequent onboarding moves/deletions. The `/api/sales/won` workflow payload may optionally include `contactId`; historical workflows without it remain supported. Provide the original GHL contact ID in future deliveries/backfills to preserve Strategy → Win linkage.
+
+## Full contract value toggle
+
+The header toggle switches won value between **Opportunity value** (GHL monetary value, as before) and **Full contract** (opportunity value × the GHL opportunity custom field **Contract Length**, in months). It applies to the Won value KPI card, the winner board's Sales value ranking and spotlight, the team scorecard column, CSV export, and the win celebration banner. Monthly quota attainment always stays on opportunity value. Deals with no Contract Length count at their opportunity value and are flagged on the KPI card.
+
+Contract Length is stored as `contractMonths` on `sales_won_ledger`. Unlike sales credit, it is kept current on every scan, because the field can be filled in after the close. The won webhook also accepts an optional `contractMonths` number (1 to 120).
+
+To find the field, set `GHL_CONTRACT_LENGTH_FIELD_ID` to the custom field's ID, or give the Sales token the `locations/customFields.readonly` scope so it can look the field up by name. Without either, Full contract falls back to opportunity value and the dashboard shows a warning.

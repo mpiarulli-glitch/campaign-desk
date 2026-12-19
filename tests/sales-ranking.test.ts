@@ -18,6 +18,8 @@ function row(index: number, dials: number): SalesRow {
     openValue: 0,
     openCount: 0,
     wonValue: 0,
+    wonContractValue: 0,
+    wonMissingContract: 0,
     wonCount: 0,
     monthlyWon: 0,
     monthlyWonCount: 0,

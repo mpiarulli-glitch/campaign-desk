@@ -9,10 +9,10 @@ import {
   type SalesRow,
 } from "@/lib/sales/model";
 const metrics: { key: BoardMetric; label: string; unit: string }[] = [
+  { key: "wonValue", label: "Sales value", unit: "won opportunity value" },
   { key: "dials", label: "Calls", unit: "outbound calls" },
   { key: "booked", label: "Discoveries", unit: "scheduled Discoveries" },
   { key: "wonCount", label: "Wins", unit: "closed-won deals" },
-  { key: "wonValue", label: "Sales value", unit: "won opportunity value" },
 ];
 const money = (v: number) =>
   new Intl.NumberFormat("en-US", {
@@ -76,15 +76,21 @@ function Ring({
 export function WinnerBoard({
   data,
   rows,
+  fullContract = false,
 }: {
   data: SalesData;
   rows: SalesRow[];
+  fullContract?: boolean;
 }) {
-  const [metric, setMetric] = useState<BoardMetric>("dials"),
+  const [metric, setMetric] = useState<BoardMetric>("wonValue"),
     [selected, setSelected] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const ranked = rankedReps(rows, data.available, metric),
-    category = metrics.find((m) => m.key === metric)!;
+    base = metrics.find((m) => m.key === metric)!,
+    category =
+      metric === "wonValue" && fullContract
+        ? { ...base, unit: "full contract value" }
+        : base;
   const focus = rows.find((r) => r.rep.slug === selected);
   useEffect(() => {
     if (selected && !dialog.current?.open) dialog.current?.showModal();
@@ -352,7 +358,10 @@ export function WinnerBoard({
                 </strong>
               </div>
               <div>
-                <span>Won sales value · selected period</span>
+                <span>
+                  {fullContract ? "Won full contract value" : "Won sales value"}{" "}
+                  · selected period
+                </span>
                 <strong>
                   {data.available.opportunities && focus.rep.userId
                     ? money(focus.current.wonValue)

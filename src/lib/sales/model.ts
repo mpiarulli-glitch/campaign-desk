@@ -66,7 +66,26 @@ export type Deal = {
   lastStatusChangeAt?: string;
   lastStageChangeAt?: string;
   createdAt?: string;
+  customFields?: {
+    id: string;
+    fieldValue?: unknown;
+    fieldValueNumber?: number;
+    fieldValueString?: string;
+  }[];
 };
+// GHL opportunity custom field holding the contract length in months.
+export const CONTRACT_LENGTH_FIELD_NAME = "Contract Length";
+export function contractMonths(deal: Deal, fieldId: string | null) {
+  if (!fieldId) return null;
+  const f = deal.customFields?.find((c) => c.id === fieldId);
+  const raw = f?.fieldValueNumber ?? f?.fieldValue ?? f?.fieldValueString;
+  const months = typeof raw === "number" ? raw : Number(String(raw ?? "").trim());
+  return Number.isFinite(months) && months > 0 && months <= 120 ? months : null;
+}
+// Full contract value: opportunity value times contract length. Deals with no
+// Contract Length count at their opportunity value and are flagged as missing.
+export const fullContractValue = (value: number, months?: number | null) =>
+  months ? value * months : value;
 export type Call = {
   id: string;
   contactId?: string;
@@ -106,6 +125,8 @@ export type Metrics = {
   openValue: number;
   openCount: number;
   wonValue: number;
+  wonContractValue: number;
+  wonMissingContract: number;
   wonCount: number;
   monthlyWon: number;
   monthlyWonCount: number;
@@ -134,6 +155,7 @@ export type SalesData = {
     tasks: boolean;
   };
   warnings: string[];
+  contractLengthField: boolean;
   funnel?: import("./funnel").RepFunnel[];
 };
 export type DateRange = {
