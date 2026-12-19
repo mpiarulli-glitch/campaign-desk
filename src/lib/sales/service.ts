@@ -1,0 +1,296 @@
+import { SalesGhlClient } from "./client";
+import {
+  ROSTER,
+  answered,
+  inRange,
+  midnight,
+  pacificDay,
+  shiftDay,
+  type Appointment,
+  type Call,
+  type DateRange,
+  type Deal,
+  type Metrics,
+  type Rep,
+  type SalesData,
+} from "./model";
+import { recordWon, wonRecords, type WonRecord } from "./store";
+const cache = new Map<string, { expires: number; data: SalesData }>();
+const pending = new Map<string, Promise<SalesData>>();
+export function salesConfig() {
+  const config = JSON.parse(process.env.GHL_SALES_REPS_JSON || "{}") as Record<
+    string,
+    { userId?: string; calendarId?: string; quota?: number }
+  >;
+  for (const [key, v] of Object.entries(config)) {
+    if (
+      !ROSTER.some((r) => r.slug === key) ||
+      !v ||
+      (v.quota !== undefined && (!Number.isFinite(v.quota) || v.quota <= 0))
+    )
+      throw new Error("Invalid GHL_SALES_REPS_JSON configuration.");
+  }
+  return config;
+}
+export function repForCall(call: Call, reps: Rep[]) {
+  return reps.find(
+    (r) =>
+      (r.userId && r.userId === call.userId) ||
+      (!call.userId &&
+        call.from?.replace(/\D/g, "") === r.phone.replace(/\D/g, "")),
+  );
+}
+export function repForAppointment(a: Appointment, reps: Rep[]) {
+  return reps.find((r) => r.calendarId && r.calendarId === a.calendarId);
+}
+export function metrics(
+  rep: Rep,
+  calls: Call[],
+  appointments: Appointment[],
+  deals: Deal[],
+  won: WonRecord[],
+  start: string,
+  end: string,
+  range: DateRange,
+  now = new Date(),
+): Metrics {
+  const c = calls.filter(
+    (c) =>
+      c.direction === "outbound" &&
+      repForCall(c, [rep]) &&
+      inRange(c.dateAdded, start, end),
+  );
+  const a = appointments.filter(
+    (a) =>
+      rep.calendarId &&
+      a.calendarId === rep.calendarId &&
+      inRange(a.startTime, start, end) &&
+      !["cancelled", "canceled", "invalid"].includes(a.appointmentStatus),
+  );
+  const elapsed = a.filter(
+    (a) =>
+      Date.parse(a.startTime) < now.getTime() &&
+      ["showed", "noshow"].includes(a.appointmentStatus),
+  );
+  const open = deals.filter(
+    (d) => d.assignedTo === rep.userId && d.status === "open",
+  );
+  const wins = won.filter(
+    (d) => d.owner === rep.userId && inRange(d.wonAt, start, end),
+  );
+  return {
+    dials: c.length,
+    answers: c.filter(answered).length,
+    booked: rep.calendarId ? a.length : null,
+    shows: rep.calendarId
+      ? elapsed.filter((a) => a.appointmentStatus === "showed").length
+      : null,
+    elapsedMeetings: rep.calendarId ? elapsed.length : null,
+    openValue: open.reduce((s, d) => s + Number(d.monetaryValue || 0), 0),
+    openCount: open.length,
+    wonValue: wins.reduce((s, d) => s + d.value, 0),
+    wonCount: wins.length,
+    monthlyWon: won
+      .filter(
+        (d) =>
+          d.owner === rep.userId &&
+          inRange(d.wonAt, range.monthStart, range.monthEnd),
+      )
+      .reduce((s, d) => s + d.value, 0),
+  };
+}
+export async function salesDashboard(
+  range: DateRange,
+  force = false,
+): Promise<SalesData> {
+  const key = JSON.stringify(range);
+  const hit = cache.get(key);
+  if (!force && hit && hit.expires > Date.now()) return hit.data;
+  if (pending.has(key)) return pending.get(key)!;
+  const promise = load(range);
+  pending.set(key, promise);
+  try {
+    const data = await promise;
+    if (cache.size >= 16) cache.delete(cache.keys().next().value!);
+    cache.set(key, { expires: Date.now() + 90000, data });
+    return data;
+  } finally {
+    pending.delete(key);
+  }
+}
+async function load(range: DateRange): Promise<SalesData> {
+  const client = new SalesGhlClient();
+  const errors: SalesData["errors"] = [];
+  const warnings: string[] = [];
+  async function source<T>(name: string, fn: () => Promise<T>, fallback: T) {
+    try {
+      return await fn();
+    } catch (e) {
+      errors.push({
+        source: name,
+        message: e instanceof Error ? e.message : "Unable to sync source.",
+      });
+      return fallback;
+    }
+  }
+  const config = salesConfig();
+  const users = await source("users", () => client.users(), []);
+  const reps: Rep[] = ROSTER.map((r) => {
+    const matches = users.filter(
+      (u) =>
+        (u.name || `${u.firstName || ""} ${u.lastName || ""}`)
+          .trim()
+          .toLowerCase() === r.name.toLowerCase(),
+    );
+    const override = config[r.slug] || {};
+    const userId =
+      override.userId || (matches.length === 1 ? matches[0].id : null);
+    if (!userId)
+      warnings.push(`${r.name}: map a GHL user ID before attributing results.`);
+    return { ...r, ...override, userId };
+  });
+  const since = [range.previousStart, range.monthStart].sort()[0];
+  const upcomingEnd = midnight(shiftDay(pacificDay(new Date()), 4));
+  const calendarEnd = [range.end, upcomingEnd].sort().at(-1)!;
+  const [deals, pipelines, calls, appointments, tasks] = await Promise.all([
+    source("opportunities", () => client.opportunities(), []),
+    source("pipelines", () => client.pipelines(), []),
+    source("calls", () => client.calls(since), []),
+    source(
+      "appointments",
+      async () => {
+        const out: Appointment[] = [];
+        for (const r of reps.filter((r) => r.calendarId)) {
+          // GHL bounds calendar queries; read weekly windows and deduplicate boundary events.
+          for (
+            let day = pacificDay(new Date(range.previousStart));
+            midnight(day) < calendarEnd;
+            day = shiftDay(day, 7)
+          ) {
+            out.push(
+              ...(await client.appointments(
+                midnight(day),
+                [midnight(shiftDay(day, 7)), calendarEnd].sort()[0],
+                r.calendarId,
+              )),
+            );
+          }
+        }
+        return [...new Map(out.map((a) => [a.id, a])).values()];
+      },
+      [],
+    ),
+    source("tasks", () => client.tasks(), []),
+  ]);
+  let won: WonRecord[] = [];
+  await source(
+    "won ledger",
+    async () => {
+      for (const d of deals.filter((d) => d.status === "won")) {
+        if (
+          d.assignedTo &&
+          d.lastStatusChangeAt &&
+          Number.isFinite(Date.parse(d.lastStatusChangeAt))
+        )
+          recordWon({
+            id: d.id,
+            owner: d.assignedTo,
+            value: Number(d.monetaryValue || 0),
+            wonAt: d.lastStatusChangeAt,
+          });
+        else
+          warnings.push(
+            `Won opportunity ${d.id} needs original owner/won date; excluded from revenue.`,
+          );
+      }
+      won = wonRecords();
+      return true;
+    },
+    false,
+  );
+  const unassignedCalls = calls.filter(
+    (c) => c.direction === "outbound" && !repForCall(c, reps),
+  ).length;
+  if (unassignedCalls)
+    warnings.push(
+      `${unassignedCalls} outbound calls have no roster match and are excluded.`,
+    );
+  if (!reps.find((r) => r.slug === "chris")?.calendarId)
+    warnings.push(
+      "Chris: configure a Discovery calendar to include meeting metrics.",
+    );
+  warnings.push(
+    "Won credit is retained from the first observed win or authenticated workflow event. Backfill wins moved before this integration was enabled.",
+  );
+  const available = {
+    calls: !errors.some((e) => e.source === "calls"),
+    opportunities: !errors.some((e) =>
+      ["opportunities", "won ledger"].includes(e.source),
+    ),
+    appointments: !errors.some((e) => e.source === "appointments"),
+    tasks: !errors.some((e) => e.source === "tasks"),
+  };
+  return {
+    syncedAt: new Date().toISOString(),
+    range,
+    rows: reps.map((rep) => ({
+      rep,
+      current: metrics(
+        rep,
+        calls,
+        appointments,
+        deals,
+        won,
+        range.start,
+        range.end,
+        range,
+      ),
+      previous: metrics(
+        rep,
+        calls,
+        appointments,
+        deals,
+        won,
+        range.previousStart,
+        range.previousEnd,
+        range,
+      ),
+    })),
+    deals: deals.filter(
+      (d) => d.status === "open" && reps.some((r) => r.userId === d.assignedTo),
+    ),
+    pipelines,
+    appointments: appointments.filter(
+      (a) =>
+        a.appointmentStatus === "confirmed" &&
+        Date.parse(a.startTime) >= Date.now() &&
+        Date.parse(a.startTime) < Date.parse(upcomingEnd) &&
+        repForAppointment(a, reps),
+    ),
+    tasks: tasks.filter(
+      (t) => !t.completed && reps.some((r) => r.userId === t.assignedTo),
+    ),
+    daily: range.days.flatMap((day) =>
+      reps.map((rep) => {
+        const c = calls.filter(
+          (c) =>
+            c.direction === "outbound" &&
+            repForCall(c, reps)?.slug === rep.slug &&
+            pacificDay(new Date(c.dateAdded)) === day,
+        );
+        return {
+          day,
+          rep: rep.slug,
+          dials: c.length,
+          answers: c.filter(answered).length,
+        };
+      }),
+    ),
+    available,
+    errors,
+    warnings: [...new Set(warnings)],
+  };
+}
+export function invalidateSalesCache() {
+  cache.clear();
+}
