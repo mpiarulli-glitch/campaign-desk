@@ -32,6 +32,7 @@ test("won ledger preserves original attribution and is idempotent", async () => 
           value: 12500,
           wonAt: "2026-12-19T17:00:00Z",
           contactId: null,
+          contractMonths: null,
         },
       ],
     );
@@ -76,6 +77,7 @@ test("legacy won ledger gains contact linkage without changing original sales cr
         value: 120000,
         wonAt: "2026-12-19T17:00:00Z",
         contactId: "original-contact",
+        contractMonths: null,
       },
     ]);
   } finally {

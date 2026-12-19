@@ -2232,6 +2232,11 @@
   font-weight: 600;
   color: #33404f;
 }
+.win-contract {
+  font-size: 15px;
+  font-weight: 600;
+  color: #6b5320;
+}
 .win-banner small {
   font-size: 14px;
   color: #5b6675;
@@ -2257,4 +2262,26 @@
   .sales-celebrate-preview {
     display: none;
   }
+}
+
+.sales-contract-toggle {
+  display: inline-flex;
+  border: 1px solid var(--sales-line);
+  border-radius: 20px;
+  padding: 3px;
+  background: var(--surface);
+}
+.sales-contract-toggle button {
+  font-size: 11px;
+  border: 0;
+  border-radius: 16px;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--sales-muted);
+  cursor: pointer;
+}
+.sales-contract-toggle button[aria-pressed="true"] {
+  background: var(--sales-accent-wash);
+  color: var(--sales-teal);
+  font-weight: 600;
 }

@@ -5,6 +5,7 @@ export type WonRecord = {
   value: number;
   wonAt: string;
   contactId?: string | null;
+  contractMonths?: number | null;
 };
 function db() {
   const d = getDb();
@@ -19,6 +20,10 @@ function db() {
   // When Campaign Desk first learned about the win. Legacy rows stay NULL so they never replay as celebrations.
   if (!columns.some((c) => c.name === "recordedAt"))
     d.exec("ALTER TABLE sales_won_ledger ADD COLUMN recordedAt TEXT");
+  // Contract length in months, read from GHL. Unlike sales credit, this may be
+  // filled in or corrected after the close, so scans keep it current.
+  if (!columns.some((c) => c.name === "contractMonths"))
+    d.exec("ALTER TABLE sales_won_ledger ADD COLUMN contractMonths REAL");
   return d;
 }
 // Immutable original owner/date; pipeline moves and owner reassignment cannot erase sales credit.
@@ -26,16 +31,29 @@ function db() {
 export function recordWon(row: WonRecord, recordedAt = new Date().toISOString()) {
   const result = db()
     .prepare(
-      "INSERT OR IGNORE INTO sales_won_ledger (id,owner,value,wonAt,contactId,recordedAt) VALUES (@id,@owner,@value,@wonAt,@contactId,@recordedAt)",
+      "INSERT OR IGNORE INTO sales_won_ledger (id,owner,value,wonAt,contactId,recordedAt,contractMonths) VALUES (@id,@owner,@value,@wonAt,@contactId,@recordedAt,@contractMonths)",
     )
-    .run({ ...row, contactId: row.contactId || null, recordedAt });
+    .run({
+      ...row,
+      contactId: row.contactId || null,
+      recordedAt,
+      contractMonths: row.contractMonths || null,
+    });
   if (row.contactId) attachWonContact(row.id, row.contactId);
+  if (row.contractMonths) setWonContractMonths(row.id, row.contractMonths);
   return result.changes > 0;
 }
 export function wonRecords() {
   return db()
-    .prepare("SELECT id,owner,value,wonAt,contactId FROM sales_won_ledger")
+    .prepare(
+      "SELECT id,owner,value,wonAt,contactId,contractMonths FROM sales_won_ledger",
+    )
     .all() as WonRecord[];
+}
+export function setWonContractMonths(id: string, months: number) {
+  db()
+    .prepare("UPDATE sales_won_ledger SET contractMonths=? WHERE id=?")
+    .run(months, id);
 }
 export type CelebrationWin = Omit<WonRecord, "contactId"> & {
   recordedAt: string;
@@ -50,7 +68,7 @@ export function celebrationWins(
   const wonAfter = new Date(now.getTime() - freshForMs).toISOString();
   return db()
     .prepare(
-      "SELECT id,owner,value,wonAt,recordedAt FROM sales_won_ledger WHERE recordedAt > ? AND wonAt >= ? ORDER BY recordedAt LIMIT 20",
+      "SELECT id,owner,value,wonAt,recordedAt,contractMonths FROM sales_won_ledger WHERE recordedAt > ? AND wonAt >= ? ORDER BY recordedAt LIMIT 20",
     )
     .all(since, wonAfter) as CelebrationWin[];
 }

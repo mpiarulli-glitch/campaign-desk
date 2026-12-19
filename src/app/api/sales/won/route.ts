@@ -23,7 +23,13 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
-  const { locationId, id, owner, value, wonAt, contactId } = body || {};
+  const { locationId, id, owner, value, wonAt, contactId, contractMonths } =
+    body || {};
+  // Optional: the GHL "Contract Length" field in months. Blank sends are ignored.
+  const months =
+    contractMonths === undefined || contractMonths === null || contractMonths === ""
+      ? null
+      : Number(contractMonths);
   if (
     locationId !== LOCATION_ID ||
     typeof id !== "string" ||
@@ -39,7 +45,8 @@ export async function POST(request: NextRequest) {
     !Number.isFinite(Date.parse(wonAt)) ||
     Date.parse(wonAt) > Date.now() ||
     (contactId !== undefined &&
-      (typeof contactId !== "string" || !contactId || contactId.length > 100))
+      (typeof contactId !== "string" || !contactId || contactId.length > 100)) ||
+    (months !== null && !(Number.isFinite(months) && months > 0 && months <= 120))
   )
     return NextResponse.json({ error: "Invalid won event" }, { status: 400 });
   recordWon({
@@ -48,6 +55,7 @@ export async function POST(request: NextRequest) {
     value,
     wonAt: new Date(wonAt).toISOString(),
     contactId,
+    contractMonths: months,
   });
   invalidateSalesCache();
   return NextResponse.json({ ok: true });

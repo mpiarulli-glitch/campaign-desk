@@ -2,8 +2,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SalesRow } from "@/lib/sales/model";
 
-type Win = { id: string; owner: string; value: number; wonAt: string };
-type Shown = { key: string; name: string; value: number; preview: boolean };
+type Win = {
+  id: string;
+  owner: string;
+  value: number;
+  wonAt: string;
+  contractMonths?: number | null;
+};
+type Shown = {
+  key: string;
+  name: string;
+  value: number;
+  months: number | null;
+  preview: boolean;
+};
 
 const POLL_MS = 15_000;
 const SHOW_MS = 7_000;
@@ -131,10 +143,12 @@ export function WinCelebration({
   rows,
   onWin,
   previewSignal,
+  fullContract,
 }: {
   rows: SalesRow[];
   onWin: () => void;
   previewSignal: number;
+  fullContract: boolean;
 }) {
   const [queue, setQueue] = useState<Shown[]>([]);
   const [until, setUntil] = useState(0);
@@ -180,6 +194,7 @@ export function WinCelebration({
                   key: w.id,
                   name: names.current.get(w.owner) || "The team",
                   value: w.value,
+                  months: w.contractMonths || null,
                   preview: false,
                 })),
               ]);
@@ -207,7 +222,8 @@ export function WinCelebration({
       {
         key: `preview-${previewSignal}`,
         name: leader?.rep.name || "The team",
-        value: 0,
+        value: 3000,
+        months: 12,
         preview: true,
       },
     ]);
@@ -241,7 +257,24 @@ export function WinCelebration({
         </span>
         <strong>{current.name}</strong>
         <span className="win-line">just closed a deal!</span>
-        {current.value > 0 && <em>{money(current.value)}</em>}
+        {current.value > 0 && (
+          <>
+            <em>
+              {money(
+                fullContract && current.months
+                  ? current.value * current.months
+                  : current.value,
+              )}
+            </em>
+            {current.months && (
+              <span className="win-contract">
+                {fullContract
+                  ? `Full contract · ${money(current.value)} × ${current.months} months`
+                  : `${money(current.value * current.months)} full contract over ${current.months} months`}
+              </span>
+            )}
+          </>
+        )}
         <small>One step closer to $10M. Click anywhere to keep going.</small>
       </div>
     </div>

@@ -63,6 +63,20 @@ export class SalesGhlClient {
       }>("/users/", { locationId: LOCATION_ID })
     ).users;
   }
+  // Field ID for "Contract Length". GHL_CONTRACT_LENGTH_FIELD_ID wins; otherwise it is
+  // looked up by name, which needs the locations/customFields.readonly scope.
+  async contractLengthFieldId(name: string) {
+    const configured = process.env.GHL_CONTRACT_LENGTH_FIELD_ID?.trim();
+    if (configured) return configured;
+    const r = await this.get<{
+      customFields?: { id: string; name?: string; model?: string }[];
+    }>(`/locations/${LOCATION_ID}/customFields`, { model: "opportunity" });
+    const match = (r.customFields || []).find(
+      (f) => f.name?.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (!match) throw new Error(`No opportunity custom field named ${name}.`);
+    return match.id;
+  }
   async pipelines() {
     return (
       await this.get<{ pipelines: Pipeline[] }>("/opportunities/pipelines", {
