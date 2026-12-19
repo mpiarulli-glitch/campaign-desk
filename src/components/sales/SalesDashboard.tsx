@@ -8,6 +8,7 @@ import {
   type SalesRow,
 } from "@/lib/sales/model";
 import "./sales.css";
+import { RepGoals } from "./RepGoals";
 import { SalesConnection } from "./SalesConnection";
 const money = (v: number) =>
   new Intl.NumberFormat("en-US", {
@@ -35,8 +36,8 @@ const tooltips: Record<string, string> = {
     "Non-cancelled Discovery appointments scheduled in this period. Show rate = showed / (showed + noshow) for past meetings with a recorded outcome.",
   "Open pipeline":
     "Current open opportunity value across all pipelines for the selected owners. A live snapshot, independent of date range; historical deltas unavailable.",
-  "Closed-won revenue":
-    "Opportunity value at the first observed win, credited to the original owner and won date across all pipelines. Retained after onboarding moves; not cash collected.",
+  "Won opportunity value":
+    "GHL opportunity monetary value as entered, retained at the first observed win and credited to the original sales owner. This is not recognized revenue or a calculated 12-month contract value.",
 };
 function Help({ label, text }: { label: string; text?: string }) {
   return (
@@ -79,6 +80,8 @@ function sum(rows: SalesRow[], key: "current" | "previous") {
       wonValue: 0,
       wonCount: 0,
       monthlyWon: 0,
+      monthlyWonCount: 0,
+      monthlyBooked: 0,
     } as Metrics,
   );
 }
@@ -188,10 +191,16 @@ export function SalesDashboard() {
       "Answer %",
       "Discovery booked",
       "Open pipeline USD",
-      "Won revenue USD",
-      "Monthly quota USD",
+      "Won sales value USD",
+      "Monthly sales quota USD",
       "Month to date won USD",
-      "Monthly quota %",
+      "Monthly sales quota %",
+      "Daily call target",
+      "Days with 50 calls in selected period",
+      "Monthly Discovery meetings",
+      "Monthly Discovery target",
+      "Month to date won deals",
+      "Monthly won deal target",
     ];
     const cells = rows.map((r) => [
       r.rep.name,
@@ -208,6 +217,17 @@ export function SalesDashboard() {
       available?.opportunities && r.rep.userId
         ? ((r.current.monthlyWon / r.rep.quota) * 100).toFixed(1)
         : null,
+      50,
+      available?.calls && r.rep.userId
+        ? (data?.daily.filter((d) => d.rep === r.rep.slug && d.dials >= 50)
+            .length ?? 0)
+        : null,
+      available?.appointments ? r.current.monthlyBooked : null,
+      15,
+      available?.opportunities && r.rep.userId
+        ? r.current.monthlyWonCount
+        : null,
+      2,
     ]);
     const url = URL.createObjectURL(
       new Blob(
@@ -256,7 +276,7 @@ export function SalesDashboard() {
       key: "openValue" as const,
     },
     {
-      label: "Closed-won revenue",
+      label: "Won opportunity value",
       value: money(current.wonValue),
       detail: `${num(current.wonCount)} won deals`,
       ok: available?.opportunities && mapped,
@@ -440,6 +460,7 @@ export function SalesDashboard() {
               </article>
             ))}
           </section>
+          <RepGoals data={data} rows={rows} />
           <section className="sales-panel">
             <div className="sales-section-head">
               <div>
@@ -461,8 +482,8 @@ export function SalesDashboard() {
                       "Answer %",
                       "Booked",
                       "Open pipeline",
-                      "Won revenue",
-                      "Monthly quota",
+                      "Won sales value",
+                      "Monthly sales quota",
                     ].map((h, i) => (
                       <th key={h}>
                         {h}{" "}
@@ -481,7 +502,7 @@ export function SalesDashboard() {
                                   : i === 5
                                     ? tooltips["Open pipeline"]
                                     : i === 6
-                                      ? tooltips["Closed-won revenue"]
+                                      ? tooltips["Won opportunity value"]
                                       : "Current Pacific month won revenue divided by configured monthly quota. Independent of reporting range."
                             }
                           />

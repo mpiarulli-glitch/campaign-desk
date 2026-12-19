@@ -165,3 +165,88 @@ test("GHL pagination fails closed on a stuck cursor and sends no token to URLs",
     globalThis.fetch = original;
   }
 });
+test("monthly deal and Discovery KPIs use the current Pacific month independent of selected dates", () => {
+  const range = dateRange(
+    "Today",
+    null,
+    null,
+    new Date("2026-12-19T20:00:00Z"),
+  );
+  const appointments = [
+    {
+      id: "past",
+      calendarId: rep.calendarId,
+      title: "Discovery",
+      startTime: "2026-12-03T18:00:00Z",
+      appointmentStatus: "showed",
+    },
+    {
+      id: "future",
+      calendarId: rep.calendarId,
+      title: "Discovery",
+      startTime: "2026-12-29T18:00:00Z",
+      appointmentStatus: "confirmed",
+    },
+    {
+      id: "cancelled",
+      calendarId: rep.calendarId,
+      title: "Discovery",
+      startTime: "2026-12-12T18:00:00Z",
+      appointmentStatus: "cancelled",
+    },
+    {
+      id: "next-month",
+      calendarId: rep.calendarId,
+      title: "Discovery",
+      startTime: "2027-01-01T08:00:00Z",
+      appointmentStatus: "confirmed",
+    },
+  ];
+  const wins = [
+    {
+      id: "one",
+      owner: rep.userId!,
+      value: 120000,
+      wonAt: "2026-12-03T18:00:00Z",
+    },
+    {
+      id: "two",
+      owner: rep.userId!,
+      value: 120000,
+      wonAt: "2026-12-18T18:00:00Z",
+    },
+    {
+      id: "nov",
+      owner: rep.userId!,
+      value: 120000,
+      wonAt: "2026-11-30T18:00:00Z",
+    },
+  ];
+  const m = metrics(
+    rep,
+    [],
+    appointments,
+    [],
+    wins,
+    range.start,
+    range.end,
+    range,
+  );
+  assert.equal(m.booked, 0);
+  assert.equal(m.monthlyBooked, 2);
+  assert.equal(m.wonCount, 0);
+  assert.equal(m.monthlyWonCount, 2);
+  assert.equal(
+    metrics(
+      { ...rep, calendarId: "" },
+      [],
+      appointments,
+      [],
+      wins,
+      range.start,
+      range.end,
+      range,
+    ).monthlyBooked,
+    null,
+  );
+});

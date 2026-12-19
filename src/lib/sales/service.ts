@@ -43,6 +43,12 @@ export function repForCall(call: Call, reps: Rep[]) {
 export function repForAppointment(a: Appointment, reps: Rep[]) {
   return reps.find((r) => r.calendarId && r.calendarId === a.calendarId);
 }
+export function monthlyMeetingEnd(start: string) {
+  const day = pacificDay(new Date(start));
+  const next = new Date(day + "T12:00:00Z");
+  next.setUTCMonth(next.getUTCMonth() + 1);
+  return midnight(next.toISOString().slice(0, 10));
+}
 export function metrics(
   rep: Rep,
   calls: Call[],
@@ -90,6 +96,23 @@ export function metrics(
     openCount: open.length,
     wonValue: wins.reduce((s, d) => s + d.value, 0),
     wonCount: wins.length,
+    monthlyWonCount: won.filter(
+      (d) =>
+        d.owner === rep.userId &&
+        inRange(d.wonAt, range.monthStart, range.monthEnd),
+    ).length,
+    monthlyBooked: rep.calendarId
+      ? appointments.filter(
+          (a) =>
+            a.calendarId === rep.calendarId &&
+            inRange(
+              a.startTime,
+              range.monthStart,
+              monthlyMeetingEnd(range.monthStart),
+            ) &&
+            !["cancelled", "canceled", "invalid"].includes(a.appointmentStatus),
+        ).length
+      : null,
     monthlyWon: won
       .filter(
         (d) =>
@@ -151,7 +174,8 @@ async function load(range: DateRange): Promise<SalesData> {
   });
   const since = [range.previousStart, range.monthStart].sort()[0];
   const upcomingEnd = midnight(shiftDay(pacificDay(new Date()), 4));
-  const calendarEnd = [range.end, upcomingEnd].sort().at(-1)!;
+  const meetingMonthEnd = monthlyMeetingEnd(range.monthStart);
+  const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
   const [deals, pipelines, calls, appointments, tasks] = await Promise.all([
     source("opportunities", () => client.opportunities(), []),
     source("pipelines", () => client.pipelines(), []),
@@ -163,7 +187,9 @@ async function load(range: DateRange): Promise<SalesData> {
         for (const r of reps.filter((r) => r.calendarId)) {
           // GHL bounds calendar queries; read weekly windows and deduplicate boundary events.
           for (
-            let day = pacificDay(new Date(range.previousStart));
+            let day = pacificDay(
+              new Date([range.previousStart, range.monthStart].sort()[0]),
+            );
             midnight(day) < calendarEnd;
             day = shiftDay(day, 7)
           ) {

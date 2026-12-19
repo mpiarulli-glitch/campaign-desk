@@ -1,3 +1,9 @@
+export const REP_KPI_TARGETS = {
+  dailyCalls: 50,
+  monthlyDiscoveries: 15,
+  monthlyWonDeals: 2,
+};
+export const COMPANY_ANNUAL_REVENUE_TARGET = 10_000_000;
 export const LOCATION_ID = "0GKlxMiOTyF1FJ3vPBfo";
 export const TIME_ZONE = "America/Los_Angeles";
 export const ROSTER = [
@@ -94,6 +100,8 @@ export type Metrics = {
   wonValue: number;
   wonCount: number;
   monthlyWon: number;
+  monthlyWonCount: number;
+  monthlyBooked: number | null;
 };
 export type SalesRow = { rep: Rep; current: Metrics; previous: Metrics };
 export type Pipeline = {
