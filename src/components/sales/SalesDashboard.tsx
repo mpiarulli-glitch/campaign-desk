@@ -9,6 +9,7 @@ import {
   type Task,
 } from "@/lib/sales/model";
 import "./sales.css";
+import { FunnelScorecards } from "./FunnelScorecards";
 import { WinnerBoard } from "./WinnerBoard";
 import { RepGoals } from "./RepGoals";
 import { SalesConnection } from "./SalesConnection";
@@ -101,6 +102,9 @@ export function SalesDashboard() {
   const [data, setData] = useState<SalesData | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
+  const [performanceView, setPerformanceView] = useState<"funnel" | "goals">(
+    "funnel",
+  );
   const [retry, setRetry] = useState(0);
   const [queue, setQueue] = useState<{
     tasks: Task[];
@@ -230,6 +234,13 @@ export function SalesDashboard() {
       "Monthly Discovery target",
       "Month to date won deals",
       "Monthly won deal target",
+      "Strategy/Proposal meetings scheduled in selected period",
+      "Call to Discovery matched-contact progression percent",
+      "Call to Discovery starting contacts",
+      "Discovery to Strategy matched-contact progression percent",
+      "Discovery to Strategy starting contacts",
+      "Strategy to Win matched-contact progression percent",
+      "Strategy to Win starting contacts",
     ];
     const cells = rows.map((r) => [
       r.rep.name,
@@ -257,6 +268,20 @@ export function SalesDashboard() {
         ? r.current.monthlyWonCount
         : null,
       2,
+      data?.funnel?.find((f) => f.slug === r.rep.slug)?.strategyMeetings ??
+        null,
+      data?.funnel?.find((f) => f.slug === r.rep.slug)?.rates.callToDiscovery
+        .percent ?? null,
+      data?.funnel?.find((f) => f.slug === r.rep.slug)?.rates.callToDiscovery
+        .from ?? null,
+      data?.funnel?.find((f) => f.slug === r.rep.slug)?.rates
+        .discoveryToStrategy.percent ?? null,
+      data?.funnel?.find((f) => f.slug === r.rep.slug)?.rates
+        .discoveryToStrategy.from ?? null,
+      data?.funnel?.find((f) => f.slug === r.rep.slug)?.rates.strategyToWin
+        .percent ?? null,
+      data?.funnel?.find((f) => f.slug === r.rep.slug)?.rates.strategyToWin
+        .from ?? null,
     ]);
     const url = URL.createObjectURL(
       new Blob(
@@ -319,16 +344,26 @@ export function SalesDashboard() {
           <div className="sales-eyebrow">
             <span /> MARKETING EMPIRE GROUP
           </div>
-          <h1>
-            Road to $10M<span>MEG SALES</span>
-          </h1>
+          <h1>Road To $10M</h1>
           <p>
             One team. Bigger ambitions. Every conversation moves us forward.
           </p>
         </div>
-        <div className="sales-live">GHL · Pacific Time</div>
+        <div className="sales-heading-actions">
+          <div className="sales-live">Pacific Time</div>
+          <details className="sales-connection-settings">
+            <summary
+              aria-label="GHL connection settings"
+              title="Connection settings"
+            >
+              ⚙
+            </summary>
+            <div className="sales-connection-popover">
+              <SalesConnection onConnected={() => setRetry((n) => n + 1)} />
+            </div>
+          </details>
+        </div>
       </header>
-      <SalesConnection onConnected={() => setRetry((n) => n + 1)} />
       <section className="sales-controls" aria-label="Dashboard filters">
         <div className="sales-filter">
           <label htmlFor="sales-range">Reporting period</label>
@@ -492,7 +527,34 @@ export function SalesDashboard() {
               </article>
             ))}
           </section>
-          <RepGoals data={data} rows={rows} />
+          <div className="sales-performance-toolbar">
+            <div>
+              <h2>Rep performance</h2>
+              <p>See the progress. Coach the next step.</p>
+            </div>
+            <div
+              className="arena-metric-switch"
+              aria-label="Rep scorecard view"
+            >
+              <button
+                aria-pressed={performanceView === "funnel"}
+                onClick={() => setPerformanceView("funnel")}
+              >
+                Funnel
+              </button>
+              <button
+                aria-pressed={performanceView === "goals"}
+                onClick={() => setPerformanceView("goals")}
+              >
+                Goals
+              </button>
+            </div>
+          </div>
+          {performanceView === "funnel" ? (
+            <FunnelScorecards data={data} rows={rows} />
+          ) : (
+            <RepGoals data={data} rows={rows} />
+          )}
           <details className="sales-full-scorecard">
             <summary>
               Explore the full team scorecard{" "}

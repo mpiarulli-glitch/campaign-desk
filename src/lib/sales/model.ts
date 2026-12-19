@@ -9,6 +9,7 @@ export const TIME_ZONE = "America/Los_Angeles";
 export const ROSTER = [
   {
     slug: "luis",
+    strategyCalendarIds: ["X2dYzb2WJca1k7I2butJ"],
     name: "Luis Gomez",
     role: "Head of Sales",
     calendarId: "zZI1RmGfXrEG4sQLETVg",
@@ -17,6 +18,7 @@ export const ROSTER = [
   },
   {
     slug: "jaycob",
+    strategyCalendarIds: ["f84Y0DDFsOgFL2HO6g2j"],
     name: "Jaycob Forrest",
     role: "Sales",
     calendarId: "5EXxu6vanrFv2ewh4fjY",
@@ -25,6 +27,7 @@ export const ROSTER = [
   },
   {
     slug: "lauren",
+    strategyCalendarIds: ["vPFCpxRpjm8HhdZSDrOZ"],
     name: "Lauren York",
     role: "Sales",
     calendarId: "EspGLZF719P7K7FzVh8P",
@@ -33,6 +36,7 @@ export const ROSTER = [
   },
   {
     slug: "jason",
+    strategyCalendarIds: ["Ed8t7uV62ucKt38QIR39", "vo3vs7nvp9wLL5z7A9of"],
     name: "Jason Lucaci",
     role: "Sales",
     calendarId: "iRIMEt75Mh6YZjEjh5I1",
@@ -41,6 +45,7 @@ export const ROSTER = [
   },
   {
     slug: "chris",
+    strategyCalendarIds: ["U4SNaK9wX1JN902fnyOF"],
     name: "Chris Evans",
     role: "Sales",
     calendarId: "",
@@ -59,10 +64,12 @@ export type Deal = {
   monetaryValue: number;
   status: string;
   lastStatusChangeAt?: string;
+  lastStageChangeAt?: string;
   createdAt?: string;
 };
 export type Call = {
   id: string;
+  contactId?: string;
   dateAdded: string;
   userId?: string;
   direction: string;
@@ -79,6 +86,7 @@ export type Appointment = {
   title: string;
   startTime: string;
   appointmentStatus: string;
+  deleted?: boolean;
   contactId?: string;
 };
 export type Task = {
@@ -126,6 +134,7 @@ export type SalesData = {
     tasks: boolean;
   };
   warnings: string[];
+  funnel?: import("./funnel").RepFunnel[];
 };
 export type DateRange = {
   start: string;
@@ -229,4 +238,13 @@ export function csvCell(value: string | number | null) {
   let s = String(value ?? "");
   if (/^[=+@\-\t\r]/.test(s)) s = "'" + s;
   return '"' + s.replaceAll('"', '""') + '"';
+}
+
+export function repForCall(call: Call, reps: Rep[]) {
+  return reps.find(
+    (r) =>
+      (r.userId && r.userId === call.userId) ||
+      (!call.userId &&
+        call.from?.replace(/\D/g, "") === r.phone.replace(/\D/g, "")),
+  );
 }

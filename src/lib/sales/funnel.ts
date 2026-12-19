@@ -1,0 +1,238 @@
+import {
+  inRange,
+  REP_KPI_TARGETS,
+  type Rep,
+  type Call,
+  type Appointment,
+  type DateRange,
+  type Deal,
+} from "./model";
+import type { WonRecord } from "./store";
+import { repForCall } from "./model";
+export type FunnelRate = {
+  from: number | null;
+  progressed: number | null;
+  percent: number | null;
+  reason: string | null;
+};
+export type RepFunnel = {
+  slug: string;
+  strategyMeetings: number | null;
+  wins: number | null;
+  rates: {
+    callToDiscovery: FunnelRate;
+    discoveryToStrategy: FunnelRate;
+    strategyToWin: FunnelRate;
+  };
+  coverage: string[];
+};
+type Input = {
+  rep: Rep;
+  calls: Call[];
+  discoveries: Appointment[];
+  strategies: Appointment[];
+  won: WonRecord[];
+  deals: Deal[];
+  range: DateRange;
+  available: {
+    calls: boolean;
+    discoveries: boolean;
+    strategies: boolean;
+    wins: boolean;
+  };
+  now?: Date;
+};
+const cancelled = (a: Appointment) =>
+  a.deleted === true ||
+  ["cancelled", "canceled", "invalid"].includes(a.appointmentStatus);
+function firstByContact(rows: { contactId?: string | null; time: string }[]) {
+  const map = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.contactId) continue;
+    const time = Date.parse(row.time);
+    if (!Number.isFinite(time)) continue;
+    map.set(row.contactId, Math.min(map.get(row.contactId) ?? Infinity, time));
+  }
+  return map;
+}
+function progression(
+  from: Map<string, number>,
+  to: { contactId?: string | null; time: string }[],
+  reason: string | null,
+): FunnelRate {
+  if (reason) return { from: null, progressed: null, percent: null, reason };
+  const advanced = new Set(
+    to
+      .filter(
+        (row) =>
+          row.contactId &&
+          from.has(row.contactId) &&
+          Date.parse(row.time) >= from.get(row.contactId)!,
+      )
+      .map((row) => row.contactId),
+  );
+  return {
+    from: from.size,
+    progressed: advanced.size,
+    percent: from.size ? (advanced.size / from.size) * 100 : null,
+    reason: from.size ? null : "No starting contacts in this period.",
+  };
+}
+export function buildRepFunnel({
+  rep,
+  calls,
+  discoveries,
+  strategies,
+  won,
+  deals,
+  range,
+  available,
+  now = new Date(),
+}: Input): RepFunnel {
+  const periodCalls = calls.filter(
+    (c) =>
+      c.direction === "outbound" &&
+      repForCall(c, [rep]) &&
+      inRange(c.dateAdded, range.start, range.end),
+  );
+  const periodDiscoveries = discoveries.filter(
+    (a) =>
+      a.calendarId === rep.calendarId &&
+      !cancelled(a) &&
+      inRange(a.startTime, range.start, range.end),
+  );
+  const periodStrategies = strategies.filter(
+    (a) =>
+      rep.strategyCalendarIds.includes(a.calendarId) &&
+      !cancelled(a) &&
+      inRange(a.startTime, range.start, range.end),
+  );
+  // Rates compare distinct contacts with past scheduled meeting times, not attempts or unrelated totals.
+  const pastDiscoveries = periodDiscoveries.filter(
+    (a) => Date.parse(a.startTime) <= now.getTime(),
+  );
+  const pastStrategies = periodStrategies.filter(
+    (a) => Date.parse(a.startTime) <= now.getTime(),
+  );
+  const wins = won.filter(
+    (w) => w.owner === rep.userId && inRange(w.wonAt, range.start, range.end),
+  );
+  const callsReason =
+    !available.calls || !rep.userId
+      ? "Call data or owner mapping unavailable."
+      : periodCalls.some((c) => !c.contactId)
+        ? "Some calls have no contact link."
+        : null;
+  const discoveryReason =
+    !available.discoveries || !rep.calendarId
+      ? "Discovery calendar or data unavailable."
+      : pastDiscoveries.some((a) => !a.contactId)
+        ? "Some Discovery meetings have no contact link."
+        : null;
+  const strategyReason =
+    !available.strategies || !rep.strategyCalendarIds.length
+      ? "Strategy calendar or data unavailable."
+      : pastStrategies.some((a) => !a.contactId)
+        ? "Some Strategy meetings have no contact link."
+        : null;
+  const undatedWins = deals.some(
+    (d) =>
+      d.status === "won" &&
+      d.assignedTo === rep.userId &&
+      (!d.lastStatusChangeAt ||
+        !Number.isFinite(Date.parse(d.lastStatusChangeAt))) &&
+      !won.some((w) => w.id === d.id && Number.isFinite(Date.parse(w.wonAt))),
+  );
+  const winsReason =
+    !available.wins || !rep.userId
+      ? "Won-deal data or owner mapping unavailable."
+      : undatedWins
+        ? "Historical wins need original won-date backfill."
+        : wins.some((w) => !w.contactId)
+          ? "Some wins need their original GHL contact link."
+          : null;
+  const callContacts = firstByContact(
+    periodCalls.map((c) => ({ contactId: c.contactId, time: c.dateAdded })),
+  );
+  const discoveryContacts = firstByContact(
+    pastDiscoveries.map((a) => ({ contactId: a.contactId, time: a.startTime })),
+  );
+  const strategyContacts = firstByContact(
+    pastStrategies.map((a) => ({ contactId: a.contactId, time: a.startTime })),
+  );
+  return {
+    slug: rep.slug,
+    strategyMeetings:
+      available.strategies && rep.strategyCalendarIds.length
+        ? periodStrategies.length
+        : null,
+    wins: !available.wins || !rep.userId || undatedWins ? null : wins.length,
+    rates: {
+      callToDiscovery: progression(
+        callContacts,
+        pastDiscoveries.map((a) => ({
+          contactId: a.contactId,
+          time: a.startTime,
+        })),
+        callsReason || discoveryReason,
+      ),
+      discoveryToStrategy: progression(
+        discoveryContacts,
+        pastStrategies.map((a) => ({
+          contactId: a.contactId,
+          time: a.startTime,
+        })),
+        discoveryReason || strategyReason,
+      ),
+      strategyToWin: progression(
+        strategyContacts,
+        wins.map((w) => ({ contactId: w.contactId, time: w.wonAt })),
+        strategyReason || winsReason,
+      ),
+    },
+    coverage: [
+      ...new Set(
+        [callsReason, discoveryReason, strategyReason, winsReason].filter(
+          (x): x is string => !!x,
+        ),
+      ),
+    ],
+  };
+}
+export function funnelCoaching({
+  dials,
+  monthlyDiscovery,
+  monthlyWins,
+  days,
+}: {
+  dials: number | null;
+  monthlyDiscovery: number | null;
+  monthlyWins: number | null;
+  days: number;
+}) {
+  const cues: string[] = [];
+  if (dials === null && monthlyDiscovery === null && monthlyWins === null)
+    return ["Complete the missing source mappings to enable coaching cues."];
+  if (dials !== null && dials < REP_KPI_TARGETS.dailyCalls * days)
+    cues.push(
+      `${REP_KPI_TARGETS.dailyCalls * days - dials} calls short of the selected period’s daily targets.`,
+    );
+  if (
+    monthlyDiscovery !== null &&
+    monthlyDiscovery < REP_KPI_TARGETS.monthlyDiscoveries
+  )
+    cues.push(
+      `Book ${REP_KPI_TARGETS.monthlyDiscoveries - monthlyDiscovery} more Discoveries to reach this month’s meeting goal.`,
+    );
+  if (monthlyWins !== null && monthlyWins < REP_KPI_TARGETS.monthlyWonDeals)
+    cues.push(
+      `${REP_KPI_TARGETS.monthlyWonDeals - monthlyWins} more closed-won deals to reach this month’s goal.`,
+    );
+  return cues.length
+    ? cues
+    : [
+        dials === null || monthlyDiscovery === null || monthlyWins === null
+          ? "Available targets are met. Review the missing data coverage."
+          : "Activity targets are met. Keep the next steps moving.",
+      ];
+}
