@@ -7,6 +7,7 @@ import {
   answered,
   contractMonths,
   fullContractValue,
+  yearToDate,
   repForCall,
   inRange,
   midnight,
@@ -339,6 +340,7 @@ async function load(range: DateRange): Promise<SalesData> {
   };
   return {
     contractLengthField: Boolean(contractFieldId),
+    yearToDate: available.opportunities ? yearToDate(won) : null,
     funnel: reps.map((rep) =>
       buildRepFunnel({
         rep,
