@@ -1,0 +1,826 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import {
+  csvCell,
+  TIME_ZONE,
+  type Metrics,
+  type SalesData,
+  type SalesRow,
+} from "@/lib/sales/model";
+import "./sales.css";
+import { SalesConnection } from "./SalesConnection";
+const money = (v: number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(v);
+const num = (v: number) => v.toLocaleString();
+const rate = (a: number, b: number) =>
+  b ? `${((a / b) * 100).toFixed(1)}%` : "—";
+const date = (s: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: TIME_ZONE,
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(s));
+const tooltips: Record<string, string> = {
+  "Outbound dials":
+    "Outbound GHL call messages attributed by message user ID; sender phone is used only when user ID is absent. Includes all outbound sources.",
+  "Answered calls":
+    "Outbound calls with GHL call status answered, connected or completed. This indicates a connected call, not a verified human conversation.",
+  "Discovery meetings":
+    "Non-cancelled Discovery appointments scheduled in this period. Show rate = showed / (showed + noshow) for past meetings with a recorded outcome.",
+  "Open pipeline":
+    "Current open opportunity value across all pipelines for the selected owners. A live snapshot, independent of date range; historical deltas unavailable.",
+  "Closed-won revenue":
+    "Opportunity value at the first observed win, credited to the original owner and won date across all pipelines. Retained after onboarding moves; not cash collected.",
+};
+function Help({ label, text }: { label: string; text?: string }) {
+  return (
+    <span
+      className="sales-help"
+      tabIndex={0}
+      aria-label={text || tooltips[label]}
+    >
+      ⓘ<span role="tooltip">{text || tooltips[label]}</span>
+    </span>
+  );
+}
+function Delta({ current, previous }: { current: number; previous: number }) {
+  return (
+    <span className={`sales-delta ${current < previous ? "down" : ""}`}>
+      {previous
+        ? `${current >= previous ? "+" : ""}${(((current - previous) / previous) * 100).toFixed(1)}%`
+        : current
+          ? `+${num(current)} from zero`
+          : "No change"}{" "}
+      <span>vs prior period</span>
+    </span>
+  );
+}
+function sum(rows: SalesRow[], key: "current" | "previous") {
+  return rows.reduce(
+    (a, r) => {
+      for (const k of Object.keys(a) as (keyof Metrics)[])
+        a[k] = (a[k] ?? 0) + (r[key][k] ?? 0);
+      return a;
+    },
+    {
+      dials: 0,
+      answers: 0,
+      booked: 0,
+      shows: 0,
+      elapsedMeetings: 0,
+      openValue: 0,
+      openCount: 0,
+      wonValue: 0,
+      wonCount: 0,
+      monthlyWon: 0,
+    } as Metrics,
+  );
+}
+function Empty({ children }: { children: React.ReactNode }) {
+  return <div className="sales-empty">{children}</div>;
+}
+export function SalesDashboard() {
+  const [range, setRange] = useState("Today"),
+    [from, setFrom] = useState(""),
+    [to, setTo] = useState("");
+  const [view, setView] = useState("team"),
+    [rep, setRep] = useState("luis"),
+    [pipeline, setPipeline] = useState("all"),
+    [stage, setStage] = useState<string | null>(null);
+  const [data, setData] = useState<SalesData | null>(null),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      if (range === "Custom" && (!from || !to)) {
+        setLoading(false);
+        setData(null);
+        return;
+      }
+      setLoading(true);
+      setError("");
+      setData(null);
+      try {
+        const query = new URLSearchParams({
+          range,
+          from,
+          to,
+          ...(retry ? { refresh: "1" } : {}),
+        });
+        const r = await fetch(`/api/sales?${query}`, {
+          signal,
+          cache: "no-store",
+        });
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.error || "Unable to sync sales data.");
+        setData(body);
+      } catch (e) {
+        if (!signal.aborted)
+          setError(
+            e instanceof Error ? e.message : "Unable to sync sales data.",
+          );
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    },
+    [range, from, to, retry],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+  const rows =
+    data?.rows.filter((r) => view === "team" || r.rep.slug === rep) || [];
+  const current = sum(rows, "current"),
+    previous = sum(rows, "previous");
+  const available = data?.available;
+  const owners = rows.map((r) => r.rep.userId).filter(Boolean);
+  const mapped = rows.every((r) => r.rep.userId);
+  const meetingsMapped = rows.every((r) => r.rep.calendarId);
+  const deals =
+    data?.deals.filter(
+      (d) =>
+        owners.includes(d.assignedTo || "") &&
+        (pipeline === "all" || d.pipelineId === pipeline),
+    ) || [];
+  const pipelineStages =
+    data?.pipelines
+      .filter((p) => pipeline === "all" || p.id === pipeline)
+      .flatMap((p) =>
+        p.stages.map((s) => ({
+          ...s,
+          key: `${p.id}:${s.id}`,
+          pipelineId: p.id,
+          pipelineName: p.name,
+        })),
+      ) || [];
+  const chart = data
+    ? data.range.days.length === 1
+      ? rows.map((r) => ({
+          label: r.rep.name.split(" ")[0],
+          dials: r.current.dials,
+          answers: r.current.answers,
+        }))
+      : data.range.days.map((day) => {
+          const values = data.daily.filter(
+            (d) => d.day === day && rows.some((r) => r.rep.slug === d.rep),
+          );
+          return {
+            label: day.slice(5),
+            dials: values.reduce((s, d) => s + d.dials, 0),
+            answers: values.reduce((s, d) => s + d.answers, 0),
+          };
+        })
+    : [];
+  function exportCsv() {
+    const header = [
+      "Rep",
+      "Dials",
+      "Answers",
+      "Answer %",
+      "Discovery booked",
+      "Open pipeline USD",
+      "Won revenue USD",
+      "Monthly quota USD",
+      "Month to date won USD",
+      "Monthly quota %",
+    ];
+    const cells = rows.map((r) => [
+      r.rep.name,
+      available?.calls && r.rep.userId ? r.current.dials : null,
+      available?.calls && r.rep.userId ? r.current.answers : null,
+      available?.calls && r.rep.userId
+        ? rate(r.current.answers, r.current.dials)
+        : null,
+      available?.appointments ? r.current.booked : null,
+      available?.opportunities && r.rep.userId ? r.current.openValue : null,
+      available?.opportunities && r.rep.userId ? r.current.wonValue : null,
+      r.rep.quota,
+      available?.opportunities && r.rep.userId ? r.current.monthlyWon : null,
+      available?.opportunities && r.rep.userId
+        ? ((r.current.monthlyWon / r.rep.quota) * 100).toFixed(1)
+        : null,
+    ]);
+    const url = URL.createObjectURL(
+      new Blob(
+        [
+          "\uFEFF" +
+            [header, ...cells]
+              .map((row) => row.map(csvCell).join(","))
+              .join("\r\n"),
+        ],
+        { type: "text/csv;charset=utf-8" },
+      ),
+    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `meg-sales-${range.toLowerCase().replaceAll(" ", "-")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+  const cards = [
+    {
+      label: "Outbound dials",
+      value: num(current.dials),
+      detail: "Outbound calling activity",
+      ok: available?.calls && mapped,
+      key: "dials" as const,
+    },
+    {
+      label: "Answered calls",
+      value: num(current.answers),
+      detail: `${rate(current.answers, current.dials)} answer rate`,
+      ok: available?.calls && mapped,
+      key: "answers" as const,
+    },
+    {
+      label: "Discovery meetings",
+      value: current.booked === null ? "—" : num(current.booked),
+      detail: `${rate(current.shows || 0, current.elapsedMeetings || 0)} show rate${meetingsMapped ? "" : " · calendar mapping incomplete"}`,
+      ok: available?.appointments && meetingsMapped,
+      key: "booked" as const,
+    },
+    {
+      label: "Open pipeline",
+      value: money(current.openValue),
+      detail: `${num(current.openCount)} open deals · current snapshot`,
+      ok: available?.opportunities && mapped,
+      key: "openValue" as const,
+    },
+    {
+      label: "Closed-won revenue",
+      value: money(current.wonValue),
+      detail: `${num(current.wonCount)} won deals`,
+      ok: available?.opportunities && mapped,
+      key: "wonValue" as const,
+    },
+  ];
+  return (
+    <main className="sales-dashboard">
+      <header className="sales-heading">
+        <div>
+          <div className="sales-eyebrow">
+            <span /> MARKETING EMPIRE GROUP
+          </div>
+          <h1>
+            Sales overview<span>MEG</span>
+          </h1>
+          <p>Your team’s momentum. Every conversation, every opportunity.</p>
+        </div>
+        <div className="sales-live">GHL · Pacific Time</div>
+      </header>
+      <SalesConnection onConnected={() => setRetry((n) => n + 1)} />
+      <section className="sales-controls" aria-label="Dashboard filters">
+        <div className="sales-filter">
+          <label htmlFor="sales-range">Reporting period</label>
+          <select
+            id="sales-range"
+            value={range}
+            onChange={(e) => setRange(e.target.value)}
+          >
+            {[
+              "Today",
+              "Yesterday",
+              "This Week",
+              "This Month",
+              "Last 30 Days",
+              "Custom",
+            ].map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </div>
+        {range === "Custom" && (
+          <div className="sales-custom">
+            <label>
+              From
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </label>
+            <label>
+              Through
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+          </div>
+        )}
+        <div className="sales-view" aria-label="Dashboard view">
+          <button
+            aria-pressed={view === "team"}
+            onClick={() => setView("team")}
+          >
+            Team View <small>Admin</small>
+          </button>
+          <button
+            aria-pressed={view === "individual"}
+            onClick={() => setView("individual")}
+          >
+            Individual Rep
+          </button>
+        </div>
+        {view === "individual" && (
+          <label className="sales-filter">
+            Sales rep
+            <select value={rep} onChange={(e) => setRep(e.target.value)}>
+              {(data?.rows || []).map((r) => (
+                <option value={r.rep.slug} key={r.rep.slug}>
+                  {r.rep.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <div className="sales-sync">
+          <span aria-live="polite">
+            {loading
+              ? "Syncing live sources…"
+              : data
+                ? `${data.errors.length ? "Last sync attempt" : "Last synced"} ${date(data.syncedAt)} PT`
+                : "Not synced"}
+          </span>
+          <button disabled={loading} onClick={() => setRetry((n) => n + 1)}>
+            ↻ Refresh
+          </button>
+        </div>
+      </section>
+      {error && (
+        <div className="sales-error" role="alert">
+          {error}{" "}
+          <button onClick={() => setRetry((n) => n + 1)}>Try again</button>
+        </div>
+      )}
+      {data?.errors
+        .filter(
+          (e, i, all) => all.findIndex((x) => x.message === e.message) === i,
+        )
+        .map((e) => (
+          <div className="sales-error" role="alert" key={e.source}>
+            <strong>
+              {data.errors
+                .filter((x) => x.message === e.message)
+                .map((x) => x.source)
+                .join(", ")}{" "}
+              unavailable.
+            </strong>{" "}
+            {e.message}
+          </div>
+        ))}
+      {data?.warnings.length ? (
+        <details className="sales-notices">
+          <summary>
+            Data coverage & attribution · {data.warnings.length} notes
+          </summary>
+          <ul>
+            {data.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {loading ? (
+        <div
+          className="sales-skeleton"
+          aria-label="Loading sales dashboard"
+          aria-busy="true"
+        >
+          <div className="sales-kpis">
+            {Array.from({ length: 5 }, (_, i) => (
+              <div key={i} />
+            ))}
+          </div>
+          <div />
+          <div />
+        </div>
+      ) : !data ? (
+        <Empty>
+          {range === "Custom" && (!from || !to)
+            ? "Choose a start and end date to load live results."
+            : "Connect GHL and refresh to view live sales performance."}
+        </Empty>
+      ) : (
+        <>
+          <section
+            className="sales-kpis"
+            aria-label="Key performance indicators"
+          >
+            {cards.map((c) => (
+              <article className="sales-card" key={c.label}>
+                <div className="sales-card-label">
+                  {c.label}
+                  <Help label={c.label} />
+                </div>
+                <strong>{c.ok ? c.value : "—"}</strong>
+                <p>{c.ok ? c.detail : "Data unavailable"}</p>
+                {c.ok && c.key !== "openValue" ? (
+                  <Delta
+                    current={current[c.key] || 0}
+                    previous={previous[c.key] || 0}
+                  />
+                ) : (
+                  <span className="sales-muted">
+                    {c.key === "openValue"
+                      ? "Historical snapshot unavailable"
+                      : "Check data coverage"}
+                  </span>
+                )}
+              </article>
+            ))}
+          </section>
+          <section className="sales-panel">
+            <div className="sales-section-head">
+              <div>
+                <h2>Rep leaderboard</h2>
+                <p>
+                  Ranked by won revenue · quota uses the current Pacific month
+                </p>
+              </div>
+              <button onClick={exportCsv}>↓ Export CSV</button>
+            </div>
+            <div className="sales-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      "Rank / Sales rep",
+                      "Dials",
+                      "Answers",
+                      "Answer %",
+                      "Booked",
+                      "Open pipeline",
+                      "Won revenue",
+                      "Monthly quota",
+                    ].map((h, i) => (
+                      <th key={h}>
+                        {h}{" "}
+                        {i > 0 && (
+                          <Help
+                            label={h}
+                            text={
+                              i < 4
+                                ? tooltips[
+                                    i === 1
+                                      ? "Outbound dials"
+                                      : "Answered calls"
+                                  ]
+                                : i === 4
+                                  ? tooltips["Discovery meetings"]
+                                  : i === 5
+                                    ? tooltips["Open pipeline"]
+                                    : i === 6
+                                      ? tooltips["Closed-won revenue"]
+                                      : "Current Pacific month won revenue divided by configured monthly quota. Independent of reporting range."
+                            }
+                          />
+                        )}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...rows]
+                    .sort(
+                      (a, b) =>
+                        b.current.wonValue - a.current.wonValue ||
+                        a.rep.name.localeCompare(b.rep.name),
+                    )
+                    .map((r, i) => {
+                      const m = r.current,
+                        callsOk = available?.calls && r.rep.userId,
+                        dealsOk = available?.opportunities && r.rep.userId;
+                      return (
+                        <tr key={r.rep.slug}>
+                          <td>
+                            <div className="sales-person">
+                              <span className="sales-rank">
+                                {dealsOk ? String(i + 1).padStart(2, "0") : "—"}
+                              </span>
+                              <span className="sales-avatar">
+                                {r.rep.name
+                                  .split(" ")
+                                  .map((n) => n[0])
+                                  .join("")}
+                              </span>
+                              <div>
+                                <strong>{r.rep.name}</strong>
+                                <small>
+                                  {r.rep.role} ·{" "}
+                                  <a href={`tel:${r.rep.phone}`}>
+                                    {r.rep.phone}
+                                  </a>
+                                </small>
+                              </div>
+                            </div>
+                          </td>
+                          <td>{callsOk ? num(m.dials) : "—"}</td>
+                          <td>{callsOk ? num(m.answers) : "—"}</td>
+                          <td>{callsOk ? rate(m.answers, m.dials) : "—"}</td>
+                          <td>
+                            {available?.appointments ? (m.booked ?? "—") : "—"}
+                          </td>
+                          <td>{dealsOk ? money(m.openValue) : "—"}</td>
+                          <td className="sales-won">
+                            {dealsOk ? money(m.wonValue) : "—"}
+                          </td>
+                          <td>
+                            <div className="sales-quota-label">
+                              <span>
+                                {dealsOk
+                                  ? `${((m.monthlyWon / r.rep.quota) * 100).toFixed(0)}%`
+                                  : "—"}
+                              </span>
+                              <small>{money(r.rep.quota)}</small>
+                            </div>
+                            <progress
+                              aria-label={`${r.rep.name} monthly quota`}
+                              max={r.rep.quota}
+                              value={dealsOk ? m.monthlyWon : 0}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <div className="sales-grid">
+            <section className="sales-panel">
+              <div className="sales-section-head">
+                <div>
+                  <h2>
+                    Calling activity <Help label="Outbound dials" />
+                  </h2>
+                  <p>
+                    {data.range.days.length === 1
+                      ? "By rep"
+                      : "By day · selected reps combined"}
+                  </p>
+                </div>
+                <div className="sales-legend">
+                  <span /> Dials <span /> Answered
+                </div>
+              </div>
+              {!available?.calls || !mapped ? (
+                <Empty>
+                  Calling data unavailable. Check source access and rep mapping.
+                </Empty>
+              ) : chart.every((c) => !c.dials) ? (
+                <Empty>No outbound calling activity in this period.</Empty>
+              ) : (
+                <div
+                  className="sales-chart"
+                  role="img"
+                  aria-label="Outbound dials and answered calls"
+                >
+                  <div className="sales-bars">
+                    {chart.map((c) => (
+                      <div className="sales-bar-group" key={c.label}>
+                        <div className="sales-bar-value">{num(c.dials)}</div>
+                        <div className="sales-bar-pair">
+                          <div
+                            title={`${c.label}: ${c.dials} dials`}
+                            style={{
+                              height: `${(c.dials / Math.max(1, ...chart.map((c) => c.dials))) * 150}px`,
+                            }}
+                          />
+                          <div
+                            title={`${c.label}: ${c.answers} answers`}
+                            style={{
+                              height: `${(c.answers / Math.max(1, ...chart.map((c) => c.dials))) * 150}px`,
+                            }}
+                          />
+                        </div>
+                        <small>{c.label}</small>
+                        <span className="sales-sr">{c.answers} answers</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+            <section className="sales-panel">
+              <div className="sales-section-head">
+                <div>
+                  <h2>
+                    Pipeline breakdown <Help label="Open pipeline" />
+                  </h2>
+                  <p>Current open deals · select a stage to inspect</p>
+                </div>
+                <select
+                  aria-label="Pipeline"
+                  value={pipeline}
+                  onChange={(e) => {
+                    setPipeline(e.target.value);
+                    setStage(null);
+                  }}
+                >
+                  <option value="all">All pipelines</option>
+                  {data.pipelines.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {!available?.opportunities ? (
+                <Empty>Pipeline data unavailable.</Empty>
+              ) : !deals.length ? (
+                <Empty>No open deals for this selection.</Empty>
+              ) : (
+                <div className="sales-stages">
+                  {pipelineStages
+                    .filter((s) =>
+                      deals.some(
+                        (d) =>
+                          d.pipelineStageId === s.id &&
+                          d.pipelineId === s.pipelineId,
+                      ),
+                    )
+                    .map((s) => {
+                      const ds = deals.filter(
+                        (d) =>
+                          d.pipelineStageId === s.id &&
+                          d.pipelineId === s.pipelineId,
+                      );
+                      const value = ds.reduce(
+                        (n, d) => n + Number(d.monetaryValue || 0),
+                        0,
+                      );
+                      return (
+                        <button
+                          aria-pressed={stage === s.key}
+                          onClick={() =>
+                            setStage(stage === s.key ? null : s.key)
+                          }
+                          key={s.key}
+                        >
+                          <div>
+                            <strong>{s.name}</strong>
+                            <small>
+                              {pipeline === "all" ? s.pipelineName : ""}
+                            </small>
+                          </div>
+                          <span>{ds.length} deals</span>
+                          <b>{money(value)}</b>
+                          <div className="sales-stage-track">
+                            <i
+                              style={{
+                                width: `${(ds.length / deals.length) * 100}%`,
+                              }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
+              {stage && (
+                <div className="sales-deals">
+                  <h3>Open deals</h3>
+                  {deals
+                    .filter(
+                      (d) => `${d.pipelineId}:${d.pipelineStageId}` === stage,
+                    )
+                    .map((d) => (
+                      <a
+                        key={d.id}
+                        target="_blank"
+                        rel="noreferrer"
+                        href={`https://app.gohighlevel.com/v2/location/0GKlxMiOTyF1FJ3vPBfo/contacts/detail/${encodeURIComponent(d.contactId)}`}
+                      >
+                        <span>{d.name}</span>
+                        <strong>{money(Number(d.monetaryValue || 0))} ↗</strong>
+                      </a>
+                    ))}
+                </div>
+              )}
+            </section>
+          </div>
+          <div className="sales-grid">
+            <section className="sales-panel">
+              <div className="sales-section-head">
+                <div>
+                  <h2>Discovery meetings</h2>
+                  <p>Confirmed · today through the next 3 Pacific days</p>
+                </div>
+                <Help label="Discovery meetings" />
+              </div>
+              {!available?.appointments ? (
+                <Empty>Appointments unavailable.</Empty>
+              ) : !data.appointments.some((a) =>
+                  rows.some((r) => r.rep.calendarId === a.calendarId),
+                ) ? (
+                <Empty>No upcoming confirmed Discovery meetings.</Empty>
+              ) : (
+                <div className="sales-queue">
+                  {data.appointments
+                    .filter((a) =>
+                      rows.some((r) => r.rep.calendarId === a.calendarId),
+                    )
+                    .sort((a, b) => a.startTime.localeCompare(b.startTime))
+                    .map((a) => (
+                      <div key={a.id}>
+                        <span className="sales-queue-icon">◷</span>
+                        <div>
+                          <strong>{a.title}</strong>
+                          <small>
+                            {
+                              rows.find(
+                                (r) => r.rep.calendarId === a.calendarId,
+                              )?.rep.name
+                            }{" "}
+                            · {date(a.startTime)} PT
+                          </small>
+                        </div>
+                        <span className="sales-badge">Confirmed</span>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </section>
+            <section className="sales-panel">
+              <div className="sales-section-head">
+                <div>
+                  <h2>Action queue</h2>
+                  <p>Incomplete contact tasks · overdue first</p>
+                </div>
+                <Help
+                  label="Tasks"
+                  text="All incomplete GHL contact tasks assigned to the selected reps. Overdue means the due date is before the current instant. Tasks are independent of reporting range."
+                />
+              </div>
+              {!available?.tasks ? (
+                <Empty>Follow-up tasks unavailable.</Empty>
+              ) : !data.tasks.some((t) =>
+                  owners.includes(t.assignedTo || ""),
+                ) ? (
+                <Empty>You’re all caught up. No pending follow-up tasks.</Empty>
+              ) : (
+                <div className="sales-queue">
+                  {data.tasks
+                    .filter((t) => owners.includes(t.assignedTo || ""))
+                    .sort(
+                      (a, b) =>
+                        (Date.parse(a.dueDate) || Infinity) -
+                        (Date.parse(b.dueDate) || Infinity),
+                    )
+                    .map((t) => (
+                      <a
+                        key={`${t.contactId}:${t.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        href={`https://app.gohighlevel.com/v2/location/0GKlxMiOTyF1FJ3vPBfo/contacts/detail/${encodeURIComponent(t.contactId)}`}
+                      >
+                        <span className="sales-queue-icon">✓</span>
+                        <div>
+                          <strong>{t.title}</strong>
+                          <small>
+                            {
+                              rows.find((r) => r.rep.userId === t.assignedTo)
+                                ?.rep.name
+                            }{" "}
+                            ·{" "}
+                            {t.dueDate
+                              ? date(t.dueDate) + " PT"
+                              : "No due date"}
+                          </small>
+                        </div>
+                        <span
+                          className={`sales-badge ${Date.parse(t.dueDate) < Date.now() ? "overdue" : ""}`}
+                        >
+                          {Date.parse(t.dueDate) < Date.now()
+                            ? "Overdue"
+                            : "Pending"}{" "}
+                          ↗
+                        </span>
+                      </a>
+                    ))}
+                </div>
+              )}
+            </section>
+          </div>
+          <footer className="sales-footer">
+            MEG Sales Intelligence{" "}
+            <span>
+              Source: GoHighLevel · Values in USD · America/Los_Angeles
+            </span>
+          </footer>
+        </>
+      )}
+    </main>
+  );
+}

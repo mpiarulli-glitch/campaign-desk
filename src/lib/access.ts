@@ -88,6 +88,7 @@ export const PAGES: Capability[] = [
     blurb: "SOPs, training, HR and team sentiment. Where every sign in lands.",
     fixed: true,
   },
+  { key: "page.sales", label: "Sales", group: "page", href: "/admin/sales", icon: "bars", blurb: "MEG sales activity, pipeline, revenue and quotas." },
   {
     key: "page.clients",
     label: "Clients",
@@ -386,6 +387,7 @@ export function defaultAllowed(key: string, who: AccessSubject): boolean {
     // Admin sidebar only: each one aggregates across every client or person.
     case "page.clients":
     case "page.lifecycle":
+    case "page.sales":
     case "page.klaviyo":
     case "page.onboarding":
     case "page.reports":
