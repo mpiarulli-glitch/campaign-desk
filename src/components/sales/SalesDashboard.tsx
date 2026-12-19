@@ -6,8 +6,10 @@ import {
   type Metrics,
   type SalesData,
   type SalesRow,
+  type Task,
 } from "@/lib/sales/model";
 import "./sales.css";
+import { WinnerBoard } from "./WinnerBoard";
 import { RepGoals } from "./RepGoals";
 import { SalesConnection } from "./SalesConnection";
 const money = (v: number) =>
@@ -100,6 +102,33 @@ export function SalesDashboard() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [queue, setQueue] = useState<{
+    tasks: Task[];
+    syncedAt: string;
+  } | null>(null);
+  const [queueError, setQueueError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setQueue(null);
+    setQueueError("");
+    fetch(`/api/sales/tasks${retry ? "?refresh=1" : ""}`, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then(async (r) => {
+        const body = await r.json();
+        if (!r.ok)
+          throw new Error(body.error || "Follow-up tasks unavailable.");
+        setQueue(body);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted)
+          setQueueError(
+            e instanceof Error ? e.message : "Follow-up tasks unavailable.",
+          );
+      });
+    return () => controller.abort();
+  }, [retry]);
   const load = useCallback(
     async (signal: AbortSignal) => {
       if (range === "Custom" && (!from || !to)) {
@@ -291,9 +320,11 @@ export function SalesDashboard() {
             <span /> MARKETING EMPIRE GROUP
           </div>
           <h1>
-            Sales overview<span>MEG</span>
+            Road to $10M<span>MEG SALES</span>
           </h1>
-          <p>Your team’s momentum. Every conversation, every opportunity.</p>
+          <p>
+            One team. Bigger ambitions. Every conversation moves us forward.
+          </p>
         </div>
         <div className="sales-live">GHL · Pacific Time</div>
       </header>
@@ -433,6 +464,7 @@ export function SalesDashboard() {
         </Empty>
       ) : (
         <>
+          <WinnerBoard data={data} rows={rows} />
           <section
             className="sales-kpis"
             aria-label="Key performance indicators"
@@ -461,123 +493,134 @@ export function SalesDashboard() {
             ))}
           </section>
           <RepGoals data={data} rows={rows} />
-          <section className="sales-panel">
-            <div className="sales-section-head">
-              <div>
-                <h2>Rep leaderboard</h2>
-                <p>
-                  Ranked by won revenue · quota uses the current Pacific month
-                </p>
+          <details className="sales-full-scorecard">
+            <summary>
+              Explore the full team scorecard{" "}
+              <span>All metrics · CSV export ↗</span>
+            </summary>
+            <section className="sales-panel">
+              <div className="sales-section-head">
+                <div>
+                  <h2>Rep leaderboard</h2>
+                  <p>
+                    Ranked by won sales value · quota uses the current Pacific
+                    month
+                  </p>
+                </div>
+                <button onClick={exportCsv}>↓ Export CSV</button>
               </div>
-              <button onClick={exportCsv}>↓ Export CSV</button>
-            </div>
-            <div className="sales-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    {[
-                      "Rank / Sales rep",
-                      "Dials",
-                      "Answers",
-                      "Answer %",
-                      "Booked",
-                      "Open pipeline",
-                      "Won sales value",
-                      "Monthly sales quota",
-                    ].map((h, i) => (
-                      <th key={h}>
-                        {h}{" "}
-                        {i > 0 && (
-                          <Help
-                            label={h}
-                            text={
-                              i < 4
-                                ? tooltips[
-                                    i === 1
-                                      ? "Outbound dials"
-                                      : "Answered calls"
-                                  ]
-                                : i === 4
-                                  ? tooltips["Discovery meetings"]
-                                  : i === 5
-                                    ? tooltips["Open pipeline"]
-                                    : i === 6
-                                      ? tooltips["Won opportunity value"]
-                                      : "Current Pacific month won revenue divided by configured monthly quota. Independent of reporting range."
-                            }
-                          />
-                        )}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...rows]
-                    .sort(
-                      (a, b) =>
-                        b.current.wonValue - a.current.wonValue ||
-                        a.rep.name.localeCompare(b.rep.name),
-                    )
-                    .map((r, i) => {
-                      const m = r.current,
-                        callsOk = available?.calls && r.rep.userId,
-                        dealsOk = available?.opportunities && r.rep.userId;
-                      return (
-                        <tr key={r.rep.slug}>
-                          <td>
-                            <div className="sales-person">
-                              <span className="sales-rank">
-                                {dealsOk ? String(i + 1).padStart(2, "0") : "—"}
-                              </span>
-                              <span className="sales-avatar">
-                                {r.rep.name
-                                  .split(" ")
-                                  .map((n) => n[0])
-                                  .join("")}
-                              </span>
-                              <div>
-                                <strong>{r.rep.name}</strong>
-                                <small>
-                                  {r.rep.role} ·{" "}
-                                  <a href={`tel:${r.rep.phone}`}>
-                                    {r.rep.phone}
-                                  </a>
-                                </small>
-                              </div>
-                            </div>
-                          </td>
-                          <td>{callsOk ? num(m.dials) : "—"}</td>
-                          <td>{callsOk ? num(m.answers) : "—"}</td>
-                          <td>{callsOk ? rate(m.answers, m.dials) : "—"}</td>
-                          <td>
-                            {available?.appointments ? (m.booked ?? "—") : "—"}
-                          </td>
-                          <td>{dealsOk ? money(m.openValue) : "—"}</td>
-                          <td className="sales-won">
-                            {dealsOk ? money(m.wonValue) : "—"}
-                          </td>
-                          <td>
-                            <div className="sales-quota-label">
-                              <span>
-                                {dealsOk
-                                  ? `${((m.monthlyWon / r.rep.quota) * 100).toFixed(0)}%`
-                                  : "—"}
-                              </span>
-                              <small>{money(r.rep.quota)}</small>
-                            </div>
-                            <progress
-                              aria-label={`${r.rep.name} monthly quota`}
-                              max={r.rep.quota}
-                              value={dealsOk ? m.monthlyWon : 0}
+              <div className="sales-table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        "Rank / Sales rep",
+                        "Dials",
+                        "Answers",
+                        "Answer %",
+                        "Booked",
+                        "Open pipeline",
+                        "Won sales value",
+                        "Monthly sales quota",
+                      ].map((h, i) => (
+                        <th key={h}>
+                          {h}{" "}
+                          {i > 0 && (
+                            <Help
+                              label={h}
+                              text={
+                                i < 4
+                                  ? tooltips[
+                                      i === 1
+                                        ? "Outbound dials"
+                                        : "Answered calls"
+                                    ]
+                                  : i === 4
+                                    ? tooltips["Discovery meetings"]
+                                    : i === 5
+                                      ? tooltips["Open pipeline"]
+                                      : i === 6
+                                        ? tooltips["Won opportunity value"]
+                                        : "Current Pacific month won revenue divided by configured monthly quota. Independent of reporting range."
+                              }
                             />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                          )}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...rows]
+                      .sort(
+                        (a, b) =>
+                          b.current.wonValue - a.current.wonValue ||
+                          a.rep.name.localeCompare(b.rep.name),
+                      )
+                      .map((r, i) => {
+                        const m = r.current,
+                          callsOk = available?.calls && r.rep.userId,
+                          dealsOk = available?.opportunities && r.rep.userId;
+                        return (
+                          <tr key={r.rep.slug}>
+                            <td>
+                              <div className="sales-person">
+                                <span className="sales-rank">
+                                  {dealsOk
+                                    ? String(i + 1).padStart(2, "0")
+                                    : "—"}
+                                </span>
+                                <span className="sales-avatar">
+                                  {r.rep.name
+                                    .split(" ")
+                                    .map((n) => n[0])
+                                    .join("")}
+                                </span>
+                                <div>
+                                  <strong>{r.rep.name}</strong>
+                                  <small>
+                                    {r.rep.role} ·{" "}
+                                    <a href={`tel:${r.rep.phone}`}>
+                                      {r.rep.phone}
+                                    </a>
+                                  </small>
+                                </div>
+                              </div>
+                            </td>
+                            <td>{callsOk ? num(m.dials) : "—"}</td>
+                            <td>{callsOk ? num(m.answers) : "—"}</td>
+                            <td>{callsOk ? rate(m.answers, m.dials) : "—"}</td>
+                            <td>
+                              {available?.appointments
+                                ? (m.booked ?? "—")
+                                : "—"}
+                            </td>
+                            <td>{dealsOk ? money(m.openValue) : "—"}</td>
+                            <td className="sales-won">
+                              {dealsOk ? money(m.wonValue) : "—"}
+                            </td>
+                            <td>
+                              <div className="sales-quota-label">
+                                <span>
+                                  {dealsOk
+                                    ? `${((m.monthlyWon / r.rep.quota) * 100).toFixed(0)}%`
+                                    : "—"}
+                                </span>
+                                <small>{money(r.rep.quota)}</small>
+                              </div>
+                              <progress
+                                aria-label={`${r.rep.name} monthly quota`}
+                                max={r.rep.quota}
+                                value={dealsOk ? m.monthlyWon : 0}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </details>
           <div className="sales-grid">
             <section className="sales-panel">
               <div className="sales-section-head">
@@ -777,22 +820,27 @@ export function SalesDashboard() {
               <div className="sales-section-head">
                 <div>
                   <h2>Action queue</h2>
-                  <p>Incomplete contact tasks · overdue first</p>
+                  <p>
+                    Incomplete tasks · overdue first
+                    {queue ? ` · synced ${date(queue.syncedAt)} PT` : ""}
+                  </p>
                 </div>
                 <Help
                   label="Tasks"
                   text="All incomplete GHL contact tasks assigned to the selected reps. Overdue means the due date is before the current instant. Tasks are independent of reporting range."
                 />
               </div>
-              {!available?.tasks ? (
-                <Empty>Follow-up tasks unavailable.</Empty>
-              ) : !data.tasks.some((t) =>
+              {queueError ? (
+                <Empty>{queueError}</Empty>
+              ) : !queue ? (
+                <Empty>Syncing follow-ups in the background…</Empty>
+              ) : !queue.tasks.some((t) =>
                   owners.includes(t.assignedTo || ""),
                 ) ? (
                 <Empty>You’re all caught up. No pending follow-up tasks.</Empty>
               ) : (
                 <div className="sales-queue">
-                  {data.tasks
+                  {queue.tasks
                     .filter((t) => owners.includes(t.assignedTo || ""))
                     .sort(
                       (a, b) =>

@@ -250,3 +250,49 @@ test("monthly deal and Discovery KPIs use the current Pacific month independent 
     null,
   );
 });
+test("call export uses date boundaries and complete cursor pagination without conversation scans", async () => {
+  const original = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.pathname, "/conversations/messages/export");
+    assert.equal(url.searchParams.get("channel"), "Call");
+    assert.equal(url.searchParams.get("startDate"), "2026-12-18T08:00:00Z");
+    assert.ok(url.searchParams.get("endDate"));
+    requests++;
+    const message = {
+      id: requests === 1 ? "first" : "second",
+      dateAdded: "2026-12-18T18:00:00Z",
+      direction: "outbound",
+    };
+    return new Response(
+      JSON.stringify({
+        messages: [message],
+        total: 2,
+        nextCursor: requests === 1 ? "page-two" : null,
+      }),
+    );
+  };
+  try {
+    const calls = await new SalesGhlClient("test-token").calls(
+      "2026-12-18T08:00:00Z",
+    );
+    assert.equal(calls.length, 2);
+    assert.equal(requests, 2);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+test("incomplete call exports are unavailable instead of silently returning lower totals", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ messages: [], total: 15, nextCursor: null }));
+  try {
+    await assert.rejects(
+      () => new SalesGhlClient("test-token").calls("2026-12-18T08:00:00Z"),
+      /incomplete/,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});

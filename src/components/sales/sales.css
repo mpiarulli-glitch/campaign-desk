@@ -922,3 +922,860 @@
     max-width: none;
   }
 }
+/* Sales arena: shared theme tokens keep the experience native to Campaign Desk. */
+.sales-dashboard {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  --arena-gold: #a16b13;
+  --arena-gold-wash: #fff7df;
+  --arena-glow: rgba(20, 165, 143, 0.1);
+}
+:root[data-theme="dark"] .sales-dashboard {
+  --arena-gold: #f4cb75;
+  --arena-gold-wash: #30291b;
+  --arena-glow: rgba(71, 201, 172, 0.09);
+}
+.sales-heading {
+  padding: 8px 0 4px;
+  margin-bottom: 26px;
+}
+.sales-dashboard h1 {
+  font-size: clamp(32px, 3.5vw, 52px);
+  font-weight: 650;
+  letter-spacing: -2.1px;
+  line-height: 1.12;
+  margin: 13px 0;
+}
+.sales-heading p {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.sales-heading h1 span {
+  font-size: 9px;
+  letter-spacing: 1.4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.sales-eyebrow {
+  font-size: 9px;
+  letter-spacing: 2px;
+}
+.sales-controls {
+  border-block: 0;
+  padding: 13px 0;
+  margin-bottom: 10px;
+  gap: 14px;
+}
+.sales-view {
+  border-radius: 12px;
+  padding: 4px;
+}
+.sales-dashboard button,
+.sales-dashboard select,
+.sales-dashboard input {
+  border-radius: 10px;
+}
+.sales-card,
+.sales-panel,
+.sales-connection {
+  border-radius: 18px;
+}
+.sales-card {
+  box-shadow: var(--shadow);
+  padding: 22px 20px;
+}
+.sales-card > strong {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -1.4px;
+}
+.sales-connection {
+  padding: 15px 20px;
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  margin-bottom: 8px;
+}
+.sales-connection > div > p {
+  font-size: 10px;
+}
+.sales-full-scorecard {
+  margin-bottom: 18px;
+  border: 1px solid var(--sales-line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+.sales-full-scorecard > summary {
+  cursor: pointer;
+  padding: 19px 22px;
+  font-size: 12px;
+  font-weight: 550;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sales-full-scorecard > summary::-webkit-details-marker {
+  display: none;
+}
+.sales-full-scorecard > summary span {
+  font-size: 10px;
+  color: var(--sales-muted);
+  font-weight: 400;
+}
+.sales-full-scorecard[open] > summary {
+  border-bottom: 1px solid var(--sales-line);
+}
+.sales-full-scorecard > .sales-panel {
+  border: 0;
+  margin: 0;
+  background: transparent;
+}
+.sales-rep-goal-card {
+  border-radius: 13px;
+}
+.sales-company-goal {
+  border-radius: 13px;
+}
+.sales-rep-goals {
+  gap: 11px;
+}
+.sales-goal-role {
+  margin-bottom: 22px;
+}
+.sales-footer {
+  padding: 12px 2px;
+  font-size: 10px;
+}
+.arena-board {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid var(--sales-line);
+  border-radius: 26px;
+  padding: 30px;
+  background:
+    radial-gradient(ellipse at 50% 28%, var(--arena-glow), transparent 62%),
+    var(--surface);
+  box-shadow: var(--shadow);
+  margin: 18px 0 20px;
+  overflow: hidden;
+}
+.arena-board-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 24px;
+}
+.arena-kicker {
+  font-size: 9px;
+  letter-spacing: 1.9px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sales-teal);
+}
+.arena-kicker svg {
+  height: 19px;
+  width: 19px;
+}
+.sales-dashboard .arena-board h2 {
+  font-size: clamp(25px, 2.6vw, 37px);
+  letter-spacing: -1.35px;
+  font-weight: 600;
+  line-height: 1.16;
+  margin: 16px 0 12px;
+}
+.arena-board h2 em {
+  font-style: normal;
+  color: var(--sales-muted);
+  font-weight: 450;
+}
+.arena-board-header > div > p {
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--sales-muted);
+  margin: 0;
+}
+.arena-board-period {
+  text-align: right;
+  padding: 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.arena-board-period > span {
+  font-size: 8px;
+  letter-spacing: 1.8px;
+  color: var(--sales-muted);
+}
+.arena-board-period strong {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.arena-board-period small {
+  font-size: 9px;
+  color: var(--sales-muted);
+}
+.arena-board-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 26px 0 15px;
+}
+.arena-metric-switch {
+  display: flex;
+  gap: 3px;
+  border: 1px solid var(--sales-line);
+  background: var(--bg-soft);
+  padding: 4px;
+  border-radius: 13px;
+}
+.arena-metric-switch button {
+  background: transparent;
+  border: 0 !important;
+  font-size: 11px;
+  color: var(--sales-muted);
+  padding: 9px 16px;
+  border-radius: 9px;
+  transition:
+    background 0.2s,
+    color 0.2s,
+    box-shadow 0.2s;
+}
+.arena-metric-switch button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--sales-ink);
+  box-shadow: var(--shadow);
+}
+.arena-leader-note {
+  font-size: 10px;
+  color: var(--sales-muted);
+}
+.arena-podium {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+  max-width: 900px;
+  margin: 34px auto 17px;
+  padding-top: 14px;
+}
+.arena-podium-card {
+  position: relative;
+  min-height: 260px !important;
+  border: 1px solid var(--sales-line) !important;
+  border-radius: 19px !important;
+  padding: 23px 17px 15px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: color-mix(in srgb, var(--surface) 93%, var(--bg-soft)) !important;
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.25s,
+    box-shadow 0.25s;
+  text-align: center;
+}
+.arena-podium-card:hover {
+  transform: translateY(-5px);
+  border-color: var(--sales-teal) !important;
+  box-shadow: var(--shadow-lift);
+}
+.arena-podium-card.arena-place-1 {
+  order: 2;
+  min-height: 300px !important;
+}
+.arena-podium-card.arena-place-2 {
+  order: 1;
+}
+.arena-podium-card.arena-place-3 {
+  order: 3;
+}
+.arena-podium-card.arena-champion {
+  border-color: color-mix(
+    in srgb,
+    var(--arena-gold) 42%,
+    var(--sales-line)
+  ) !important;
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--arena-gold-wash) 65%, var(--surface)),
+    var(--surface) 65%
+  ) !important;
+}
+.arena-podium-position {
+  align-self: flex-start;
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  color: var(--sales-muted);
+}
+.arena-champion .arena-podium-position {
+  color: var(--arena-gold);
+}
+.arena-avatar,
+.arena-mini-avatar {
+  --rep-hue: 164;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, hsl(var(--rep-hue) 54% 39%) 65%, var(--text));
+  background: color-mix(
+    in srgb,
+    hsl(var(--rep-hue) 56% 62%) 18%,
+    var(--surface)
+  );
+  border: 1px solid
+    color-mix(in srgb, hsl(var(--rep-hue) 56% 62%) 27%, var(--sales-line));
+  position: relative;
+}
+.arena-avatar {
+  height: 68px;
+  width: 68px;
+  border-radius: 23px;
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -1px;
+  margin: 10px 0 15px;
+  box-shadow: inset 0 1px 1px #ffffff30;
+}
+.arena-avatar[data-rep="jaycob"],
+.arena-mini-avatar[data-rep="jaycob"] {
+  --rep-hue: 211;
+}
+.arena-avatar[data-rep="lauren"],
+.arena-mini-avatar[data-rep="lauren"] {
+  --rep-hue: 264;
+}
+.arena-avatar[data-rep="jason"],
+.arena-mini-avatar[data-rep="jason"] {
+  --rep-hue: 34;
+}
+.arena-avatar[data-rep="chris"],
+.arena-mini-avatar[data-rep="chris"] {
+  --rep-hue: 337;
+}
+.arena-champion .arena-avatar {
+  height: 80px;
+  width: 80px;
+  font-size: 26px;
+  margin-top: 21px;
+}
+.arena-avatar i {
+  position: absolute;
+  right: -10px;
+  bottom: -6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--arena-gold) 40%, var(--sales-line));
+  background: var(--arena-gold-wash);
+  display: grid;
+  place-items: center;
+  color: var(--arena-gold);
+}
+.arena-avatar i svg {
+  height: 22px;
+  width: 22px;
+}
+.arena-rep-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+.arena-rep-role {
+  font-size: 9px;
+  color: var(--sales-muted);
+  margin: 5px 0 14px;
+}
+.arena-score {
+  font-size: clamp(26px, 3vw, 39px);
+  font-weight: 600;
+  letter-spacing: -1.8px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.arena-score-unit {
+  font-size: 9px;
+  color: var(--sales-muted);
+  margin: 6px 0 16px;
+}
+.arena-spotlight-link {
+  font-size: 9px;
+  color: var(--sales-muted);
+  margin-top: auto;
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid var(--sales-line);
+  display: flex;
+  justify-content: space-between;
+}
+.arena-podium.arena-solo {
+  grid-template-columns: minmax(220px, 360px);
+  justify-content: center;
+}
+.arena-challengers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  max-width: 900px;
+  margin: 0 auto 22px;
+}
+.arena-challengers button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px 16px !important;
+  border-radius: 14px !important;
+  background: color-mix(in srgb, var(--surface) 60%, transparent) !important;
+  border-color: var(--sales-line) !important;
+  transition:
+    transform 0.2s,
+    border-color 0.2s;
+  min-width: 0;
+  text-align: left;
+}
+.arena-challengers button:hover {
+  transform: translateY(-2px);
+  border-color: var(--sales-teal) !important;
+}
+.arena-challenger-rank {
+  font-size: 10px;
+  color: var(--sales-muted);
+}
+.arena-mini-avatar {
+  height: 34px;
+  width: 34px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  font-size: 10px;
+}
+.arena-challengers strong {
+  font-size: 11px;
+  font-weight: 550;
+}
+.arena-challengers button > span:nth-last-child(2) {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: -0.4px;
+}
+.arena-challengers small {
+  display: block;
+  font-size: 8px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--sales-muted);
+  margin-top: 4px;
+}
+.arena-challengers b {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--sales-muted);
+  margin-left: 4px;
+}
+.arena-achievements {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--sales-line);
+  padding: 18px 0 8px;
+}
+.arena-achievement-label {
+  font-size: 8px;
+  font-weight: 650;
+  letter-spacing: 1.4px;
+  color: var(--sales-muted);
+  margin-right: 6px;
+}
+.arena-achievements p {
+  font-size: 10px;
+  color: var(--sales-muted);
+  margin: 0;
+  line-height: 1.7;
+}
+.arena-achievements button {
+  font-size: 9px;
+  padding: 7px 10px;
+  border-color: var(--sales-accent-border);
+  background: var(--sales-accent-wash);
+  color: var(--sales-teal);
+  border-radius: 20px;
+}
+.arena-achievements button span {
+  margin-right: 3px;
+}
+.arena-footnote {
+  font-size: 9px;
+  color: var(--sales-muted);
+  line-height: 1.7;
+  margin: 12px 0 0;
+}
+.arena-dialog {
+  border: 1px solid var(--border-strong);
+  border-radius: 26px;
+  width: min(650px, calc(100vw - 30px));
+  padding: 34px;
+  background: var(--surface);
+  color: var(--sales-ink);
+  box-shadow: 0 30px 120px #0005;
+  max-height: 90vh;
+  overflow: auto;
+}
+.arena-dialog::backdrop {
+  background: #070e13aa;
+  backdrop-filter: blur(10px);
+}
+.arena-dialog-close {
+  position: absolute;
+  right: 17px;
+  top: 17px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50% !important;
+  padding: 0 !important;
+  background: var(--bg-soft) !important;
+  color: var(--sales-muted) !important;
+}
+.arena-spotlight-head {
+  display: flex;
+  align-items: center;
+  gap: 19px;
+  padding-right: 15px;
+}
+.arena-spotlight-head .arena-avatar {
+  flex-shrink: 0;
+}
+.sales-dashboard .arena-spotlight-head h2 {
+  font-size: 27px;
+  letter-spacing: -1px;
+  margin: 9px 0 6px;
+}
+.arena-spotlight-head p {
+  font-size: 10px;
+  color: var(--sales-muted);
+  line-height: 1.7;
+}
+.arena-spotlight-head a {
+  color: inherit;
+  text-decoration: none;
+}
+.arena-spotlight-period {
+  font-size: 10px;
+  color: var(--sales-muted);
+  margin: 18px 0 25px;
+}
+.arena-rings {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  text-align: center;
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--sales-line);
+}
+.arena-ring-stat {
+  min-width: 0;
+}
+.arena-ring {
+  width: 106px;
+  height: 106px;
+  border-radius: 50%;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  position: relative;
+  isolation: isolate;
+  background: conic-gradient(
+    var(--sales-teal) var(--ring-progress),
+    var(--bg-soft) 0
+  );
+}
+.arena-ring:before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: var(--surface);
+  z-index: -1;
+}
+.arena-ring strong {
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -1px;
+}
+.arena-ring > span {
+  font-size: 10px;
+  color: var(--sales-muted);
+  margin-top: 4px;
+}
+.arena-ring.complete {
+  box-shadow: 0 0 0 5px var(--sales-accent-wash);
+}
+.arena-ring-stat > p {
+  font-size: 10px;
+  font-weight: 500;
+  margin: 13px 0 5px;
+}
+.arena-ring-stat > small {
+  font-size: 9px;
+  color: var(--sales-muted);
+}
+.arena-ring.complete ~ small {
+  color: var(--sales-teal);
+}
+.arena-spotlight-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  padding: 24px 0 12px;
+}
+.arena-spotlight-stats span {
+  font-size: 9px;
+  color: var(--sales-muted);
+  display: block;
+  line-height: 1.6;
+}
+.arena-spotlight-stats strong {
+  font-size: 21px;
+  font-weight: 550;
+  letter-spacing: -0.7px;
+  display: block;
+  margin-top: 8px;
+}
+.arena-no-leader .arena-podium-card.arena-place-1 {
+  min-height: 260px !important;
+}
+.arena-no-leader .arena-podium {
+  align-items: stretch;
+}
+@media (max-width: 950px) {
+  .arena-board {
+    padding: 24px;
+  }
+  .arena-challengers {
+    grid-template-columns: 1fr;
+  }
+  .arena-board-period {
+    max-width: 175px;
+    line-height: 1.6;
+  }
+  .arena-score {
+    font-size: 29px;
+  }
+  .arena-challengers button > span:nth-last-child(2) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .arena-challengers small {
+    margin: 0;
+  }
+}
+@media (max-width: 640px) {
+  .sales-dashboard h1 {
+    font-size: 35px;
+    letter-spacing: -1.5px;
+  }
+  .sales-heading p {
+    max-width: 270px;
+  }
+  .arena-board {
+    padding: 21px 15px;
+    border-radius: 21px;
+  }
+  .arena-board-header {
+    flex-direction: column;
+    gap: 13px;
+  }
+  .arena-board-period {
+    text-align: left;
+    max-width: none;
+    gap: 4px;
+  }
+  .arena-board-period > span {
+    display: none;
+  }
+  .arena-board-period small {
+    font-size: 8px;
+  }
+  .sales-dashboard .arena-board h2 {
+    font-size: 30px;
+    letter-spacing: -1.2px;
+    margin-top: 12px;
+  }
+  .arena-board-toolbar {
+    gap: 12px;
+    margin-top: 21px;
+  }
+  .arena-metric-switch {
+    width: 100%;
+  }
+  .arena-metric-switch button {
+    flex: 1;
+    padding: 9px 7px;
+    font-size: 10px;
+  }
+  .arena-leader-note {
+    font-size: 9px;
+  }
+  .arena-podium {
+    gap: 7px;
+    margin: 22px auto 13px;
+  }
+  .arena-podium-card {
+    padding: 14px 7px 11px !important;
+    min-height: 225px !important;
+    border-radius: 14px !important;
+  }
+  .arena-podium-card.arena-place-1 {
+    min-height: 254px !important;
+  }
+  .arena-no-leader .arena-podium-card.arena-place-1 {
+    min-height: 225px !important;
+  }
+  .arena-avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 16px;
+    font-size: 15px;
+    margin-top: 13px;
+  }
+  .arena-champion .arena-avatar {
+    width: 54px;
+    height: 54px;
+    font-size: 19px;
+    margin-top: 17px;
+  }
+  .arena-avatar i {
+    height: 22px;
+    width: 22px;
+    right: -7px;
+  }
+  .arena-avatar i svg {
+    height: 17px;
+    width: 17px;
+  }
+  .arena-rep-name {
+    font-size: 10px;
+    line-height: 1.5;
+    max-width: 95px;
+  }
+  .arena-rep-role {
+    font-size: 8px;
+    margin-bottom: 12px;
+  }
+  .arena-score {
+    font-size: 25px;
+    letter-spacing: -1px;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  .arena-score-unit {
+    font-size: 8px;
+    line-height: 1.5;
+  }
+  .arena-spotlight-link {
+    font-size: 8px;
+  }
+  .arena-podium-position {
+    font-size: 8px;
+  }
+  .arena-challengers button {
+    padding: 12px !important;
+    gap: 10px;
+  }
+  .arena-challengers strong {
+    font-size: 11px;
+  }
+  .arena-challengers small {
+    font-size: 8px;
+    max-width: 90px;
+    white-space: normal;
+  }
+  .arena-achievements {
+    gap: 8px;
+  }
+  .arena-achievement-label {
+    width: 100%;
+    margin-bottom: 4px;
+  }
+  .arena-dialog {
+    padding: 27px 20px;
+  }
+  .arena-spotlight-head {
+    gap: 13px;
+  }
+  .arena-spotlight-head .arena-avatar {
+    width: 50px;
+    height: 50px;
+    font-size: 19px;
+  }
+  .sales-dashboard .arena-spotlight-head h2 {
+    font-size: 23px;
+  }
+  .arena-rings {
+    gap: 8px;
+  }
+  .arena-ring {
+    width: 82px;
+    height: 82px;
+  }
+  .arena-ring strong {
+    font-size: 22px;
+  }
+  .arena-ring-stat > p {
+    font-size: 9px;
+    line-height: 1.6;
+  }
+  .arena-spotlight-stats {
+    gap: 12px;
+  }
+  .arena-spotlight-stats strong {
+    font-size: 17px;
+  }
+  .sales-full-scorecard > summary {
+    padding: 17px;
+    font-size: 11px;
+  }
+  .sales-full-scorecard > summary span {
+    font-size: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arena-board * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+.sales-dashboard .sales-heading h1 {
+  font-size: clamp(44px, 5.4vw, 78px);
+  letter-spacing: -3.8px;
+  line-height: 1.05;
+  font-weight: 650;
+}
+.sales-heading {
+  padding-block: 18px 12px;
+}
+.sales-heading h1 span {
+  letter-spacing: 1.3px;
+  align-self: center;
+  margin-left: 4px;
+}
+@media (max-width: 640px) {
+  .sales-dashboard .sales-heading h1 {
+    font-size: 49px;
+    letter-spacing: -2.7px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .sales-heading h1 span {
+    margin-left: 0;
+  }
+  .sales-heading {
+    padding-top: 10px;
+  }
+}
