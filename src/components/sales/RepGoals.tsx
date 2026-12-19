@@ -1,0 +1,172 @@
+import {
+  type SalesData,
+  type SalesRow,
+  TIME_ZONE,
+  ROSTER,
+  REP_KPI_TARGETS,
+  COMPANY_ANNUAL_REVENUE_TARGET,
+} from "@/lib/sales/model";
+const {
+  dailyCalls: DAILY_CALLS,
+  monthlyDiscoveries: MONTHLY_DISCOVERIES,
+  monthlyWonDeals: MONTHLY_DEALS,
+} = REP_KPI_TARGETS;
+const dollars = (n: number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(n);
+function Goal({
+  label,
+  value,
+  target,
+  unit,
+}: {
+  label: string;
+  value: number | null;
+  target: number;
+  unit: string;
+}) {
+  const met = value !== null && value >= target;
+  return (
+    <div className="sales-goal">
+      <div className="sales-goal-label">
+        <span>{label}</span>
+        <strong>
+          {value === null ? "—" : value.toLocaleString()}{" "}
+          <small>/ {target.toLocaleString()}</small>
+        </strong>
+      </div>
+      {value === null ? (
+        <p>Data unavailable</p>
+      ) : (
+        <>
+          <progress
+            aria-label={label}
+            max={target}
+            value={Math.min(value, target)}
+          />
+          <p className={met ? "sales-goal-met" : ""}>
+            {met
+              ? "✓ Goal met"
+              : `${(target - value).toLocaleString()} ${unit} remaining`}
+            <span>{Math.round((value / target) * 100)}%</span>
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+export function RepGoals({
+  data,
+  rows,
+}: {
+  data: SalesData;
+  rows: SalesRow[];
+}) {
+  const month = new Intl.DateTimeFormat("en-US", {
+    timeZone: TIME_ZONE,
+    month: "long",
+    year: "numeric",
+  }).format(new Date(data.range.monthStart));
+  const single = data.range.days.length === 1;
+  const period = single
+    ? data.range.days[0]
+    : `${data.range.days[0]} – ${data.range.days.at(-1)}`;
+  return (
+    <section className="sales-panel">
+      <div className="sales-section-head">
+        <div>
+          <h2>Rep KPI goals</h2>
+          <p>
+            Calls: {period} · Monthly goals: {month} · Pacific Time
+          </p>
+        </div>
+      </div>
+      <div className="sales-company-goal">
+        <div>
+          <strong>
+            Company goal · {dollars(COMPANY_ANNUAL_REVENUE_TARGET)} recognized
+            revenue / year
+          </strong>
+          <p>
+            Equal share across {ROSTER.length} reps:{" "}
+            {dollars(COMPANY_ANNUAL_REVENUE_TARGET / ROSTER.length)} per year ·{" "}
+            {dollars(COMPANY_ANNUAL_REVENUE_TARGET / ROSTER.length / 12)} per
+            month per rep.
+          </p>
+        </div>
+        <span>Recognized revenue actuals not connected</span>
+      </div>
+      <div className="sales-rep-goals">
+        {rows.map(({ rep, current }) => {
+          const callsOk = data.available.calls && !!rep.userId;
+          const days = data.daily.filter((d) => d.rep === rep.slug);
+          const metDays = days.filter((d) => d.dials >= DAILY_CALLS).length;
+          return (
+            <article key={rep.slug} className="sales-rep-goal-card">
+              <h3>{rep.name}</h3>
+              <p className="sales-goal-role">{rep.role}</p>
+              <Goal
+                label={
+                  single
+                    ? "Daily outbound calls"
+                    : `Outbound calls · ${data.range.days.length} days`
+                }
+                value={callsOk ? current.dials : null}
+                target={DAILY_CALLS * data.range.days.length}
+                unit="calls"
+              />
+              {!single && (
+                <details className="sales-goal-history">
+                  <summary>
+                    {callsOk
+                      ? `${metDays} / ${data.range.days.length} daily goals met`
+                      : "Daily data unavailable"}
+                  </summary>
+                  <p>
+                    Each selected calendar day has a 50-call goal; extra calls
+                    on one day do not complete another day’s goal.
+                  </p>
+                  {callsOk &&
+                    days.map((d) => (
+                      <div key={d.day}>
+                        <span>{d.day}</span>
+                        <span>
+                          {d.dials} / 50{" "}
+                          {d.dials >= 50 ? "✓" : `· ${50 - d.dials} left`}
+                        </span>
+                      </div>
+                    ))}
+                </details>
+              )}
+              <Goal
+                label="Monthly Discovery meetings"
+                value={
+                  data.available.appointments ? (current.monthlyBooked ?? null) : null
+                }
+                target={MONTHLY_DISCOVERIES}
+                unit="meetings"
+              />
+              <Goal
+                label="Monthly closed-won deals"
+                value={
+                  data.available.opportunities && rep.userId
+                    ? (current.monthlyWonCount ?? null)
+                    : null
+                }
+                target={MONTHLY_DEALS}
+                unit="deals"
+              />
+              <p className="sales-goal-note">
+                Discovery: non-cancelled meetings scheduled this month,
+                including future bookings. Wins retain original rep credit.
+              </p>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

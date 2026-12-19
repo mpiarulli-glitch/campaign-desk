@@ -63,3 +63,9 @@ The value above describes the payload type; map it to the real opportunity monet
 - No private token is required to render the empty/error states. Actual GHL data and production end-to-end verification require the token and mappings above.
 
 API references: [GHL opportunities v2](https://marketplace.gohighlevel.com/docs/2021-07-28/ghl/opportunities/search-opportunity/index.html), [conversations](https://marketplace.gohighlevel.com/docs/2021-07-28/ghl/conversations/search-conversation/index.html), [messages](https://marketplace.gohighlevel.com/docs/2021-07-28/ghl/conversations/get-messages/index.html).
+
+## Per-rep KPI goals
+
+Every rep has targets of **50 outbound calls per day**, **15 Discovery meetings per month**, and **2 closed-won deals per month**. Scorecards show live progress, remaining activity, and completion. Multi-day reports show 50 calls per selected calendar day and a daily breakdown; surplus on one day does not complete a different day's goal. Monthly KPIs always use the current Pacific month independently of the reporting range. Discovery goals count non-cancelled appointments scheduled within that entire month, including future bookings; missing calendar mappings show unavailable. Deal counts use the original-owner won ledger and survive onboarding moves. CSV export includes targets and KPI actuals.
+
+The company target is **$10M in revenue recognized during the year**. The equal-share planning target is $2M annually / approximately $166,667 monthly per rep. Recognized revenue actuals are explicitly unavailable until an authoritative recognition data source is connected. GHL opportunity monetary values are labeled as sales/opportunity value and are not assumed to be recognized revenue, cash collected, or annual contract value. Signing a 12-month agreement does not recognize its full value on the signing date. Existing client revenue and the timing of new sales are needed to forecast the company goal.
