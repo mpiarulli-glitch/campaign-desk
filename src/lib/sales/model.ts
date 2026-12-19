@@ -86,6 +86,37 @@ export function contractMonths(deal: Deal, fieldId: string | null) {
 // Contract Length count at their opportunity value and are flagged as missing.
 export const fullContractValue = (value: number, months?: number | null) =>
   months ? value * months : value;
+export type YearToDate = {
+  year: number;
+  start: string;
+  end: string;
+  wonValue: number;
+  wonContractValue: number;
+  wonCount: number;
+  missingContract: number;
+};
+// Won deals of every owner credited from Jan 1 (Pacific) of the current year.
+export function yearToDate(
+  won: { value: number; wonAt: string; contractMonths?: number | null }[],
+  now = new Date(),
+): YearToDate {
+  const year = Number(pacificDay(now).slice(0, 4));
+  const start = midnight(`${year}-01-01`),
+    end = midnight(`${year + 1}-01-01`);
+  const wins = won.filter((w) => inRange(w.wonAt, start, end));
+  return {
+    year,
+    start,
+    end,
+    wonValue: wins.reduce((s, w) => s + w.value, 0),
+    wonContractValue: wins.reduce(
+      (s, w) => s + fullContractValue(w.value, w.contractMonths),
+      0,
+    ),
+    wonCount: wins.length,
+    missingContract: wins.filter((w) => !w.contractMonths).length,
+  };
+}
 export type Call = {
   id: string;
   contactId?: string;
@@ -156,6 +187,8 @@ export type SalesData = {
   };
   warnings: string[];
   contractLengthField: boolean;
+  // Company progress toward the $10M goal. Resets every January 1, Pacific.
+  yearToDate: YearToDate | null;
   funnel?: import("./funnel").RepFunnel[];
 };
 export type DateRange = {

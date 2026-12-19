@@ -12,6 +12,7 @@ import "./sales.css";
 import { FunnelScorecards } from "./FunnelScorecards";
 import { WinnerBoard } from "./WinnerBoard";
 import { WinCelebration } from "./WinCelebration";
+import { GoalProgress } from "./GoalProgress";
 import { RepGoals } from "./RepGoals";
 import { SalesConnection } from "./SalesConnection";
 const money = (v: number) =>
@@ -425,6 +426,11 @@ export function SalesDashboard() {
           </details>
         </div>
       </header>
+      <GoalProgress
+        ytd={data?.yearToDate}
+        fullContract={fullContract}
+        loading={loading}
+      />
       <section className="sales-controls" aria-label="Dashboard filters">
         <div className="sales-filter">
           <label htmlFor="sales-range">Reporting period</label>
