@@ -77,3 +77,9 @@ The Sales arena ranks the selected reps by Calls, Discoveries, Wins, or Sales va
 Calls now use the location-wide `/conversations/messages/export` endpoint with `channel=Call`, date boundaries, complete cursor pagination, and a count-completeness check. This avoids scanning every conversation and fails unavailable rather than showing truncated totals. The legacy v2 API version header is preserved and was verified against live MEG calls.
 
 Follow-up tasks sync independently through `GET /api/sales/tasks` so the contact sweep does not delay the sales board. This endpoint requires `page.sales`, uses a separate 90-second cache and request coalescing, and accepts `refresh=1`. It returns its own synced timestamp; the queue shows loading or a clean failure state until a complete task read succeeds. `/api/sales` now returns `tasks: []` with `available.tasks: false`; consumers needing follow-ups should use the separate task endpoint. Manual refresh starts both reads. Large contact sweeps can still be slow, but they no longer block sales metrics.
+
+## Sales pipeline scope
+
+The selector, open-deal response, pipeline breakdown and per-rep open-pipeline KPIs are restricted to verified pipeline IDs for Luis Gomez, Jaycob Forrest, Jorge Ventura, Chris Evans, Jason Lucaci and Lauren York. Team breakdown includes every open deal in those pipelines, including Jorge's deals; Individual view filters those deals to the selected roster owner. Top KPI totals and the five-rep leaderboard remain scoped to the configured roster. Unrelated onboarding, agency, inbound and old-team pipelines are excluded. Won attribution still scans and retains wins across all pipelines so onboarding moves do not erase credit.
+
+Jaime Folgal's pipeline has not been created yet (confirmed by the owner). It is intentionally omitted. Once created, verify its GHL ID and add it to the allowlist in `src/lib/sales/pipelines.ts`.
