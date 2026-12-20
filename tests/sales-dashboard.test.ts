@@ -7,6 +7,8 @@ import {
   answered,
   csvCell,
   ROSTER,
+  elapsedBusinessDays,
+  sumDiscovery,
   type Rep,
   type Call,
   type Deal,
@@ -132,6 +134,25 @@ test("Show rate excludes future and missing-outcome meetings", () => {
   assert.equal(m.booked, 3);
   assert.equal(m.shows, 1);
   assert.equal(m.elapsedMeetings, 2);
+});
+test("team Discovery totals skip unmapped calendars instead of blanking the KPI", () => {
+  const totals = sumDiscovery([
+    { booked: 8, shows: 5, elapsedMeetings: 6 },
+    { booked: 11, shows: 7, elapsedMeetings: 8 },
+    { booked: null, shows: null, elapsedMeetings: null },
+  ]);
+  assert.equal(totals.booked, 19);
+  assert.equal(totals.shows, 12);
+  assert.equal(sumDiscovery([{ booked: null, shows: null, elapsedMeetings: null }]).booked, null);
+});
+test("call pacing uses elapsed Pacific business days, not every calendar day", () => {
+  assert.equal(
+    elapsedBusinessDays(
+      ["2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"],
+      new Date("2026-12-20T20:00:00Z"),
+    ),
+    1,
+  );
 });
 test("CSV escapes formulas, commas and quotes", () => {
   assert.equal(csvCell("=SUM(A1)"), `"'=SUM(A1)"`);

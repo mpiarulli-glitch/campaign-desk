@@ -3,6 +3,7 @@ import { can, isOwner } from "@/lib/auth";
 import { SalesGhlClient } from "@/lib/sales/client";
 import { LOCATION_ID } from "@/lib/sales/model";
 import { salesConnectionStatus, saveSalesApiKey } from "@/lib/sales/connection";
+import { salesDemoEnabled } from "@/lib/sales/demo";
 import { invalidateSalesCache } from "@/lib/sales/service";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,6 +13,16 @@ export async function GET() {
     return NextResponse.json(
       { error: "Sales access required." },
       { status: 403, headers },
+    );
+  if (salesDemoEnabled())
+    return NextResponse.json(
+      {
+        configured: true,
+        source: "demo",
+        updatedAt: null,
+        canManage: false,
+      },
+      { headers },
     );
   return NextResponse.json(
     { ...salesConnectionStatus(), canManage: await isOwner() },
@@ -49,6 +60,11 @@ export async function POST(request: NextRequest) {
       { status: 400, headers },
     );
   }
+  if (salesDemoEnabled())
+    return NextResponse.json(
+      { error: "Demo mode uses local fixture data and does not connect to GHL." },
+      { status: 400, headers },
+    );
   const apiKey = typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
   if (apiKey.length < 20 || apiKey.length > 4096 || /\s/.test(apiKey))
     return NextResponse.json(

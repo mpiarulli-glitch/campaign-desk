@@ -5,6 +5,7 @@ import {
   ROSTER,
   REP_KPI_TARGETS,
   COMPANY_ANNUAL_REVENUE_TARGET,
+  elapsedBusinessDays,
 } from "@/lib/sales/model";
 const {
   dailyCalls: DAILY_CALLS,
@@ -71,6 +72,7 @@ export function RepGoals({
     year: "numeric",
   }).format(new Date(data.range.monthStart));
   const single = data.range.days.length === 1;
+  const businessDays = Math.max(1, elapsedBusinessDays(data.range.days));
   const period = single
     ? data.range.days[0]
     : `${data.range.days[0]} – ${data.range.days.at(-1)}`;
@@ -115,7 +117,7 @@ export function RepGoals({
                     : `Outbound calls · ${data.range.days.length} days`
                 }
                 value={callsOk ? current.dials : null}
-                target={DAILY_CALLS * data.range.days.length}
+                target={DAILY_CALLS * (single ? 1 : businessDays)}
                 unit="calls"
               />
               {!single && (

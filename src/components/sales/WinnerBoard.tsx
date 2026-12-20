@@ -180,20 +180,14 @@ export function WinnerBoard({
       <header className="arena-board-header">
         <div>
           <div className="arena-kicker">
-            <Trophy /> THE WINNER BOARD
+            <Trophy /> Winner board
           </div>
-          <h2>
-            A little competition.
-            <br />
-            <em>A lot of momentum.</em>
-          </h2>
-          <p>Real work. Real results. Your next personal best starts here.</p>
+          <h2>Team leaders</h2>
         </div>
         <div className="arena-board-period">
-          <span>THE PLAYING FIELD</span>
           <strong>{period}</strong>
           <small>
-            Pacific Time · {monthToDate ? "month to date" : "selected reporting period"}
+            {monthToDate ? "Month to date" : "Selected period"}
           </small>
         </div>
       </header>
@@ -212,11 +206,11 @@ export function WinnerBoard({
         <span className="arena-leader-note" aria-live="polite">
           {hasWinner
             ? tied
-              ? "Shared lead. Double the energy."
-              : `${leader.row.rep.name.split(" ")[0]} leads the way.`
+              ? "Tied for the lead"
+              : `${leader.row.rep.name.split(" ")[0]} leads`
             : ranked.some((r) => r.value !== null)
-              ? "The board is ready for the first result."
-              : "Waiting for live data."}
+              ? "No leader yet"
+              : "Waiting for live data"}
         </span>
       </div>
       <div
@@ -263,16 +257,9 @@ export function WinnerBoard({
             </button>
           ))
         ) : (
-          <p>
-            50 calls. 15 Discoveries. 2 wins. Big goals, one good day at a time.
-          </p>
+          <p>No milestones completed yet.</p>
         )}
       </div>
-      <p className="arena-footnote">
-        Rankings use the selected period. Ties share a rank. Milestones use the
-        displayed daily period and current Pacific month. Sales value is GHL
-        opportunity value, not recognized revenue.
-      </p>
       <dialog
         ref={dialog}
         className="arena-dialog"
@@ -369,12 +356,6 @@ export function WinnerBoard({
                 </strong>
               </div>
             </div>
-            <p className="arena-footnote">
-              Discovery goals count non-cancelled meetings scheduled this month,
-              including future bookings. Won deals retain original sales credit
-              after onboarding moves. For multi-day call goals, check daily
-              completion in the KPI scorecard.
-            </p>
           </>
         )}
       </dialog>

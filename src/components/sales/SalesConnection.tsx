@@ -115,7 +115,11 @@ export function SalesConnection({ onConnected }: { onConnected: () => void }) {
             <p>
               locations.readonly, users.readonly, opportunities.readonly,
               contacts.readonly, calendars/events.readonly,
-              conversations.readonly, conversations/message.readonly
+              conversations.readonly, conversations/message.readonly.
+              Optional for document-level Agreements Sent:
+              documents_contracts/list.readonly. Without that scope, Sales
+              falls back to Agreement Sent / Contract Sent / Proposal Sent
+              pipeline stages.
             </p>
           </details>
         </form>
