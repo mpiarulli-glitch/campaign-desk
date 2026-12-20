@@ -404,7 +404,9 @@ export function SalesDashboard() {
             <span /> MARKETING EMPIRE GROUP
           </div>
           <h1>Road To $10M</h1>
-          <p>Team sales performance for the selected period.</p>
+          <p>
+            One team. Bigger ambitions. Every conversation moves us forward.
+          </p>
         </div>
         <div className="sales-heading-actions">
           <div

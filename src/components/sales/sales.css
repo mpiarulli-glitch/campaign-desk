@@ -2377,20 +2377,14 @@
   font-variant-numeric: tabular-nums;
   padding: 22px 28px 28px;
 }
-.sales-dashboard .sales-heading h1,
-.sales-dashboard h1 {
-  font-size: clamp(34px, 4vw, 48px);
-  letter-spacing: -1.6px;
-  line-height: 1.05;
-  margin: 6px 0 4px;
-}
 .sales-heading {
-  margin-bottom: 14px;
-  padding: 0;
+  margin-bottom: 26px;
+  padding: 8px 0 4px;
 }
 .sales-heading p {
   font-size: 13px;
-  margin: 0;
+  line-height: 1.7;
+  margin: 4px 0;
 }
 .sales-celebrate-preview {
   display: block;
@@ -2401,15 +2395,15 @@
   margin: 12px 14px 0;
 }
 .goal-progress {
-  padding: 14px 18px 12px;
-  margin: 0 0 14px;
-  border-radius: 16px;
+  padding: 18px 22px 16px;
+  margin: -8px 0 28px;
+  border-radius: 18px;
 }
 .goal-progress-top strong {
-  font-size: 22px;
+  font-size: 26px;
 }
 .goal-fill {
-  background: #00d4e8;
+  background: linear-gradient(90deg, #1f9e8f, #f0b429);
 }
 .goal-progress-stats {
   display: grid;
