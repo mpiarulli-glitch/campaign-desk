@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { can } from "@/lib/auth";
+import { salesDemoEnabled, salesDemoTasks } from "@/lib/sales/demo";
 import { salesTaskQueue } from "@/lib/sales/service";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,11 @@ export async function GET(request: NextRequest) {
     );
   try {
     return NextResponse.json(
-      await salesTaskQueue(request.nextUrl.searchParams.get("refresh") === "1"),
+      salesDemoEnabled()
+        ? salesDemoTasks()
+        : await salesTaskQueue(
+            request.nextUrl.searchParams.get("refresh") === "1",
+          ),
       { headers },
     );
   } catch {

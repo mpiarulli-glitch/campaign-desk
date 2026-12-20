@@ -23,10 +23,14 @@ export function GoalProgress({
   ytd,
   fullContract,
   loading,
+  periodWon,
+  openPipeline,
 }: {
   ytd: YearToDate | null | undefined;
   fullContract: boolean;
   loading: boolean;
+  periodWon?: number | null;
+  openPipeline?: number | null;
 }) {
   const target = COMPANY_ANNUAL_REVENUE_TARGET;
   if (!ytd)
@@ -42,7 +46,6 @@ export function GoalProgress({
   const value = fullContract ? ytd.wonContractValue : ytd.wonValue;
   const share = Math.min(1, value / target);
   const pace = yearPace(ytd);
-  const gap = value - target * pace;
   return (
     <section className="goal-progress" aria-label={`Progress to $10M in ${ytd.year}`}>
       <div className="goal-progress-top">
@@ -62,22 +65,36 @@ export function GoalProgress({
         aria-valuenow={Math.round(value)}
         aria-valuetext={`${money(value)} of ${money(target)}, ${(share * 100).toFixed(1)} percent`}
       >
-        <div className="goal-fill" style={{ width: `${share * 100}%` }} />
+        <div className="goal-fill" style={{ width: `${Math.max(share * 100, value ? 1.2 : 0)}%` }} />
         <div
           className="goal-pace"
           style={{ left: `${pace * 100}%` }}
-          title={`Where an even pace to $10M would be today: ${money(target * pace)}`}
+          title={`Calendar pace marker: ${Math.round(pace * 100)}% of the year elapsed`}
         />
+      </div>
+      <div className="goal-progress-stats">
+        <div>
+          <span>YTD won</span>
+          <strong>{money(value)}</strong>
+        </div>
+        <div>
+          <span>This period won</span>
+          <strong>{periodWon == null ? "—" : money(periodWon)}</strong>
+        </div>
+        <div>
+          <span>Open pipeline</span>
+          <strong>{openPipeline == null ? "—" : money(openPipeline)}</strong>
+        </div>
+        <div>
+          <span>Remaining to $10M</span>
+          <strong>{money(Math.max(0, target - value))}</strong>
+        </div>
       </div>
       <div className="goal-progress-foot">
         <span>
           {(share * 100).toFixed(1)}% there · {ytd.wonCount.toLocaleString()} won
           deals since Jan 1
         </span>
-        <span className={gap >= 0 ? "goal-ahead" : "goal-behind"}>
-          {gap >= 0 ? "Ahead of" : "Behind"} even pace by {money(Math.abs(gap))}
-        </span>
-        <span>{money(Math.max(0, target - value))} to go</span>
       </div>
       {fullContract && ytd.missingContract > 0 && (
         <p className="goal-note">

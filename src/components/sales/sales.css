@@ -2368,3 +2368,357 @@
     transition: none;
   }
 }
+
+/* Apple-style sales dashboard tightening. */
+.sales-dashboard {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding: 22px 28px 28px;
+}
+.sales-dashboard .sales-heading h1,
+.sales-dashboard h1 {
+  font-size: clamp(34px, 4vw, 48px);
+  letter-spacing: -1.6px;
+  line-height: 1.05;
+  margin: 6px 0 4px;
+}
+.sales-heading {
+  margin-bottom: 14px;
+  padding: 0;
+}
+.sales-heading p {
+  font-size: 13px;
+  margin: 0;
+}
+.sales-celebrate-preview {
+  display: block;
+  width: calc(100% - 28px);
+  margin: 14px 14px 0;
+}
+.sales-connection-popover .sales-notices {
+  margin: 12px 14px 0;
+}
+.goal-progress {
+  padding: 14px 18px 12px;
+  margin: 0 0 14px;
+  border-radius: 16px;
+}
+.goal-progress-top strong {
+  font-size: 22px;
+}
+.goal-fill {
+  background: #00d4e8;
+}
+.goal-progress-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.goal-progress-stats span {
+  display: block;
+  font-size: 11px;
+  color: var(--sales-muted);
+}
+.goal-progress-stats strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 15px;
+  letter-spacing: -0.3px;
+}
+.sales-kpis {
+  margin: 8px 0 16px;
+}
+.sales-card {
+  min-height: 0;
+  padding: 14px 16px 12px;
+  border-radius: 14px;
+}
+.sales-card strong {
+  font-size: 26px;
+  letter-spacing: -0.8px;
+}
+.arena-board {
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(0, 212, 232, 0.16), transparent 58%),
+    #0a0a0b;
+  color: #f5f5f7;
+  border-color: #1c1c1f;
+  border-radius: 20px;
+  padding: 16px 18px 14px;
+  margin: 8px 0 18px;
+}
+.arena-board .arena-kicker,
+.arena-board .arena-rep-role,
+.arena-board .arena-score-unit,
+.arena-board .arena-leader-note,
+.arena-board .arena-board-period small,
+.arena-board .arena-achievement-label,
+.arena-board .arena-achievements p {
+  color: #b4b4bb;
+}
+.sales-dashboard .arena-board h2 {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+  margin: 6px 0 0;
+  color: #f5f5f7;
+}
+.arena-board-toolbar {
+  margin: 12px 0 8px;
+}
+.arena-podium {
+  margin: 8px auto 10px;
+  padding-top: 0;
+  gap: 10px;
+}
+.sales-dashboard .arena-podium-card {
+  min-height: 176px !important;
+  padding: 12px 12px 10px !important;
+  background: #141416 !important;
+  border-color: #26262a !important;
+  color: #f5f5f7 !important;
+}
+.sales-dashboard .arena-challengers button {
+  min-height: 0 !important;
+  padding: 10px 14px !important;
+  background: #141416 !important;
+  border-color: #26262a !important;
+  color: #f5f5f7 !important;
+}
+.sales-dashboard .arena-podium-card.arena-place-1 {
+  min-height: 196px !important;
+}
+.sales-dashboard .arena-podium-card.arena-champion {
+  background: linear-gradient(165deg, #2a2418, #141416 62%) !important;
+  border-color: #6b5424 !important;
+}
+.sales-dashboard .arena-rep-name,
+.sales-dashboard .arena-score,
+.sales-dashboard .arena-challengers strong,
+.sales-dashboard .arena-challengers button > span:not(.arena-mini-avatar),
+.sales-dashboard .arena-spotlight-link,
+.sales-dashboard .arena-podium-position {
+  color: #f5f5f7 !important;
+}
+.sales-dashboard .arena-board .arena-mini-avatar,
+.sales-dashboard .arena-board .arena-avatar {
+  background: #2a2a2e;
+  color: #f5f5f7;
+  border-color: #3c3c41;
+}
+.sales-dashboard .arena-spotlight-link {
+  border-top-color: #26262a;
+}
+.sales-dashboard .arena-achievements {
+  border-top-color: #26262a;
+  padding: 12px 0 4px;
+}
+.arena-challengers {
+  margin-bottom: 10px;
+}
+.sales-dashboard .arena-rep-role,
+.sales-dashboard .arena-score-unit,
+.sales-dashboard .arena-challengers small {
+  color: #94949b !important;
+}
+.sales-dashboard .arena-board .arena-metric-switch {
+  background: #1c1c1f;
+  border-color: #26262a;
+}
+.sales-dashboard .arena-board .arena-metric-switch button {
+  color: #94949b !important;
+}
+.sales-dashboard .arena-board .arena-metric-switch button[aria-pressed="true"] {
+  background: #2a2a2e !important;
+  color: #f5f5f7 !important;
+}
+.arena-challengers button,
+.arena-achievements {
+  color: #f5f5f7;
+}
+.sales-dashboard .arena-challengers button {
+  background: #141416 !important;
+  border: 1px solid #26262a !important;
+}
+.sales-chart {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 16px 16px;
+}
+.sales-chart-grid {
+  position: absolute;
+  inset: 18px 16px 42px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.sales-chart-grid span {
+  display: block;
+  border-top: 1px solid var(--sales-line);
+  opacity: 0.7;
+}
+.sales-bars {
+  position: relative;
+  gap: 4px;
+  height: 188px;
+  min-width: 0;
+}
+.sales-bar-group {
+  min-width: 0;
+  position: relative;
+}
+.sales-bar-pair {
+  height: 136px;
+  gap: 2px;
+}
+.sales-bar-pair > div {
+  width: min(10px, 42%);
+  background: color-mix(in srgb, #00d4e8 28%, var(--sales-line));
+  border-radius: 3px 3px 0 0;
+}
+.sales-bar-pair > div + div {
+  background: #00d4e8;
+}
+.sales-bar-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 8px);
+  transform: translateX(-50%);
+  z-index: 2;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.sales-scorecard {
+  border: 1px solid var(--sales-line);
+  border-radius: 16px;
+  background: var(--surface);
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+.sales-scorecard-head {
+  padding: 16px 18px 8px;
+}
+.sales-scorecard-head h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+.sales-scorecard-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--sales-muted);
+}
+.sales-scorecard-cols,
+.sales-scorecard-row {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 0.9fr 0.8fr 1fr 1fr 1.1fr;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+}
+.sales-scorecard-cols {
+  padding: 8px 18px;
+  font-size: 11px;
+  color: var(--sales-muted);
+  border-bottom: 1px solid var(--sales-line);
+}
+.sales-scorecard-row {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 12px 18px;
+  text-align: left;
+}
+.sales-scorecard-rep + .sales-scorecard-rep {
+  border-top: 1px solid var(--sales-line);
+}
+.sales-scorecard-row strong {
+  display: block;
+  font-size: 14px;
+  letter-spacing: -0.3px;
+}
+.sales-scorecard-row small,
+.sales-scorecard-person small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--sales-muted);
+}
+.sales-scorecard-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sales-status-pill {
+  justify-self: start;
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--text-body);
+}
+.sales-spotlight {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 16px;
+  padding: 4px 18px 16px;
+  background: var(--bg-soft);
+}
+.sales-spotlight-rates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.sales-spotlight-rate span,
+.sales-spotlight-cues small {
+  display: block;
+  font-size: 11px;
+  color: var(--sales-muted);
+  margin-top: 4px;
+}
+.sales-spotlight-rate strong {
+  display: block;
+  margin: 4px 0;
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+.sales-spotlight-cues ul {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sales-performance-toolbar {
+  justify-content: flex-end;
+  margin: 0 0 10px;
+}
+@media (max-width: 980px) {
+  .goal-progress-stats,
+  .sales-scorecard-cols {
+    display: none;
+  }
+  .sales-scorecard-row,
+  .sales-spotlight,
+  .sales-spotlight-rates {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sales-scorecard-person {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 640px) {
+  .sales-dashboard {
+    padding: 16px 14px 24px;
+  }
+  .goal-progress-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}

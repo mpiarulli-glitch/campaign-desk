@@ -160,7 +160,12 @@ export class SalesGhlClient {
   }
   async tasks() {
     const contacts = await this.contacts();
+    const deadline = Date.now() + 25_000;
     const batches = await mapLimit(contacts, 4, async (c) => {
+      if (Date.now() > deadline)
+        throw new Error(
+          "Follow-up task sync timed out. Refresh to try again.",
+        );
       const r = await this.get<{ tasks: Task[] }>(
         `/contacts/${encodeURIComponent(c.id)}/tasks`,
       );

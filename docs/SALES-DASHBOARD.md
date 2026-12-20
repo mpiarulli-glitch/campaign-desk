@@ -84,9 +84,9 @@ The selector, open-deal response, pipeline breakdown and per-rep open-pipeline K
 
 Jaime Folgal's pipeline has not been created yet (confirmed by the owner). It is intentionally omitted. Once created, verify its GHL ID and add it to the allowlist in `src/lib/sales/pipelines.ts`.
 
-## Rep funnel scorecards
+## Rep scorecard
 
-**Rep performance → Funnel** follows MEG's actual process: outbound calls → Discovery meeting → Strategy / Proposal meeting (scope-of-work review) → Closed-won. The Goals tab preserves the existing 50-call / 15-Discovery / two-win target scorecards. The GHL connection form is collapsed behind the header gear, and the Road To $10M heading is enlarged.
+The Sales tab opens on Road To $10M, factual progress (YTD won, this period won, open pipeline, remaining), then the five KPI cards, then the winner board. **Rep performance** is a compact scorecard: one row per rep with calls, Discoveries, Strategy / Proposal, closed-won, open pipeline, and a status pill. Click a row to open conversion rates and coaching. The Goals tab preserves the existing 50-call / 15-Discovery / two-win targets. Team Discovery totals include every rep with a linked calendar and note any unlinked calendar instead of blanking the team KPI. Call coaching uses elapsed Pacific business days and shows `X / Y` progress, or `No dial logs synced` when a rep has no dial activity. The GHL connection form, win-celebration preview, and data-coverage notes sit behind the header gear.
 
 Strategy counts use live calendar events, not an Agreement Sent stage proxy. Verified calendar IDs are configured in the roster for Luis, Jaycob, Lauren, Chris, and both active Jason Strategy calendars. Optional `GHL_SALES_REPS_JSON` entries can override `strategyCalendarIds` with an array of real IDs. No additional token scopes are required beyond `calendars/events.readonly` already used for Discovery events. Chris's Discovery mapping remains unavailable until a calendar is explicitly configured.
 

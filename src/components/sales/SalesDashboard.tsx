@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   csvCell,
+  sumDiscovery,
   TIME_ZONE,
   type Metrics,
   type SalesData,
@@ -9,11 +10,11 @@ import {
   type Task,
 } from "@/lib/sales/model";
 import "./sales.css";
-import { FunnelScorecards } from "./FunnelScorecards";
 import { WinnerBoard } from "./WinnerBoard";
 import { WinCelebration } from "./WinCelebration";
 import { GoalProgress } from "./GoalProgress";
 import { RepGoals } from "./RepGoals";
+import { RepScorecard } from "./RepScorecard";
 import { SalesConnection } from "./SalesConnection";
 const money = (v: number) =>
   new Intl.NumberFormat("en-US", {
@@ -108,9 +109,10 @@ export function SalesDashboard() {
   const [data, setData] = useState<SalesData | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
-  const [performanceView, setPerformanceView] = useState<"funnel" | "goals">(
-    "funnel",
+  const [performanceView, setPerformanceView] = useState<"scorecard" | "goals">(
+    "scorecard",
   );
+  const [hoverBar, setHoverBar] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [previewSignal, setPreviewSignal] = useState(0);
@@ -124,8 +126,10 @@ export function SalesDashboard() {
     const controller = new AbortController();
     setQueue(null);
     setQueueError("");
+    const timeout = AbortSignal.timeout(32_000);
+    const signal = AbortSignal.any([controller.signal, timeout]);
     fetch(`/api/sales/tasks${retry ? "?refresh=1" : ""}`, {
-      signal: controller.signal,
+      signal,
       cache: "no-store",
     })
       .then(async (r) => {
@@ -137,7 +141,11 @@ export function SalesDashboard() {
       .catch((e) => {
         if (!controller.signal.aborted)
           setQueueError(
-            e instanceof Error ? e.message : "Follow-up tasks unavailable.",
+            e instanceof Error && e.name === "TimeoutError"
+              ? "Follow-up tasks timed out."
+              : e instanceof Error
+                ? e.message
+                : "Follow-up tasks unavailable.",
           );
       });
     return () => controller.abort();
@@ -203,7 +211,12 @@ export function SalesDashboard() {
   const available = data?.available;
   const owners = rows.map((r) => r.rep.userId).filter(Boolean);
   const mapped = rows.every((r) => r.rep.userId);
-  const meetingsMapped = rows.every((r) => r.rep.calendarId);
+  const discovery = sumDiscovery(rows.map((r) => r.current));
+  const previousDiscovery = sumDiscovery(rows.map((r) => r.previous));
+  const unmappedCalendars = rows
+    .filter((r) => !r.rep.calendarId)
+    .map((r) => r.rep.name.split(" ")[0]);
+  const meetingsMapped = discovery.booked !== null;
   const deals =
     data?.deals.filter(
       (d) =>
@@ -340,9 +353,13 @@ export function SalesDashboard() {
     },
     {
       label: "Discovery meetings",
-      value: current.booked === null ? "—" : num(current.booked),
-      detail: `${rate(current.shows || 0, current.elapsedMeetings || 0)} show rate${meetingsMapped ? "" : " · calendar mapping incomplete"}`,
-      ok: available?.appointments && meetingsMapped,
+      value: discovery.booked === null ? "—" : num(discovery.booked),
+      detail: `${rate(discovery.shows || 0, discovery.elapsedMeetings || 0)} show rate${
+        unmappedCalendars.length
+          ? ` · ${unmappedCalendars.join(", ")} calendar not linked`
+          : ""
+      }`,
+      ok: Boolean(available?.appointments && meetingsMapped),
       key: "booked" as const,
     },
     {
@@ -378,9 +395,7 @@ export function SalesDashboard() {
             <span /> MARKETING EMPIRE GROUP
           </div>
           <h1>Road To $10M</h1>
-          <p>
-            One team. Bigger ambitions. Every conversation moves us forward.
-          </p>
+          <p>Team sales performance for the selected period.</p>
         </div>
         <div className="sales-heading-actions">
           <div
@@ -404,23 +419,33 @@ export function SalesDashboard() {
               Full contract
             </button>
           </div>
-          <button
-            type="button"
-            className="sales-celebrate-preview"
-            onClick={() => setPreviewSignal((n) => n + 1)}
-            title="Show what every screen sees when a deal closes"
-          >
-            Preview win celebration
-          </button>
-          <div className="sales-live">Pacific Time</div>
           <details className="sales-connection-settings">
             <summary
-              aria-label="GHL connection settings"
-              title="Connection settings"
+              aria-label="Sales settings"
+              title="Sales settings"
             >
               ⚙
             </summary>
             <div className="sales-connection-popover">
+              <button
+                type="button"
+                className="sales-celebrate-preview"
+                onClick={() => setPreviewSignal((n) => n + 1)}
+              >
+                Preview win celebration
+              </button>
+              {data?.warnings.length ? (
+                <details className="sales-notices">
+                  <summary>
+                    Data coverage · {data.warnings.length} notes
+                  </summary>
+                  <ul>
+                    {data.warnings.map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
               <SalesConnection onConnected={() => setRetry((n) => n + 1)} />
             </div>
           </details>
@@ -430,6 +455,12 @@ export function SalesDashboard() {
         ytd={data?.yearToDate}
         fullContract={fullContract}
         loading={loading}
+        periodWon={
+          data && available?.opportunities && mapped ? current.wonValue : null
+        }
+        openPipeline={
+          data && available?.opportunities && mapped ? current.openValue : null
+        }
       />
       <section className="sales-controls" aria-label="Dashboard filters">
         <div className="sales-filter">
@@ -471,32 +502,26 @@ export function SalesDashboard() {
             </label>
           </div>
         )}
-        <div className="sales-view" aria-label="Dashboard view">
-          <button
-            aria-pressed={view === "team"}
-            onClick={() => setView("team")}
+        <label className="sales-filter">
+          Sales rep
+          <select
+            value={view === "team" ? "all" : rep}
+            onChange={(e) => {
+              if (e.target.value === "all") setView("team");
+              else {
+                setView("individual");
+                setRep(e.target.value);
+              }
+            }}
           >
-            Team View <small>Admin</small>
-          </button>
-          <button
-            aria-pressed={view === "individual"}
-            onClick={() => setView("individual")}
-          >
-            Individual Rep
-          </button>
-        </div>
-        {view === "individual" && (
-          <label className="sales-filter">
-            Sales rep
-            <select value={rep} onChange={(e) => setRep(e.target.value)}>
-              {(data?.rows || []).map((r) => (
-                <option value={r.rep.slug} key={r.rep.slug}>
-                  {r.rep.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+            <option value="all">All</option>
+            {(data?.rows || []).map((r) => (
+              <option value={r.rep.slug} key={r.rep.slug}>
+                {r.rep.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="sales-sync">
           <span aria-live="polite">
             {loading
@@ -532,18 +557,6 @@ export function SalesDashboard() {
             {e.message}
           </div>
         ))}
-      {data?.warnings.length ? (
-        <details className="sales-notices">
-          <summary>
-            Data coverage & attribution · {data.warnings.length} notes
-          </summary>
-          <ul>
-            {data.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
       {loading ? (
         <div
           className="sales-skeleton"
@@ -566,7 +579,6 @@ export function SalesDashboard() {
         </Empty>
       ) : (
         <>
-          <WinnerBoard data={data} rows={rows} fullContract={fullContract} />
           <section
             className="sales-kpis"
             aria-label="Key performance indicators"
@@ -581,8 +593,16 @@ export function SalesDashboard() {
                 <p>{c.ok ? c.detail : "Data unavailable"}</p>
                 {c.ok && c.key !== "openValue" ? (
                   <Delta
-                    current={current[c.key] || 0}
-                    previous={previous[c.key] || 0}
+                    current={
+                      c.key === "booked"
+                        ? discovery.booked || 0
+                        : current[c.key] || 0
+                    }
+                    previous={
+                      c.key === "booked"
+                        ? previousDiscovery.booked || 0
+                        : previous[c.key] || 0
+                    }
                   />
                 ) : (
                   <span className="sales-muted">
@@ -594,20 +614,17 @@ export function SalesDashboard() {
               </article>
             ))}
           </section>
+          <WinnerBoard data={data} rows={rows} fullContract={fullContract} />
           <div className="sales-performance-toolbar">
-            <div>
-              <h2>Rep performance</h2>
-              <p>See the progress. Coach the next step.</p>
-            </div>
             <div
               className="arena-metric-switch"
               aria-label="Rep scorecard view"
             >
               <button
-                aria-pressed={performanceView === "funnel"}
-                onClick={() => setPerformanceView("funnel")}
+                aria-pressed={performanceView === "scorecard"}
+                onClick={() => setPerformanceView("scorecard")}
               >
-                Funnel
+                Scorecard
               </button>
               <button
                 aria-pressed={performanceView === "goals"}
@@ -617,8 +634,8 @@ export function SalesDashboard() {
               </button>
             </div>
           </div>
-          {performanceView === "funnel" ? (
-            <FunnelScorecards data={data} rows={rows} />
+          {performanceView === "scorecard" ? (
+            <RepScorecard data={data} rows={rows} fullContract={fullContract} />
           ) : (
             <RepGoals data={data} rows={rows} />
           )}
@@ -779,28 +796,50 @@ export function SalesDashboard() {
                   role="img"
                   aria-label="Outbound dials and answered calls"
                 >
+                  <div className="sales-chart-grid" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
                   <div className="sales-bars">
-                    {chart.map((c) => (
-                      <div className="sales-bar-group" key={c.label}>
-                        <div className="sales-bar-value">{num(c.dials)}</div>
-                        <div className="sales-bar-pair">
-                          <div
-                            title={`${c.label}: ${c.dials} dials`}
-                            style={{
-                              height: `${(c.dials / Math.max(1, ...chart.map((c) => c.dials))) * 150}px`,
-                            }}
-                          />
-                          <div
-                            title={`${c.label}: ${c.answers} answers`}
-                            style={{
-                              height: `${(c.answers / Math.max(1, ...chart.map((c) => c.dials))) * 150}px`,
-                            }}
-                          />
+                    {chart.map((c, i) => {
+                      const showLabel =
+                        chart.length <= 10 ||
+                        i === 0 ||
+                        i === chart.length - 1 ||
+                        i % Math.ceil(chart.length / 8) === 0;
+                      return (
+                        <div
+                          className="sales-bar-group"
+                          key={c.label}
+                          onMouseEnter={() => setHoverBar(c.label)}
+                          onMouseLeave={() => setHoverBar(null)}
+                        >
+                          {hoverBar === c.label ? (
+                            <div className="sales-bar-tooltip">
+                              {c.label}: {num(c.dials)} dials · {num(c.answers)}{" "}
+                              answered
+                            </div>
+                          ) : null}
+                          <div className="sales-bar-pair">
+                            <div
+                              style={{
+                                height: `${(c.dials / Math.max(1, ...chart.map((x) => x.dials))) * 132}px`,
+                              }}
+                            />
+                            <div
+                              style={{
+                                height: `${(c.answers / Math.max(1, ...chart.map((x) => x.dials))) * 132}px`,
+                              }}
+                            />
+                          </div>
+                          <small>{showLabel ? c.label : ""}</small>
+                          <span className="sales-sr">
+                            {c.dials} dials, {c.answers} answers
+                          </span>
                         </div>
-                        <small>{c.label}</small>
-                        <span className="sales-sr">{c.answers} answers</span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -867,7 +906,9 @@ export function SalesDashboard() {
                               {pipeline === "all" ? s.pipelineName : ""}
                             </small>
                           </div>
-                          <span>{ds.length} deals</span>
+                          <span>
+                            {ds.length} {ds.length === 1 ? "deal" : "deals"}
+                          </span>
                           <b>{money(value)}</b>
                           <div className="sales-stage-track">
                             <i
@@ -960,9 +1001,14 @@ export function SalesDashboard() {
                 />
               </div>
               {queueError ? (
-                <Empty>{queueError}</Empty>
+                <Empty>
+                  {queueError}{" "}
+                  <button type="button" onClick={() => setRetry((n) => n + 1)}>
+                    Retry
+                  </button>
+                </Empty>
               ) : !queue ? (
-                <Empty>Syncing follow-ups in the background…</Empty>
+                <Empty>Loading follow-ups…</Empty>
               ) : !queue.tasks.some((t) =>
                   owners.includes(t.assignedTo || ""),
                 ) ? (

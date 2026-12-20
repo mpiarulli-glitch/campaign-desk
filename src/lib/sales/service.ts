@@ -428,8 +428,43 @@ export async function salesTaskQueue(force = false) {
     return { tasks: taskCache.tasks, syncedAt: taskCache.syncedAt };
   if (taskPending) return taskPending;
   taskPending = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              "Follow-up task sync timed out. Refresh to try again.",
+            ),
+          ),
+        28_000,
+      );
+    });
     const client = new SalesGhlClient();
-    const [users, tasks] = await Promise.all([client.users(), client.tasks()]);
+    const work = Promise.all([client.users(), client.tasks()]);
+    work.catch(() => undefined);
+    try {
+      const [users, tasks] = await Promise.race([work, timeout]);
+      return await finishTaskQueue(users, tasks);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
+  try {
+    return await taskPending;
+  } finally {
+    taskPending = null;
+  }
+}
+async function finishTaskQueue(
+  users: {
+    id: string;
+    name?: string;
+    firstName?: string;
+    lastName?: string;
+  }[],
+  tasks: Task[],
+) {
     const config = salesConfig();
     const owners = ROSTER.map((r) => {
       const exact = users.filter(
@@ -450,10 +485,4 @@ export async function salesTaskQueue(force = false) {
     };
     taskCache = { ...result, expires: Date.now() + 90000 };
     return result;
-  })();
-  try {
-    return await taskPending;
-  } finally {
-    taskPending = null;
-  }
 }
