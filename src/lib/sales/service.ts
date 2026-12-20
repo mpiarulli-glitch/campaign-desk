@@ -1,3 +1,11 @@
+import {
+  countsFromDocuments,
+  countsFromPipeline,
+  unavailableAgreements,
+  type AgreementCounts,
+  type AgreementDocument,
+  type AgreementSource,
+} from "./agreements";
 import { buildRepFunnel } from "./funnel";
 import { salesPipelines, salesOpenDeals } from "./pipelines";
 import { SalesGhlClient } from "./client";
@@ -78,6 +86,11 @@ export function metrics(
   end: string,
   range: DateRange,
   now = new Date(),
+  agreements: AgreementCounts = {
+    sent: null,
+    signed: null,
+    signRate: null,
+  },
 ): Metrics {
   const c = calls.filter(
     (c) =>
@@ -146,6 +159,9 @@ export function metrics(
           inRange(d.wonAt, range.monthStart, range.monthEnd),
       )
       .reduce((s, d) => s + d.value, 0),
+    agreementsSent: agreements.sent,
+    agreementsSigned: agreements.signed,
+    agreementSignRate: agreements.signRate,
   };
 }
 export async function salesDashboard(
@@ -202,6 +218,8 @@ async function load(range: DateRange): Promise<SalesData> {
   const upcomingEnd = midnight(shiftDay(pacificDay(new Date()), 4));
   const meetingMonthEnd = monthlyMeetingEnd(range.monthStart);
   const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
+  let documents: AgreementDocument[] | null = null;
+  let documentsScopeMissing = false;
   const [deals, pipelines, calls, appointments, strategyAppointments] =
     await Promise.all([
       source("opportunities", () => client.opportunities(), []),
@@ -259,6 +277,13 @@ async function load(range: DateRange): Promise<SalesData> {
         [],
       ),
     ]);
+  try {
+    documents = await client.documents(range.previousStart, range.end);
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    documentsScopeMissing = status === 401 || status === 403;
+    documents = null;
+  }
   const scopedOpenDeals = salesOpenDeals(deals);
   let contractFieldId: string | null = null;
   try {
@@ -330,6 +355,60 @@ async function load(range: DateRange): Promise<SalesData> {
   warnings.push(
     "Won credit is retained from the first observed win or authenticated workflow event. Backfill wins moved before this integration was enabled.",
   );
+  let agreementSource: AgreementSource = "unavailable";
+  let currentAgreements: Map<string, AgreementCounts> =
+    unavailableAgreements(reps);
+  let previousAgreements: Map<string, AgreementCounts> =
+    unavailableAgreements(reps);
+  if (documents && documents.length) {
+    agreementSource = "documents";
+    currentAgreements = countsFromDocuments(
+      documents,
+      reps,
+      range.start,
+      range.end,
+    );
+    previousAgreements = countsFromDocuments(
+      documents,
+      reps,
+      range.previousStart,
+      range.previousEnd,
+    );
+    warnings.push(
+      "Agreements Sent uses GHL Documents & Contracts for the selected period.",
+    );
+  } else {
+    const currentPipe = countsFromPipeline(
+      deals,
+      pipelines,
+      reps,
+      range.start,
+      range.end,
+    );
+    const previousPipe = countsFromPipeline(
+      deals,
+      pipelines,
+      reps,
+      range.previousStart,
+      range.previousEnd,
+    );
+    if (currentPipe.configured) {
+      agreementSource = "pipeline";
+      currentAgreements = currentPipe.counts;
+      previousAgreements = previousPipe.counts;
+      warnings.push(
+        documentsScopeMissing
+          ? "Agreements Sent is using pipeline stages because the GHL token is missing documents_contracts/list.readonly."
+          : "Agreements Sent is using pipeline stages named Agreement Sent, Contract Sent, or Proposal Sent. Enable documents_contracts/list.readonly for document-level sign tracking.",
+      );
+    } else {
+      warnings.push(
+        documentsScopeMissing
+          ? "Agreements Sent is not tracked. Grant documents_contracts/list.readonly or map Agreement Sent / Contract Sent / Proposal Sent pipeline stages."
+          : "Agreements Sent is not tracked. No GHL documents were returned and no Agreement Sent, Contract Sent, or Proposal Sent stages were found. Set GHL_AGREEMENT_STAGES_JSON to map stages.",
+      );
+    }
+  }
   const available = {
     calls: !errors.some((e) => e.source === "calls"),
     opportunities: !errors.some((e) =>
@@ -341,8 +420,9 @@ async function load(range: DateRange): Promise<SalesData> {
   return {
     contractLengthField: Boolean(contractFieldId),
     yearToDate: available.opportunities ? yearToDate(won) : null,
-    funnel: reps.map((rep) =>
-      buildRepFunnel({
+    agreementSource,
+    funnel: reps.map((rep) => {
+      const funnel = buildRepFunnel({
         rep,
         calls,
         discoveries: appointments,
@@ -356,8 +436,21 @@ async function load(range: DateRange): Promise<SalesData> {
           strategies: !errors.some((e) => e.source === "strategy appointments"),
           wins: available.opportunities,
         },
-      }),
-    ),
+      });
+      const agreements = currentAgreements.get(rep.slug);
+      funnel.rates.agreementToSigned = {
+        from: agreements?.sent ?? null,
+        progressed: agreements?.signed ?? null,
+        percent: agreements?.signRate ?? null,
+        reason:
+          agreements?.sent === null
+            ? "Agreement source is not configured."
+            : agreements?.sent === 0
+              ? "No agreements sent in this period."
+              : null,
+      };
+      return funnel;
+    }),
     syncedAt: new Date().toISOString(),
     range,
     rows: reps.map((rep) => ({
@@ -371,6 +464,8 @@ async function load(range: DateRange): Promise<SalesData> {
         range.start,
         range.end,
         range,
+        new Date(),
+        currentAgreements.get(rep.slug),
       ),
       previous: metrics(
         rep,
@@ -381,6 +476,8 @@ async function load(range: DateRange): Promise<SalesData> {
         range.previousStart,
         range.previousEnd,
         range,
+        new Date(),
+        previousAgreements.get(rep.slug),
       ),
     })),
     deals: scopedOpenDeals,

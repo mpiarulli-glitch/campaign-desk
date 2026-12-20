@@ -23,6 +23,7 @@ export type RepFunnel = {
     callToDiscovery: FunnelRate;
     discoveryToStrategy: FunnelRate;
     strategyToWin: FunnelRate;
+    agreementToSigned?: FunnelRate;
   };
   coverage: string[];
 };
@@ -235,6 +236,14 @@ export function funnelCoaching({
       `${monthlyWins.toLocaleString()} / ${REP_KPI_TARGETS.monthlyWonDeals} closed-won deals this month.`,
     );
   return cues;
+}
+export function agreementCoaching(
+  sent: number | null,
+  signed: number | null,
+) {
+  if (sent === null || signed === null) return "Agreements not tracked.";
+  if (sent === 0) return "No agreements sent in this period.";
+  return `${signed.toLocaleString()} / ${sent.toLocaleString()} agreements signed.`;
 }
 export function repStatusPill({
   dials,

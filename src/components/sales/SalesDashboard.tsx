@@ -92,6 +92,9 @@ function sum(rows: SalesRow[], key: "current" | "previous") {
       monthlyWon: 0,
       monthlyWonCount: 0,
       monthlyBooked: 0,
+      agreementsSent: 0,
+      agreementsSigned: 0,
+      agreementSignRate: 0,
     } as Metrics,
   );
 }
@@ -271,6 +274,9 @@ export function SalesDashboard() {
       "Month to date won deals",
       "Monthly won deal target",
       "Strategy/Proposal meetings scheduled in selected period",
+      "Agreements sent",
+      "Agreements signed",
+      "Agreement sign rate percent",
       "Call to Discovery matched-contact progression percent",
       "Call to Discovery starting contacts",
       "Discovery to Strategy matched-contact progression percent",
@@ -306,6 +312,9 @@ export function SalesDashboard() {
       2,
       data?.funnel?.find((f) => f.slug === r.rep.slug)?.strategyMeetings ??
         null,
+      r.current.agreementsSent,
+      r.current.agreementsSigned,
+      r.current.agreementSignRate,
       data?.funnel?.find((f) => f.slug === r.rep.slug)?.rates.callToDiscovery
         .percent ?? null,
       data?.funnel?.find((f) => f.slug === r.rep.slug)?.rates.callToDiscovery
@@ -665,6 +674,8 @@ export function SalesDashboard() {
                         "Answers",
                         "Answer %",
                         "Booked",
+                        "Agreements sent",
+                        "Sign rate",
                         "Open pipeline",
                         fullContract ? "Won full contract" : "Won sales value",
                         "Monthly sales quota",
@@ -683,11 +694,13 @@ export function SalesDashboard() {
                                     ]
                                   : i === 4
                                     ? tooltips["Discovery meetings"]
-                                    : i === 5
-                                      ? tooltips["Open pipeline"]
-                                      : i === 6
-                                        ? tooltips["Won opportunity value"]
-                                        : "Current Pacific month won revenue divided by configured monthly quota. Independent of reporting range."
+                                    : i === 5 || i === 6
+                                      ? "Agreements sent in the selected period and the share later signed. Uses GHL Documents when scoped, otherwise mapped pipeline stages."
+                                      : i === 7
+                                        ? tooltips["Open pipeline"]
+                                        : i === 8
+                                          ? tooltips["Won opportunity value"]
+                                          : "Current Pacific month won revenue divided by configured monthly quota. Independent of reporting range."
                               }
                             />
                           )}
@@ -739,6 +752,16 @@ export function SalesDashboard() {
                               {available?.appointments
                                 ? (m.booked ?? "—")
                                 : "—"}
+                            </td>
+                            <td>
+                              {m.agreementsSent === null
+                                ? "—"
+                                : num(m.agreementsSent)}
+                            </td>
+                            <td>
+                              {m.agreementSignRate === null
+                                ? "—"
+                                : `${m.agreementSignRate.toFixed(1)}%`}
                             </td>
                             <td>{dealsOk ? money(m.openValue) : "—"}</td>
                             <td className="sales-won">

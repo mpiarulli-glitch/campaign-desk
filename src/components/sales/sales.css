@@ -2442,13 +2442,16 @@
 }
 .arena-board {
   background:
-    radial-gradient(ellipse at 50% 18%, rgba(0, 212, 232, 0.16), transparent 58%),
-    #0a0a0b;
-  color: #f5f5f7;
-  border-color: #1c1c1f;
+    radial-gradient(ellipse at 50% 0%, #ecfbfd, transparent 58%),
+    #ffffff;
+  color: #0e1116;
+  border: 1px solid #e6e9ef;
   border-radius: 20px;
   padding: 16px 18px 14px;
   margin: 8px 0 18px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px rgba(15, 23, 42, 0.06);
 }
 .arena-board .arena-kicker,
 .arena-board .arena-rep-role,
@@ -2457,13 +2460,13 @@
 .arena-board .arena-board-period small,
 .arena-board .arena-achievement-label,
 .arena-board .arena-achievements p {
-  color: #b4b4bb;
+  color: #5c6574;
 }
 .sales-dashboard .arena-board h2 {
   font-size: 22px;
   letter-spacing: -0.6px;
   margin: 6px 0 0;
-  color: #f5f5f7;
+  color: #0e1116;
 }
 .arena-board-toolbar {
   margin: 12px 0 8px;
@@ -2476,23 +2479,23 @@
 .sales-dashboard .arena-podium-card {
   min-height: 176px !important;
   padding: 12px 12px 10px !important;
-  background: #141416 !important;
-  border-color: #26262a !important;
-  color: #f5f5f7 !important;
+  background: #f8fafc !important;
+  border-color: #e6e9ef !important;
+  color: #0e1116 !important;
 }
 .sales-dashboard .arena-challengers button {
   min-height: 0 !important;
   padding: 10px 14px !important;
-  background: #141416 !important;
-  border-color: #26262a !important;
-  color: #f5f5f7 !important;
+  background: #ffffff !important;
+  border: 1px solid #e6e9ef !important;
+  color: #0e1116 !important;
 }
 .sales-dashboard .arena-podium-card.arena-place-1 {
   min-height: 196px !important;
 }
 .sales-dashboard .arena-podium-card.arena-champion {
-  background: linear-gradient(165deg, #2a2418, #141416 62%) !important;
-  border-color: #6b5424 !important;
+  background: linear-gradient(165deg, #fff8ea, #ffffff 62%) !important;
+  border-color: #e4c27a !important;
 }
 .sales-dashboard .arena-rep-name,
 .sales-dashboard .arena-score,
@@ -2500,19 +2503,19 @@
 .sales-dashboard .arena-challengers button > span:not(.arena-mini-avatar),
 .sales-dashboard .arena-spotlight-link,
 .sales-dashboard .arena-podium-position {
-  color: #f5f5f7 !important;
+  color: #0e1116 !important;
 }
 .sales-dashboard .arena-board .arena-mini-avatar,
 .sales-dashboard .arena-board .arena-avatar {
-  background: #2a2a2e;
-  color: #f5f5f7;
-  border-color: #3c3c41;
+  background: #eef6f8;
+  color: #0e1116;
+  border-color: #d5e6ea;
 }
 .sales-dashboard .arena-spotlight-link {
-  border-top-color: #26262a;
+  border-top-color: #e6e9ef;
 }
 .sales-dashboard .arena-achievements {
-  border-top-color: #26262a;
+  border-top-color: #e6e9ef;
   padding: 12px 0 4px;
 }
 .arena-challengers {
@@ -2521,26 +2524,80 @@
 .sales-dashboard .arena-rep-role,
 .sales-dashboard .arena-score-unit,
 .sales-dashboard .arena-challengers small {
-  color: #94949b !important;
+  color: #5c6574 !important;
 }
 .sales-dashboard .arena-board .arena-metric-switch {
+  background: #eef1f5;
+  border-color: #e6e9ef;
+}
+.sales-dashboard .arena-board .arena-metric-switch button {
+  color: #5c6574 !important;
+}
+.sales-dashboard .arena-board .arena-metric-switch button[aria-pressed="true"] {
+  background: #ffffff !important;
+  color: #0e1116 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+:root[data-theme="dark"] .arena-board {
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(0, 212, 232, 0.16), transparent 58%),
+    #0a0a0b;
+  color: #f5f5f7;
+  border-color: #1c1c1f;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .arena-board .arena-kicker,
+:root[data-theme="dark"] .arena-board .arena-rep-role,
+:root[data-theme="dark"] .arena-board .arena-score-unit,
+:root[data-theme="dark"] .arena-board .arena-leader-note,
+:root[data-theme="dark"] .arena-board .arena-board-period small,
+:root[data-theme="dark"] .arena-board .arena-achievement-label,
+:root[data-theme="dark"] .arena-board .arena-achievements p,
+:root[data-theme="dark"] .sales-dashboard .arena-rep-role,
+:root[data-theme="dark"] .sales-dashboard .arena-score-unit,
+:root[data-theme="dark"] .sales-dashboard .arena-challengers small {
+  color: #b4b4bb !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-board h2,
+:root[data-theme="dark"] .sales-dashboard .arena-rep-name,
+:root[data-theme="dark"] .sales-dashboard .arena-score,
+:root[data-theme="dark"] .sales-dashboard .arena-challengers strong,
+:root[data-theme="dark"] .sales-dashboard .arena-challengers button > span:not(.arena-mini-avatar),
+:root[data-theme="dark"] .sales-dashboard .arena-spotlight-link,
+:root[data-theme="dark"] .sales-dashboard .arena-podium-position {
+  color: #f5f5f7 !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-podium-card,
+:root[data-theme="dark"] .sales-dashboard .arena-challengers button {
+  background: #141416 !important;
+  border-color: #26262a !important;
+  color: #f5f5f7 !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-podium-card.arena-champion {
+  background: linear-gradient(165deg, #2a2418, #141416 62%) !important;
+  border-color: #6b5424 !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-mini-avatar,
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-avatar {
+  background: #2a2a2e;
+  color: #f5f5f7;
+  border-color: #3c3c41;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-spotlight-link,
+:root[data-theme="dark"] .sales-dashboard .arena-achievements {
+  border-top-color: #26262a;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-metric-switch {
   background: #1c1c1f;
   border-color: #26262a;
 }
-.sales-dashboard .arena-board .arena-metric-switch button {
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-metric-switch button {
   color: #94949b !important;
 }
-.sales-dashboard .arena-board .arena-metric-switch button[aria-pressed="true"] {
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-metric-switch button[aria-pressed="true"] {
   background: #2a2a2e !important;
   color: #f5f5f7 !important;
-}
-.arena-challengers button,
-.arena-achievements {
-  color: #f5f5f7;
-}
-.sales-dashboard .arena-challengers button {
-  background: #141416 !important;
-  border: 1px solid #26262a !important;
+  box-shadow: none;
 }
 .sales-chart {
   position: relative;
@@ -2618,7 +2675,7 @@
 .sales-scorecard-cols,
 .sales-scorecard-row {
   display: grid;
-  grid-template-columns: 1.5fr 1fr 0.9fr 0.8fr 1fr 1fr 1.1fr;
+  grid-template-columns: 1.4fr 0.9fr 0.85fr 0.75fr 0.85fr 0.95fr 0.95fr 1fr;
   gap: 10px;
   align-items: center;
   width: 100%;
@@ -2673,7 +2730,7 @@
 }
 .sales-spotlight-rates {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 .sales-spotlight-rate span,

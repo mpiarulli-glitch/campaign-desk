@@ -1,6 +1,11 @@
 "use client";
 import { useState } from "react";
-import { funnelCoaching, repStatusPill, type FunnelRate } from "@/lib/sales/funnel";
+import {
+  agreementCoaching,
+  funnelCoaching,
+  repStatusPill,
+  type FunnelRate,
+} from "@/lib/sales/funnel";
 import {
   elapsedBusinessDays,
   TIME_ZONE,
@@ -19,7 +24,15 @@ const count = (value: number | null | undefined) =>
 const rate = (a: number, b: number) =>
   b ? `${((a / b) * 100).toFixed(0)}%` : "—";
 
-function Rate({ label, rate }: { label: string; rate: FunnelRate | undefined }) {
+function Rate({
+  label,
+  rate,
+  unit = "contacts",
+}: {
+  label: string;
+  rate: FunnelRate | undefined;
+  unit?: string;
+}) {
   return (
     <div className="sales-spotlight-rate">
       <span>{label}</span>
@@ -30,7 +43,7 @@ function Rate({ label, rate }: { label: string; rate: FunnelRate | undefined }) 
       </strong>
       <small>
         {rate?.percent !== null && rate?.percent !== undefined
-          ? `${count(rate.progressed)} of ${count(rate.from)} contacts`
+          ? `${count(rate.progressed)} of ${count(rate.from)} ${unit}`
           : rate?.reason || "Unavailable"}
       </small>
     </div>
@@ -67,6 +80,7 @@ export function RepScorecard({
           <span>Calls</span>
           <span>Discoveries</span>
           <span>Strategy</span>
+          <span>Agreements</span>
           <span>Closed-won</span>
           <span>Open pipeline</span>
           <span>Status</span>
@@ -140,6 +154,20 @@ export function RepScorecard({
                   <small>Proposal meetings</small>
                 </span>
                 <span>
+                  <strong>
+                    {current.agreementsSent === null
+                      ? "Not tracked"
+                      : count(current.agreementsSent)}
+                  </strong>
+                  <small>
+                    {current.agreementsSent === null
+                      ? "Source not configured"
+                      : current.agreementsSent === 0
+                        ? "—"
+                        : `${Math.round(current.agreementSignRate || 0)}% signed`}
+                  </small>
+                </span>
+                <span>
                   <strong>{dealsOk ? money(current.wonValue) : "—"}</strong>
                   <small>
                     {dealsOk
@@ -170,6 +198,11 @@ export function RepScorecard({
                       label="Strategy → Win"
                       rate={funnel?.rates.strategyToWin}
                     />
+                    <Rate
+                      label="Agreement → Signed"
+                      rate={funnel?.rates.agreementToSigned}
+                      unit="signed"
+                    />
                   </div>
                   <div className="sales-spotlight-cues">
                     <strong>Coaching</strong>
@@ -180,6 +213,12 @@ export function RepScorecard({
                       {cues.map((cue) => (
                         <li key={cue}>{cue}</li>
                       ))}
+                      <li>
+                        {agreementCoaching(
+                          current.agreementsSent,
+                          current.agreementsSigned,
+                        )}
+                      </li>
                     </ul>
                     {fullContract && current.wonMissingContract > 0 ? (
                       <p>

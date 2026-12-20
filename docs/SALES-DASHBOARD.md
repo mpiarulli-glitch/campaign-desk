@@ -86,7 +86,7 @@ Jaime Folgal's pipeline has not been created yet (confirmed by the owner). It is
 
 ## Rep scorecard
 
-The Sales tab opens on Road To $10M, factual progress (YTD won, this period won, open pipeline, remaining), then the five KPI cards, then the winner board. **Rep performance** is a compact scorecard: one row per rep with calls, Discoveries, Strategy / Proposal, closed-won, open pipeline, and a status pill. Click a row to open conversion rates and coaching. The Goals tab preserves the existing 50-call / 15-Discovery / two-win targets. Team Discovery totals include every rep with a linked calendar and note any unlinked calendar instead of blanking the team KPI. Call coaching uses elapsed Pacific business days and shows `X / Y` progress, or `No dial logs synced` when a rep has no dial activity. The GHL connection form, win-celebration preview, and data-coverage notes sit behind the header gear.
+The Sales tab opens on Road To $10M, factual progress (YTD won, this period won, open pipeline, remaining), then the five KPI cards, then the winner board. **Rep performance** is a compact scorecard: one row per rep with calls, Discoveries, Strategy / Proposal, Agreements Sent and sign rate, closed-won, open pipeline, and a status pill. Click a row to open conversion rates and coaching. The Goals tab preserves the existing 50-call / 15-Discovery / two-win targets. Team Discovery totals include every rep with a linked calendar and note any unlinked calendar instead of blanking the team KPI. Call coaching uses elapsed Pacific business days and shows `X / Y` progress, or `No dial logs synced` when a rep has no dial activity. The GHL connection form, win-celebration preview, and data-coverage notes sit behind the header gear.
 
 Strategy counts use live calendar events, not an Agreement Sent stage proxy. Verified calendar IDs are configured in the roster for Luis, Jaycob, Lauren, Chris, and both active Jason Strategy calendars. Optional `GHL_SALES_REPS_JSON` entries can override `strategyCalendarIds` with an array of real IDs. No additional token scopes are required beyond `calendars/events.readonly` already used for Discovery events. Chris's Discovery mapping remains unavailable until a calendar is explicitly configured.
 
@@ -103,3 +103,11 @@ The header toggle switches won value between **Opportunity value** (GHL monetary
 Contract Length is stored as `contractMonths` on `sales_won_ledger`. Unlike sales credit, it is kept current on every scan, because the field can be filled in after the close. The won webhook also accepts an optional `contractMonths` number (1 to 120).
 
 To find the field, set `GHL_CONTRACT_LENGTH_FIELD_ID` to the custom field's ID, or give the Sales token the `locations/customFields.readonly` scope so it can look the field up by name. Without either, Full contract falls back to opportunity value and the dashboard shows a warning.
+
+## Agreements Sent and sign rate
+
+Agreements Sent counts documents or mapped pipeline deals in the selected period. Sign rate is signed ÷ sent, and shows `—` when none were sent. The dashboard never invents agreement totals.
+
+Preferred live source: GHL Documents & Contracts `GET /proposals/document`. This needs the `documents_contracts/list.readonly` scope on the Sales Private Integration Token. Sent documents are those with status sent, viewed, completed, or accepted. Signed documents are completed or accepted. Credit goes to the document creator, or to a roster user listed as a recipient.
+
+If that API is missing scope (401/403) or returns no documents, Sales falls back to pipeline stages named Agreement Sent, Contract Sent, or Proposal Sent, plus Agreement Signed / Contract Signed / Proposal Signed. Won deals in the period also count as signed. Override the stage names or IDs with `GHL_AGREEMENT_STAGES_JSON`. If neither documents nor matching stages are available, the scorecard shows **Not tracked** and a data-coverage note explains which scope or stage mapping is needed.

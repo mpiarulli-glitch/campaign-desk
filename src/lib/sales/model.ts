@@ -162,6 +162,9 @@ export type Metrics = {
   monthlyWon: number;
   monthlyWonCount: number;
   monthlyBooked: number | null;
+  agreementsSent: number | null;
+  agreementsSigned: number | null;
+  agreementSignRate: number | null;
 };
 export type SalesRow = { rep: Rep; current: Metrics; previous: Metrics };
 export type Pipeline = {
@@ -190,6 +193,7 @@ export type SalesData = {
   // Company progress toward the $10M goal. Resets every January 1, Pacific.
   yearToDate: YearToDate | null;
   funnel?: import("./funnel").RepFunnel[];
+  agreementSource: "documents" | "pipeline" | "unavailable";
 };
 export type DateRange = {
   start: string;

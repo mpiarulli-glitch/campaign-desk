@@ -24,6 +24,9 @@ function row(index: number, dials: number): SalesRow {
     monthlyWon: 0,
     monthlyWonCount: 0,
     monthlyBooked: 0,
+    agreementsSent: 0,
+    agreementsSigned: 0,
+    agreementSignRate: null,
   };
   return {
     rep: { ...ROSTER[index], userId: "user-" + index },

@@ -39,7 +39,19 @@ function metricsFor(
   slug: string,
   current: boolean,
 ): Metrics {
-  const table: Record<string, { current: Metrics; previous: Metrics }> = {
+  const table: Record<
+    string,
+    {
+      current: Omit<
+        Metrics,
+        "agreementsSent" | "agreementsSigned" | "agreementSignRate"
+      >;
+      previous: Omit<
+        Metrics,
+        "agreementsSent" | "agreementsSigned" | "agreementSignRate"
+      >;
+    }
+  > = {
     luis: {
       current: {
         dials: 412,
@@ -211,7 +223,26 @@ function metricsFor(
       },
     },
   };
-  return current ? table[slug].current : table[slug].previous;
+  const metrics = current ? table[slug].current : table[slug].previous;
+  const agreements: Record<
+    string,
+    { sent: number; signed: number; previousSent: number; previousSigned: number }
+  > = {
+    luis: { sent: 6, signed: 3, previousSent: 4, previousSigned: 2 },
+    jaycob: { sent: 8, signed: 4, previousSent: 5, previousSigned: 2 },
+    lauren: { sent: 3, signed: 1, previousSent: 2, previousSigned: 1 },
+    jason: { sent: 0, signed: 0, previousSent: 0, previousSigned: 0 },
+    chris: { sent: 2, signed: 1, previousSent: 1, previousSigned: 0 },
+  };
+  const row = agreements[slug];
+  const sent = current ? row.sent : row.previousSent;
+  const signed = current ? row.signed : row.previousSigned;
+  return {
+    ...metrics,
+    agreementsSent: sent,
+    agreementsSigned: signed,
+    agreementSignRate: sent ? (signed / sent) * 100 : null,
+  };
 }
 
 function demoFunnel(rep: Rep): RepFunnel {
@@ -243,6 +274,32 @@ function demoFunnel(rep: Rep): RepFunnel {
       callToDiscovery: rate(row.call[0], row.call[1], discoveryReason),
       discoveryToStrategy: rate(row.disc[0], row.disc[1], discoveryReason),
       strategyToWin: rate(row.win[0], row.win[1], null),
+      agreementToSigned: (() => {
+        const sent =
+          rep.slug === "luis"
+            ? 6
+            : rep.slug === "jaycob"
+              ? 8
+              : rep.slug === "lauren"
+                ? 3
+                : rep.slug === "chris"
+                  ? 2
+                  : 0;
+        const signed =
+          rep.slug === "luis"
+            ? 3
+            : rep.slug === "jaycob"
+              ? 4
+              : rep.slug === "lauren" || rep.slug === "chris"
+                ? 1
+                : 0;
+        return {
+          from: sent,
+          progressed: signed,
+          percent: sent ? (signed / sent) * 100 : null,
+          reason: sent ? null : "No agreements sent in this period.",
+        };
+      })(),
     },
     coverage: discoveryReason ? [discoveryReason] : [],
   };
@@ -397,6 +454,7 @@ export function salesDemoDashboard(
     contractLengthField: true,
     yearToDate: yearToDate(won, now),
     funnel: roster.map((rep) => demoFunnel(rep)),
+    agreementSource: "documents",
   };
 }
 
