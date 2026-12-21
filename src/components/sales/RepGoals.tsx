@@ -213,7 +213,10 @@ export function RepGoals({
                 Discovery: non-cancelled meetings scheduled this week and this
                 month, including future bookings. Proposals: sent this Pacific
                 month, within {PROPOSAL_DAYS} business days of qualifying the
-                sales conversation. Wins retain original rep credit.
+                sales conversation. Wins retain original rep credit. Monthly
+                revenue follows the header toggle: Full contract is Value ×
+                Contract Length, and a missing Contract Length counts as 1
+                month.
               </p>
             </article>
           );

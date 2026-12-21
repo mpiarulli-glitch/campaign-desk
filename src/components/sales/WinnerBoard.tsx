@@ -76,7 +76,7 @@ function Ring({
 export function WinnerBoard({
   data,
   rows,
-  fullContract = false,
+  fullContract = true,
 }: {
   data: SalesData;
   rows: SalesRow[];

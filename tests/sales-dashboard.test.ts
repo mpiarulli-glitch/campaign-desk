@@ -257,6 +257,8 @@ test("monthly deal and Discovery KPIs use the current Pacific month independent 
   assert.equal(m.monthlyBooked, 2);
   assert.equal(m.wonCount, 0);
   assert.equal(m.monthlyWonCount, 2);
+  assert.equal(m.monthlyWon, 240000);
+  assert.equal(m.monthlyWonContractValue, 240000);
   assert.equal(
     metrics(
       { ...rep, calendarId: "" },

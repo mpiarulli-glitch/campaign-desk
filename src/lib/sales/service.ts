@@ -180,6 +180,13 @@ export function metrics(
           inRange(d.wonAt, range.monthStart, range.monthEnd),
       )
       .reduce((s, d) => s + d.value, 0),
+    monthlyWonContractValue: won
+      .filter(
+        (d) =>
+          d.owner === rep.userId &&
+          inRange(d.wonAt, range.monthStart, range.monthEnd),
+      )
+      .reduce((s, d) => s + fullContractValue(d.value, d.contractMonths), 0),
     agreementsSent: agreements.sent,
     agreementsSigned: agreements.signed,
     agreementSignRate: agreements.signRate,

@@ -93,6 +93,7 @@ function sum(rows: SalesRow[], key: "current" | "previous") {
       wonMissingContract: 0,
       wonCount: 0,
       monthlyWon: 0,
+      monthlyWonContractValue: 0,
       monthlyWonCount: 0,
       monthlyBooked: 0,
       weeklyBooked: 0,
@@ -124,7 +125,7 @@ export function SalesDashboard() {
   const [retry, setRetry] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [previewSignal, setPreviewSignal] = useState(0);
-  const [fullContract, setFullContract] = useState(false);
+  const [fullContract, setFullContract] = useState(true);
   const [queue, setQueue] = useState<{
     tasks: Task[];
     syncedAt: string;
@@ -267,11 +268,12 @@ export function SalesDashboard() {
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [load]);
-  // The contract toggle swaps won value for value × Contract Length everywhere
-  // won value shows. Quota attainment stays on opportunity value.
+  // Full contract is the default: Value × Contract Length. Opportunity value
+  // remains available as a toggle. Missing Contract Length falls back to 1 month.
   const asContract = (m: Metrics): Metrics => ({
     ...m,
     wonValue: m.wonContractValue,
+    monthlyWon: m.monthlyWonContractValue,
   });
   const rows =
     data?.rows

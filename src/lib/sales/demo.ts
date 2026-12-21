@@ -49,6 +49,7 @@ function metricsFor(
         | "agreementSignRate"
         | "weeklyBooked"
         | "monthlyProposals"
+        | "monthlyWonContractValue"
       >;
       previous: Omit<
         Metrics,
@@ -57,6 +58,7 @@ function metricsFor(
         | "agreementSignRate"
         | "weeklyBooked"
         | "monthlyProposals"
+        | "monthlyWonContractValue"
       >;
     }
   > = {
@@ -171,12 +173,12 @@ function metricsFor(
         elapsedMeetings: 1,
         openValue: 18000,
         openCount: 2,
-        wonValue: 0,
-        wonContractValue: 0,
+        wonValue: 2500,
+        wonContractValue: 15000,
         wonMissingContract: 0,
-        wonCount: 0,
-        monthlyWon: 0,
-        monthlyWonCount: 0,
+        wonCount: 1,
+        monthlyWon: 2500,
+        monthlyWonCount: 1,
         monthlyBooked: 2,
       },
       previous: {
@@ -259,8 +261,19 @@ function metricsFor(
     jason: 1,
     chris: 3,
   };
+  const monthlyWonContract: Record<string, { current: number; previous: number }> =
+    {
+      luis: { current: 1_440_000, previous: 0 },
+      jaycob: { current: 960_000, previous: 480_000 },
+      lauren: { current: 20_000, previous: 0 },
+      jason: { current: 15_000, previous: 0 },
+      chris: { current: 0, previous: 0 },
+    };
   return {
     ...metrics,
+    monthlyWonContractValue: current
+      ? monthlyWonContract[slug].current
+      : monthlyWonContract[slug].previous,
     weeklyBooked: weekly[slug],
     monthlyProposals: monthlyProposals[slug],
     agreementsSent: sent,
@@ -523,6 +536,14 @@ export function salesDemoDashboard(
       wonAt: "2026-11-18T19:00:00.000Z",
       contactId: "c-20",
       contractMonths: 12,
+    },
+    {
+      id: "won-lucaci",
+      owner: USER_IDS.jason,
+      value: 2500,
+      wonAt: midnight(shiftDay(today, -1)),
+      contactId: "c-21",
+      contractMonths: 6,
     },
   ];
   return {

@@ -22,6 +22,7 @@ function row(index: number, dials: number): SalesRow {
     wonMissingContract: 0,
     wonCount: 0,
     monthlyWon: 0,
+    monthlyWonContractValue: 0,
     monthlyWonCount: 0,
     monthlyBooked: 0,
     weeklyBooked: 0,

@@ -92,20 +92,55 @@ export type Deal = {
   lastStageChangeAt?: string;
   createdAt?: string;
   customFields?: {
-    id: string;
+    id?: string;
+    name?: string;
+    key?: string;
+    fieldKey?: string;
+    field_key?: string;
     fieldValue?: unknown;
+    field_value?: unknown;
+    value?: unknown;
     fieldValueNumber?: number;
     fieldValueString?: string;
   }[];
 };
 // GHL opportunity custom field holding the contract length in months.
 export const CONTRACT_LENGTH_FIELD_NAME = "Contract Length";
-export function contractMonths(deal: Deal, fieldId: string | null) {
-  if (!fieldId) return null;
-  const f = deal.customFields?.find((c) => c.id === fieldId);
-  const raw = f?.fieldValueNumber ?? f?.fieldValue ?? f?.fieldValueString;
-  const months = typeof raw === "number" ? raw : Number(String(raw ?? "").trim());
+export function normalizeContractFieldName(name: string) {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+export function isContractLengthFieldName(name?: string | null) {
+  if (!name) return false;
+  const normalized = normalizeContractFieldName(name);
+  return (
+    normalized === "contractlength" || normalized.endsWith("contractlength")
+  );
+}
+export function parseContractMonths(raw: unknown) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const months =
+    typeof raw === "number"
+      ? raw
+      : Number(String(raw).trim().match(/-?\d+(?:\.\d+)?/)?.[0] ?? "");
   return Number.isFinite(months) && months > 0 && months <= 120 ? months : null;
+}
+export function contractMonths(deal: Deal, fieldId: string | null) {
+  const fields = deal.customFields || [];
+  const match =
+    (fieldId ? fields.find((c) => c.id === fieldId) : undefined) ||
+    fields.find((c) =>
+      [c.name, c.key, c.fieldKey, c.field_key].some((name) =>
+        isContractLengthFieldName(name),
+      ),
+    );
+  if (!match) return null;
+  return parseContractMonths(
+    match.fieldValueNumber ??
+      match.fieldValue ??
+      match.field_value ??
+      match.value ??
+      match.fieldValueString,
+  );
 }
 // Full contract value: opportunity value times contract length. Deals with no
 // Contract Length count at their opportunity value and are flagged as missing.
@@ -217,6 +252,7 @@ export type Metrics = {
   wonMissingContract: number;
   wonCount: number;
   monthlyWon: number;
+  monthlyWonContractValue: number;
   monthlyWonCount: number;
   monthlyBooked: number | null;
   weeklyBooked: number | null;

@@ -54,6 +54,27 @@ test("monthly progress buckets follow Pacific months and the even $10M pace", ()
   assert.equal(COMPANY_MONTHLY_REVENUE_TARGET, 10_000_000 / 12);
 });
 
+test("Road To $10M and Monthly Progress use Value × Contract Length", () => {
+  const lucaci = [
+    {
+      value: 2500,
+      wonAt: "2026-12-20T19:00:00Z",
+      contractMonths: 6,
+    },
+    {
+      value: 2500,
+      wonAt: "2026-12-18T19:00:00Z",
+      contractMonths: null,
+    },
+  ];
+  const ytd = yearToDate(lucaci, new Date("2026-12-21T20:00:00Z"));
+  assert.equal(ytd.wonValue, 5000);
+  assert.equal(ytd.wonContractValue, 17500);
+  assert.equal(ytd.months[11].wonValue, 5000);
+  assert.equal(ytd.months[11].wonContractValue, 17500);
+  assert.equal(ytd.missingContract, 1);
+});
+
 test("rep operating targets match the new daily, discovery, proposal, and revenue quotas", () => {
   assert.equal(REP_KPI_TARGETS.dailyCalls, 50);
   assert.equal(REP_KPI_TARGETS.weeklyDiscoveries, 5);
