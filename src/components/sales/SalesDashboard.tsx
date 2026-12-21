@@ -43,7 +43,7 @@ const tooltips: Record<string, string> = {
   "Open pipeline":
     "Current open opportunity value in the approved sales pipelines for the selected roster owners. A live snapshot, independent of date range; historical deltas unavailable.",
   "Won opportunity value":
-    "GHL opportunity monetary value as entered, retained at the first observed win and credited to the original sales owner. This is not recognized revenue or a calculated 12-month contract value.",
+    "Current GHL opportunity monetary value, credited to the original sales owner. Later GHL corrections update the stored amount on the next sync. This is not recognized revenue or a calculated 12-month contract value.",
   "Won full contract value":
     "Won opportunity value multiplied by the GHL Contract Length field (months) on each deal. Deals with no Contract Length count at their opportunity value and are flagged. This is contract value, not recognized revenue.",
 };

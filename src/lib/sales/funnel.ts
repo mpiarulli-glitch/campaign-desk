@@ -250,7 +250,6 @@ export function repStatusPill({
   monthlyDiscovery,
   monthlyWins,
   calendarLinked,
-  days,
 }: {
   dials: number | null;
   monthlyDiscovery: number | null;

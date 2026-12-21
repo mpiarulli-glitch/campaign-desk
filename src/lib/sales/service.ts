@@ -35,6 +35,7 @@ import {
   wonRecords,
   attachWonContact,
   setWonContractMonths,
+  setWonValue,
   type WonRecord,
 } from "./store";
 const cache = new Map<string, { expires: number; data: SalesData }>();
@@ -319,6 +320,17 @@ async function load(range: DateRange): Promise<SalesData> {
           );
       }
       won = wonRecords();
+      const liveValues = new Map(
+        deals.map((d) => [d.id, Number(d.monetaryValue || 0)]),
+      );
+      for (const record of won) {
+        if (!liveValues.has(record.id)) continue;
+        const value = liveValues.get(record.id)!;
+        if (value !== record.value) {
+          setWonValue(record.id, value);
+          record.value = value;
+        }
+      }
       const months = new Map(
         deals.map((d) => [d.id, contractMonths(d, contractFieldId)]),
       );
@@ -353,7 +365,7 @@ async function load(range: DateRange): Promise<SalesData> {
       "Chris: configure a Discovery calendar to include meeting metrics.",
     );
   warnings.push(
-    "Won credit is retained from the first observed win or authenticated workflow event. Backfill wins moved before this integration was enabled.",
+    "Won owner and won date are retained from the first observed win or authenticated workflow event. Monetary value follows the current GHL opportunity amount on each sync. Backfill wins moved before this integration was enabled.",
   );
   let agreementSource: AgreementSource = "unavailable";
   let currentAgreements: Map<string, AgreementCounts> =

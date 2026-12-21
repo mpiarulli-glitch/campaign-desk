@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-test("won ledger preserves original attribution and is idempotent", async () => {
+test("won ledger preserves original attribution and refreshes later monetary values", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "meg-sales-ledger-"));
   const previousCwd = process.cwd();
   const { recordWon, wonRecords } = await import("../src/lib/sales/store");
@@ -29,7 +29,7 @@ test("won ledger preserves original attribution and is idempotent", async () => 
         {
           id,
           owner: "luis",
-          value: 12500,
+          value: 500,
           wonAt: "2026-12-19T17:00:00Z",
           contactId: null,
           contractMonths: null,
@@ -43,7 +43,7 @@ test("won ledger preserves original attribution and is idempotent", async () => 
   }
 });
 
-test("legacy won ledger gains contact linkage without changing original sales credit", async () => {
+test("legacy won ledger gains contact linkage without changing original owner or won date", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sales-ledger-migrate-")),
     cwd = process.cwd();
   const { getDb, closeDbForTests } = await import("../src/lib/db");
@@ -74,7 +74,7 @@ test("legacy won ledger gains contact linkage without changing original sales cr
       {
         id: "legacy",
         owner: "luis",
-        value: 120000,
+        value: 500,
         wonAt: "2026-12-19T17:00:00Z",
         contactId: "original-contact",
         contractMonths: null,
