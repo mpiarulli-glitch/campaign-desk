@@ -4,7 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Brand } from "@/components/Brand";
 import { ADMIN_PEOPLE } from "@/lib/admin-people";
-import { PEOPLE, OWNER_SLUG } from "@/lib/people";
+import { PEOPLE, OWNER_SLUG, landingPageFor } from "@/lib/people";
 
 // One account list instead of the old Admin/Forecast tabs. The role now comes
 // from the users table, so the person picking their name is all we need: the
@@ -61,8 +61,8 @@ export default function LoginPage() {
     } else if (data.setupComplete === false) {
       router.push("/account/setup");
     } else {
-      // Everyone lands on the Team Hub; Forecast is still one click away.
-      router.push("/admin/hub");
+      // Sales users open their dashboard; other accounts land on the Team Hub.
+      router.push(landingPageFor(data.person));
     }
     router.refresh();
   }
