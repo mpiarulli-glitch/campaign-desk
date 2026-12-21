@@ -31,7 +31,7 @@ test("full contract value multiplies by months and falls back to the deal value"
   assert.equal(fullContractValue(3000, null), 3000);
 });
 
-test("ledger keeps contract length current without changing sales credit", async () => {
+test("ledger keeps contract length and monetary value current without changing sales credit", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sales-contract-")),
     cwd = process.cwd();
   const { recordWon, wonRecords, setWonContractMonths, celebrationWins } =
@@ -48,7 +48,8 @@ test("ledger keeps contract length current without changing sales credit", async
     recordWon({ id: "k1", owner: "other", value: 1, wonAt: "2026-12-20T00:00:00Z", contractMonths: 6 });
     const row = wonRecords().find((w) => w.id === "k1");
     assert.equal(row?.owner, "u1");
-    assert.equal(row?.value, 3000);
+    assert.equal(row?.value, 1);
+    assert.equal(row?.wonAt, "2026-12-19T19:00:00Z");
     assert.equal(row?.contractMonths, 6);
     assert.equal(
       celebrationWins("2026-12-19T19:00:00.000Z", new Date("2026-12-19T20:00:00Z"))[0]
