@@ -1,9 +1,34 @@
 export const REP_KPI_TARGETS = {
   dailyCalls: 50,
-  monthlyDiscoveries: 15,
+  weeklyDiscoveries: 5,
+  monthlyDiscoveries: 20,
+  monthlyProposals: 9,
+  proposalBusinessDays: 3,
   monthlyWonDeals: 2,
+  monthlyWonDealsStretch: 3,
+  minAnnualizedDeal: 60_000,
+  monthlyRevenueMin: 120_000,
+  monthlyRevenueTarget: 180_000,
 };
 export const COMPANY_ANNUAL_REVENUE_TARGET = 10_000_000;
+export const COMPANY_MONTHLY_REVENUE_TARGET =
+  COMPANY_ANNUAL_REVENUE_TARGET / 12;
+export const SALES_AUTO_REFRESH_MS = 300_000;
+export const SALES_CACHE_TTL_MS = 300_000;
+export const MONTH_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 export const LOCATION_ID = "0GKlxMiOTyF1FJ3vPBfo";
 export const TIME_ZONE = "America/Los_Angeles";
 export const ROSTER = [
@@ -14,7 +39,7 @@ export const ROSTER = [
     role: "Head of Sales",
     calendarId: "zZI1RmGfXrEG4sQLETVg",
     phone: "+19514946332",
-    quota: 100000,
+    quota: REP_KPI_TARGETS.monthlyRevenueMin,
   },
   {
     slug: "jaycob",
@@ -23,7 +48,7 @@ export const ROSTER = [
     role: "Sales",
     calendarId: "5EXxu6vanrFv2ewh4fjY",
     phone: "+19514984346",
-    quota: 100000,
+    quota: REP_KPI_TARGETS.monthlyRevenueMin,
   },
   {
     slug: "lauren",
@@ -32,7 +57,7 @@ export const ROSTER = [
     role: "Sales",
     calendarId: "EspGLZF719P7K7FzVh8P",
     phone: "+19515958759",
-    quota: 20000,
+    quota: REP_KPI_TARGETS.monthlyRevenueMin,
   },
   {
     slug: "jason",
@@ -41,7 +66,7 @@ export const ROSTER = [
     role: "Sales",
     calendarId: "iRIMEt75Mh6YZjEjh5I1",
     phone: "+19514195746",
-    quota: 20000,
+    quota: REP_KPI_TARGETS.monthlyRevenueMin,
   },
   {
     slug: "chris",
@@ -50,7 +75,7 @@ export const ROSTER = [
     role: "Sales",
     calendarId: "",
     phone: "+19513836492",
-    quota: 20000,
+    quota: REP_KPI_TARGETS.monthlyRevenueMin,
   },
 ];
 export type Rep = (typeof ROSTER)[number] & { userId: string | null };
@@ -86,6 +111,13 @@ export function contractMonths(deal: Deal, fieldId: string | null) {
 // Contract Length count at their opportunity value and are flagged as missing.
 export const fullContractValue = (value: number, months?: number | null) =>
   months ? value * months : value;
+export type MonthProgress = {
+  month: number;
+  label: (typeof MONTH_LABELS)[number];
+  wonValue: number;
+  wonContractValue: number;
+  wonCount: number;
+};
 export type YearToDate = {
   year: number;
   start: string;
@@ -94,7 +126,16 @@ export type YearToDate = {
   wonContractValue: number;
   wonCount: number;
   missingContract: number;
+  months: MonthProgress[];
 };
+export function monthBounds(year: number, month: number) {
+  const start = midnight(`${year}-${String(month).padStart(2, "0")}-01`);
+  const end =
+    month === 12
+      ? midnight(`${year + 1}-01-01`)
+      : midnight(`${year}-${String(month + 1).padStart(2, "0")}-01`);
+  return { start, end };
+}
 // Won deals of every owner credited from Jan 1 (Pacific) of the current year.
 export function yearToDate(
   won: { value: number; wonAt: string; contractMonths?: number | null }[],
@@ -104,6 +145,21 @@ export function yearToDate(
   const start = midnight(`${year}-01-01`),
     end = midnight(`${year + 1}-01-01`);
   const wins = won.filter((w) => inRange(w.wonAt, start, end));
+  const months = MONTH_LABELS.map((label, index) => {
+    const month = index + 1;
+    const bounds = monthBounds(year, month);
+    const monthWins = wins.filter((w) => inRange(w.wonAt, bounds.start, bounds.end));
+    return {
+      month,
+      label,
+      wonValue: monthWins.reduce((s, w) => s + w.value, 0),
+      wonContractValue: monthWins.reduce(
+        (s, w) => s + fullContractValue(w.value, w.contractMonths),
+        0,
+      ),
+      wonCount: monthWins.length,
+    };
+  });
   return {
     year,
     start,
@@ -115,6 +171,7 @@ export function yearToDate(
     ),
     wonCount: wins.length,
     missingContract: wins.filter((w) => !w.contractMonths).length,
+    months,
   };
 }
 export type Call = {
@@ -162,6 +219,8 @@ export type Metrics = {
   monthlyWon: number;
   monthlyWonCount: number;
   monthlyBooked: number | null;
+  weeklyBooked: number | null;
+  monthlyProposals: number | null;
   agreementsSent: number | null;
   agreementsSigned: number | null;
   agreementSignRate: number | null;
@@ -291,6 +350,10 @@ export const inRange = (date: string | undefined, start: string, end: string) =>
 export function isWeekday(day: string) {
   const weekday = new Date(day + "T12:00:00Z").getUTCDay();
   return weekday !== 0 && weekday !== 6;
+}
+export function weekStartDay(day: string) {
+  const weekday = new Date(day + "T12:00:00Z").getUTCDay();
+  return shiftDay(day, -((weekday + 6) % 7));
 }
 // Count weekdays that have already started in Pacific time. Future days and
 // weekends do not inflate call-goal pacing.

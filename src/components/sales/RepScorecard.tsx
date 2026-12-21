@@ -107,7 +107,12 @@ export function RepScorecard({
             monthlyDiscovery: data.available.appointments
               ? current.monthlyBooked
               : null,
+            weeklyDiscovery: data.available.appointments
+              ? current.weeklyBooked
+              : null,
+            monthlyProposals: current.monthlyProposals,
             monthlyWins: dealsOk ? current.monthlyWonCount : null,
+            monthlyRevenue: dealsOk ? current.monthlyWon : null,
             days: businessDays,
           });
           return (

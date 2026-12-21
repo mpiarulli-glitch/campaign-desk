@@ -1,6 +1,8 @@
 "use client";
 import {
   COMPANY_ANNUAL_REVENUE_TARGET,
+  COMPANY_MONTHLY_REVENUE_TARGET,
+  pacificDay,
   type YearToDate,
 } from "@/lib/sales/model";
 
@@ -10,6 +12,13 @@ const money = (v: number) =>
     currency: "USD",
     notation: v >= 1_000_000 ? "compact" : "standard",
     maximumFractionDigits: v >= 1_000_000 ? 2 : 0,
+  }).format(v);
+const compactMoney = (v: number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    notation: "compact",
+    maximumFractionDigits: 1,
   }).format(v);
 
 // Share of the calendar year (Pacific) that has passed, for the pace marker.
@@ -46,6 +55,8 @@ export function GoalProgress({
   const value = fullContract ? ytd.wonContractValue : ytd.wonValue;
   const share = Math.min(1, value / target);
   const pace = yearPace(ytd);
+  const currentMonth = Number(pacificDay(new Date()).slice(5, 7));
+  const monthlyTarget = COMPANY_MONTHLY_REVENUE_TARGET;
   return (
     <section className="goal-progress" aria-label={`Progress to $10M in ${ytd.year}`}>
       <div className="goal-progress-top">
@@ -102,6 +113,52 @@ export function GoalProgress({
           at opportunity value.
         </p>
       )}
+      <div className="goal-months" aria-label={`Monthly progress for ${ytd.year}`}>
+        <div className="goal-months-head">
+          <span>Monthly Progress</span>
+          <small>
+            Even pace {compactMoney(monthlyTarget)}/mo toward $10M ·{" "}
+            {fullContract ? "full contract value" : "won opportunity value"}
+          </small>
+        </div>
+        <div className="goal-months-grid">
+          {(ytd.months || []).map((month) => {
+            const actual = fullContract ? month.wonContractValue : month.wonValue;
+            const filled = monthlyTarget
+              ? Math.min(100, (actual / monthlyTarget) * 100)
+              : 0;
+            const current = month.month === currentMonth;
+            return (
+              <article
+                key={month.month}
+                className={`goal-month ${current ? "is-current" : ""}`}
+              >
+                <div className="goal-month-top">
+                  <strong>{month.label}</strong>
+                  <span>{filled.toFixed(0)}%</span>
+                </div>
+                <div
+                  className="goal-month-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={Math.round(monthlyTarget)}
+                  aria-valuenow={Math.round(actual)}
+                  aria-label={`${month.label}: ${money(actual)} of ${compactMoney(monthlyTarget)}`}
+                >
+                  <div
+                    className="goal-month-fill"
+                    style={{ width: `${actual ? Math.max(filled, 2) : 0}%` }}
+                  />
+                </div>
+                <p>
+                  {compactMoney(actual)}
+                  <span> / {compactMoney(monthlyTarget)}</span>
+                </p>
+              </article>
+            );
+          })}
+        </div>
+      </div>
     </section>
   );
 }

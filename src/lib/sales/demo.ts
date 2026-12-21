@@ -44,11 +44,19 @@ function metricsFor(
     {
       current: Omit<
         Metrics,
-        "agreementsSent" | "agreementsSigned" | "agreementSignRate"
+        | "agreementsSent"
+        | "agreementsSigned"
+        | "agreementSignRate"
+        | "weeklyBooked"
+        | "monthlyProposals"
       >;
       previous: Omit<
         Metrics,
-        "agreementsSent" | "agreementsSigned" | "agreementSignRate"
+        | "agreementsSent"
+        | "agreementsSigned"
+        | "agreementSignRate"
+        | "weeklyBooked"
+        | "monthlyProposals"
       >;
     }
   > = {
@@ -67,7 +75,7 @@ function metricsFor(
         wonCount: 1,
         monthlyWon: 120000,
         monthlyWonCount: 1,
-        monthlyBooked: 9,
+        monthlyBooked: 16,
       },
       previous: {
         dials: 388,
@@ -101,7 +109,7 @@ function metricsFor(
         wonCount: 1,
         monthlyWon: 80000,
         monthlyWonCount: 1,
-        monthlyBooked: 12,
+        monthlyBooked: 18,
       },
       previous: {
         dials: 301,
@@ -237,8 +245,24 @@ function metricsFor(
   const row = agreements[slug];
   const sent = current ? row.sent : row.previousSent;
   const signed = current ? row.signed : row.previousSigned;
+  const weekly: Record<string, number | null> = {
+    luis: 4,
+    jaycob: 6,
+    lauren: 2,
+    jason: 1,
+    chris: null,
+  };
+  const monthlyProposals: Record<string, number> = {
+    luis: 7,
+    jaycob: 9,
+    lauren: 4,
+    jason: 1,
+    chris: 3,
+  };
   return {
     ...metrics,
+    weeklyBooked: weekly[slug],
+    monthlyProposals: monthlyProposals[slug],
     agreementsSent: sent,
     agreementsSigned: signed,
     agreementSignRate: sent ? (signed / sent) * 100 : null,
@@ -418,6 +442,86 @@ export function salesDemoDashboard(
       value: 360000,
       wonAt: "2026-03-12T18:00:00.000Z",
       contactId: "c-6",
+      contractMonths: 12,
+    },
+    {
+      id: "won-jan",
+      owner: USER_IDS.jaycob,
+      value: 240000,
+      wonAt: "2026-01-16T19:00:00.000Z",
+      contactId: "c-11",
+      contractMonths: 12,
+    },
+    {
+      id: "won-feb",
+      owner: USER_IDS.lauren,
+      value: 180000,
+      wonAt: "2026-02-11T19:00:00.000Z",
+      contactId: "c-12",
+      contractMonths: 12,
+    },
+    {
+      id: "won-apr",
+      owner: USER_IDS.luis,
+      value: 420000,
+      wonAt: "2026-04-08T18:00:00.000Z",
+      contactId: "c-13",
+      contractMonths: 12,
+    },
+    {
+      id: "won-may",
+      owner: USER_IDS.jaycob,
+      value: 300000,
+      wonAt: "2026-05-19T18:00:00.000Z",
+      contactId: "c-14",
+      contractMonths: 12,
+    },
+    {
+      id: "won-jun",
+      owner: USER_IDS.lauren,
+      value: 210000,
+      wonAt: "2026-06-10T18:00:00.000Z",
+      contactId: "c-15",
+      contractMonths: 6,
+    },
+    {
+      id: "won-jul",
+      owner: USER_IDS.luis,
+      value: 390000,
+      wonAt: "2026-07-22T18:00:00.000Z",
+      contactId: "c-16",
+      contractMonths: 12,
+    },
+    {
+      id: "won-aug",
+      owner: USER_IDS.jaycob,
+      value: 270000,
+      wonAt: "2026-08-14T18:00:00.000Z",
+      contactId: "c-17",
+      contractMonths: 12,
+    },
+    {
+      id: "won-sep",
+      owner: USER_IDS.lauren,
+      value: 150000,
+      wonAt: "2026-09-09T18:00:00.000Z",
+      contactId: "c-18",
+      contractMonths: 12,
+    },
+    {
+      id: "won-oct",
+      owner: USER_IDS.luis,
+      value: 480000,
+      wonAt: "2026-10-21T18:00:00.000Z",
+      contactId: "c-19",
+      contractMonths: 12,
+    },
+    {
+      id: "won-nov",
+      owner: USER_IDS.jaycob,
+      value: 330000,
+      wonAt: "2026-11-18T19:00:00.000Z",
+      contactId: "c-20",
       contractMonths: 12,
     },
   ];
