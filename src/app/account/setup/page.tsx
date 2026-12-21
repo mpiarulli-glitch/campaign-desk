@@ -10,11 +10,13 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Brand } from "@/components/Brand";
+import { landingPageFor } from "@/lib/people";
 import { TwoFactorPanel } from "@/components/TwoFactorPanel";
 
 type Step = "password" | "twofactor" | "basecamp";
 
 type SetupState = {
+  slug: string;
   label: string;
   hasPassword: boolean;
   twoFactor: boolean;
@@ -180,13 +182,13 @@ function Setup() {
         {!step ? (
           <>
             <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
-              Password set, two-factor on, Basecamp connected. That is everything.
+              Your account is set up and ready.
             </p>
             <button
               type="button"
               className="btn"
               onClick={() => {
-                router.push("/admin/hub");
+                router.push(landingPageFor(state.slug));
                 router.refresh();
               }}
             >
