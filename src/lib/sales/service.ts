@@ -1,9 +1,21 @@
+import {
+  countsFromDocuments,
+  countsFromPipeline,
+  unavailableAgreements,
+  type AgreementCounts,
+  type AgreementDocument,
+  type AgreementSource,
+} from "./agreements";
 import { buildRepFunnel } from "./funnel";
 import { salesPipelines, salesOpenDeals } from "./pipelines";
 import { SalesGhlClient } from "./client";
 import {
   ROSTER,
+  CONTRACT_LENGTH_FIELD_NAME,
   answered,
+  contractMonths,
+  fullContractValue,
+  yearToDate,
   repForCall,
   inRange,
   midnight,
@@ -22,6 +34,8 @@ import {
   recordWon,
   wonRecords,
   attachWonContact,
+  setWonContractMonths,
+  setWonValue,
   type WonRecord,
 } from "./store";
 const cache = new Map<string, { expires: number; data: SalesData }>();
@@ -73,6 +87,11 @@ export function metrics(
   end: string,
   range: DateRange,
   now = new Date(),
+  agreements: AgreementCounts = {
+    sent: null,
+    signed: null,
+    signRate: null,
+  },
 ): Metrics {
   const c = calls.filter(
     (c) =>
@@ -110,6 +129,11 @@ export function metrics(
     openValue: open.reduce((s, d) => s + Number(d.monetaryValue || 0), 0),
     openCount: open.length,
     wonValue: wins.reduce((s, d) => s + d.value, 0),
+    wonContractValue: wins.reduce(
+      (s, d) => s + fullContractValue(d.value, d.contractMonths),
+      0,
+    ),
+    wonMissingContract: wins.filter((d) => !d.contractMonths).length,
     wonCount: wins.length,
     monthlyWonCount: won.filter(
       (d) =>
@@ -136,6 +160,9 @@ export function metrics(
           inRange(d.wonAt, range.monthStart, range.monthEnd),
       )
       .reduce((s, d) => s + d.value, 0),
+    agreementsSent: agreements.sent,
+    agreementsSigned: agreements.signed,
+    agreementSignRate: agreements.signRate,
   };
 }
 export async function salesDashboard(
@@ -192,6 +219,8 @@ async function load(range: DateRange): Promise<SalesData> {
   const upcomingEnd = midnight(shiftDay(pacificDay(new Date()), 4));
   const meetingMonthEnd = monthlyMeetingEnd(range.monthStart);
   const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
+  let documents: AgreementDocument[] | null = null;
+  let documentsScopeMissing = false;
   const [deals, pipelines, calls, appointments, strategyAppointments] =
     await Promise.all([
       source("opportunities", () => client.opportunities(), []),
@@ -249,7 +278,24 @@ async function load(range: DateRange): Promise<SalesData> {
         [],
       ),
     ]);
+  try {
+    documents = await client.documents(range.previousStart, range.end);
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    documentsScopeMissing = status === 401 || status === 403;
+    documents = null;
+  }
   const scopedOpenDeals = salesOpenDeals(deals);
+  let contractFieldId: string | null = null;
+  try {
+    contractFieldId = await client.contractLengthFieldId(
+      CONTRACT_LENGTH_FIELD_NAME,
+    );
+  } catch {
+    warnings.push(
+      `Full contract value needs the GHL "${CONTRACT_LENGTH_FIELD_NAME}" field. Set GHL_CONTRACT_LENGTH_FIELD_ID or grant locations/customFields.readonly.`,
+    );
+  }
   let won: WonRecord[] = [];
   await source(
     "won ledger",
@@ -266,6 +312,7 @@ async function load(range: DateRange): Promise<SalesData> {
             value: Number(d.monetaryValue || 0),
             wonAt: d.lastStatusChangeAt,
             contactId: d.contactId,
+            contractMonths: contractMonths(d, contractFieldId),
           });
         else
           warnings.push(
@@ -273,6 +320,27 @@ async function load(range: DateRange): Promise<SalesData> {
           );
       }
       won = wonRecords();
+      const liveValues = new Map(
+        deals.map((d) => [d.id, Number(d.monetaryValue || 0)]),
+      );
+      for (const record of won) {
+        if (!liveValues.has(record.id)) continue;
+        const value = liveValues.get(record.id)!;
+        if (value !== record.value) {
+          setWonValue(record.id, value);
+          record.value = value;
+        }
+      }
+      const months = new Map(
+        deals.map((d) => [d.id, contractMonths(d, contractFieldId)]),
+      );
+      for (const record of won) {
+        const m = months.get(record.id);
+        if (m && m !== record.contractMonths) {
+          setWonContractMonths(record.id, m);
+          record.contractMonths = m;
+        }
+      }
       const contacts = new Map(deals.map((d) => [d.id, d.contactId]));
       for (const record of won) {
         const contactId = contacts.get(record.id);
@@ -297,8 +365,62 @@ async function load(range: DateRange): Promise<SalesData> {
       "Chris: configure a Discovery calendar to include meeting metrics.",
     );
   warnings.push(
-    "Won credit is retained from the first observed win or authenticated workflow event. Backfill wins moved before this integration was enabled.",
+    "Won owner and won date are retained from the first observed win or authenticated workflow event. Monetary value follows the current GHL opportunity amount on each sync. Backfill wins moved before this integration was enabled.",
   );
+  let agreementSource: AgreementSource = "unavailable";
+  let currentAgreements: Map<string, AgreementCounts> =
+    unavailableAgreements(reps);
+  let previousAgreements: Map<string, AgreementCounts> =
+    unavailableAgreements(reps);
+  if (documents && documents.length) {
+    agreementSource = "documents";
+    currentAgreements = countsFromDocuments(
+      documents,
+      reps,
+      range.start,
+      range.end,
+    );
+    previousAgreements = countsFromDocuments(
+      documents,
+      reps,
+      range.previousStart,
+      range.previousEnd,
+    );
+    warnings.push(
+      "Agreements Sent uses GHL Documents & Contracts for the selected period.",
+    );
+  } else {
+    const currentPipe = countsFromPipeline(
+      deals,
+      pipelines,
+      reps,
+      range.start,
+      range.end,
+    );
+    const previousPipe = countsFromPipeline(
+      deals,
+      pipelines,
+      reps,
+      range.previousStart,
+      range.previousEnd,
+    );
+    if (currentPipe.configured) {
+      agreementSource = "pipeline";
+      currentAgreements = currentPipe.counts;
+      previousAgreements = previousPipe.counts;
+      warnings.push(
+        documentsScopeMissing
+          ? "Agreements Sent is using pipeline stages because the GHL token is missing documents_contracts/list.readonly."
+          : "Agreements Sent is using pipeline stages named Agreement Sent, Contract Sent, or Proposal Sent. Enable documents_contracts/list.readonly for document-level sign tracking.",
+      );
+    } else {
+      warnings.push(
+        documentsScopeMissing
+          ? "Agreements Sent is not tracked. Grant documents_contracts/list.readonly or map Agreement Sent / Contract Sent / Proposal Sent pipeline stages."
+          : "Agreements Sent is not tracked. No GHL documents were returned and no Agreement Sent, Contract Sent, or Proposal Sent stages were found. Set GHL_AGREEMENT_STAGES_JSON to map stages.",
+      );
+    }
+  }
   const available = {
     calls: !errors.some((e) => e.source === "calls"),
     opportunities: !errors.some((e) =>
@@ -308,8 +430,11 @@ async function load(range: DateRange): Promise<SalesData> {
     tasks: false, // Follow-ups sync independently through /api/sales/tasks.
   };
   return {
-    funnel: reps.map((rep) =>
-      buildRepFunnel({
+    contractLengthField: Boolean(contractFieldId),
+    yearToDate: available.opportunities ? yearToDate(won) : null,
+    agreementSource,
+    funnel: reps.map((rep) => {
+      const funnel = buildRepFunnel({
         rep,
         calls,
         discoveries: appointments,
@@ -323,8 +448,21 @@ async function load(range: DateRange): Promise<SalesData> {
           strategies: !errors.some((e) => e.source === "strategy appointments"),
           wins: available.opportunities,
         },
-      }),
-    ),
+      });
+      const agreements = currentAgreements.get(rep.slug);
+      funnel.rates.agreementToSigned = {
+        from: agreements?.sent ?? null,
+        progressed: agreements?.signed ?? null,
+        percent: agreements?.signRate ?? null,
+        reason:
+          agreements?.sent === null
+            ? "Agreement source is not configured."
+            : agreements?.sent === 0
+              ? "No agreements sent in this period."
+              : null,
+      };
+      return funnel;
+    }),
     syncedAt: new Date().toISOString(),
     range,
     rows: reps.map((rep) => ({
@@ -338,6 +476,8 @@ async function load(range: DateRange): Promise<SalesData> {
         range.start,
         range.end,
         range,
+        new Date(),
+        currentAgreements.get(rep.slug),
       ),
       previous: metrics(
         rep,
@@ -348,6 +488,8 @@ async function load(range: DateRange): Promise<SalesData> {
         range.previousStart,
         range.previousEnd,
         range,
+        new Date(),
+        previousAgreements.get(rep.slug),
       ),
     })),
     deals: scopedOpenDeals,
@@ -395,8 +537,43 @@ export async function salesTaskQueue(force = false) {
     return { tasks: taskCache.tasks, syncedAt: taskCache.syncedAt };
   if (taskPending) return taskPending;
   taskPending = (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              "Follow-up task sync timed out. Refresh to try again.",
+            ),
+          ),
+        28_000,
+      );
+    });
     const client = new SalesGhlClient();
-    const [users, tasks] = await Promise.all([client.users(), client.tasks()]);
+    const work = Promise.all([client.users(), client.tasks()]);
+    work.catch(() => undefined);
+    try {
+      const [users, tasks] = await Promise.race([work, timeout]);
+      return await finishTaskQueue(users, tasks);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
+  try {
+    return await taskPending;
+  } finally {
+    taskPending = null;
+  }
+}
+async function finishTaskQueue(
+  users: {
+    id: string;
+    name?: string;
+    firstName?: string;
+    lastName?: string;
+  }[],
+  tasks: Task[],
+) {
     const config = salesConfig();
     const owners = ROSTER.map((r) => {
       const exact = users.filter(
@@ -417,10 +594,4 @@ export async function salesTaskQueue(force = false) {
     };
     taskCache = { ...result, expires: Date.now() + 90000 };
     return result;
-  })();
-  try {
-    return await taskPending;
-  } finally {
-    taskPending = null;
-  }
 }

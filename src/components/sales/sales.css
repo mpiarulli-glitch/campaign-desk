@@ -2159,3 +2159,617 @@
 .sales-funnel-rate-heading + .sales-funnel-rates {
   margin-top: 12px;
 }
+
+/* Live win celebration: shown on every open Sales screen when a deal closes. */
+.sales-celebrate-preview {
+  font-size: 11px;
+  border: 1px solid var(--sales-accent-border);
+  border-radius: 20px;
+  padding: 8px 12px;
+  color: var(--sales-teal);
+  background: var(--surface);
+  cursor: pointer;
+}
+.sales-celebrate-preview:hover {
+  background: var(--sales-accent-wash);
+}
+.win-celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(
+    circle at 50% 40%,
+    rgba(10, 18, 30, 0.55),
+    rgba(10, 18, 30, 0.82)
+  );
+  cursor: pointer;
+  animation: win-fade-in 0.35s ease-out;
+}
+.win-fireworks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.win-banner {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  text-align: center;
+  max-width: min(640px, calc(100vw - 48px));
+  padding: 36px 44px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #14202e;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+  animation: win-pop 0.6s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.win-kicker {
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #0f7c76;
+  font-weight: 600;
+}
+.win-banner strong {
+  font-size: clamp(28px, 4.4vw, 46px);
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.win-banner em {
+  font-style: normal;
+  font-size: clamp(32px, 5vw, 56px);
+  font-weight: 700;
+  color: #c48a10;
+}
+.win-line {
+  font-size: clamp(18px, 2.4vw, 24px);
+  font-weight: 600;
+  color: #33404f;
+}
+.win-contract {
+  font-size: 15px;
+  font-weight: 600;
+  color: #6b5320;
+}
+.win-banner small {
+  font-size: 14px;
+  color: #5b6675;
+}
+@keyframes win-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes win-pop {
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .win-celebration,
+  .win-banner {
+    animation: none;
+  }
+}
+@media (max-width: 700px) {
+  .sales-celebrate-preview {
+    display: none;
+  }
+}
+
+.sales-contract-toggle {
+  display: inline-flex;
+  border: 1px solid var(--sales-line);
+  border-radius: 20px;
+  padding: 3px;
+  background: var(--surface);
+}
+.sales-contract-toggle button {
+  font-size: 11px;
+  border: 0;
+  border-radius: 16px;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--sales-muted);
+  cursor: pointer;
+}
+.sales-contract-toggle button[aria-pressed="true"] {
+  background: var(--sales-accent-wash);
+  color: var(--sales-teal);
+  font-weight: 600;
+}
+
+/* Company progress to $10M. Counts wins since Jan 1 Pacific, so it resets yearly. */
+.goal-progress {
+  border: 1px solid var(--sales-line);
+  border-radius: 18px;
+  background: var(--surface);
+  padding: 18px 22px 16px;
+  margin: -8px 0 28px;
+}
+.goal-progress-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.goal-progress-label {
+  font-size: 10px;
+  letter-spacing: 1.6px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--sales-teal);
+}
+.goal-progress-top strong {
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+.goal-progress-top strong span {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sales-muted);
+}
+.goal-track {
+  position: relative;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--sales-accent-wash);
+  overflow: visible;
+}
+.goal-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1f9e8f, #f0b429);
+  min-width: 6px;
+  transition: width 0.8s ease;
+}
+.goal-pace {
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--sales-ink);
+  opacity: 0.55;
+  border-radius: 2px;
+}
+.goal-progress-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--sales-muted);
+}
+.goal-ahead {
+  color: #1f7a4f;
+  font-weight: 600;
+}
+.goal-behind {
+  color: var(--sales-warning-text);
+  font-weight: 600;
+}
+.goal-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--sales-warning-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .goal-fill {
+    transition: none;
+  }
+}
+
+/* Apple-style sales dashboard tightening. */
+.sales-dashboard {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding: 22px 28px 28px;
+}
+.sales-heading {
+  margin-bottom: 26px;
+  padding: 8px 0 4px;
+}
+.sales-heading p {
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 4px 0;
+}
+.sales-celebrate-preview {
+  display: block;
+  width: calc(100% - 28px);
+  margin: 14px 14px 0;
+}
+.sales-connection-popover .sales-notices {
+  margin: 12px 14px 0;
+}
+.goal-progress {
+  padding: 18px 22px 16px;
+  margin: -8px 0 28px;
+  border-radius: 18px;
+}
+.goal-progress-top strong {
+  font-size: 26px;
+}
+.goal-fill {
+  background: linear-gradient(90deg, #1f9e8f, #f0b429);
+}
+.goal-progress-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.goal-progress-stats span {
+  display: block;
+  font-size: 11px;
+  color: var(--sales-muted);
+}
+.goal-progress-stats strong {
+  display: block;
+  margin-top: 3px;
+  font-size: 15px;
+  letter-spacing: -0.3px;
+}
+.sales-kpis {
+  margin: 8px 0 16px;
+}
+.sales-card {
+  min-height: 0;
+  padding: 14px 16px 12px;
+  border-radius: 14px;
+}
+.sales-card strong {
+  font-size: 26px;
+  letter-spacing: -0.8px;
+}
+.arena-board {
+  background:
+    radial-gradient(ellipse at 50% 0%, #ecfbfd, transparent 58%),
+    #ffffff;
+  color: #0e1116;
+  border: 1px solid #e6e9ef;
+  border-radius: 20px;
+  padding: 16px 18px 14px;
+  margin: 8px 0 18px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 8px 24px rgba(15, 23, 42, 0.06);
+}
+.arena-board .arena-kicker,
+.arena-board .arena-rep-role,
+.arena-board .arena-score-unit,
+.arena-board .arena-leader-note,
+.arena-board .arena-board-period small,
+.arena-board .arena-achievement-label,
+.arena-board .arena-achievements p {
+  color: #5c6574;
+}
+.sales-dashboard .arena-board h2 {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+  margin: 6px 0 0;
+  color: #0e1116;
+}
+.arena-board-toolbar {
+  margin: 12px 0 8px;
+}
+.arena-podium {
+  margin: 8px auto 10px;
+  padding-top: 0;
+  gap: 10px;
+}
+.sales-dashboard .arena-podium-card {
+  min-height: 176px !important;
+  padding: 12px 12px 10px !important;
+  background: #f8fafc !important;
+  border-color: #e6e9ef !important;
+  color: #0e1116 !important;
+}
+.sales-dashboard .arena-challengers button {
+  min-height: 0 !important;
+  padding: 10px 14px !important;
+  background: #ffffff !important;
+  border: 1px solid #e6e9ef !important;
+  color: #0e1116 !important;
+}
+.sales-dashboard .arena-podium-card.arena-place-1 {
+  min-height: 196px !important;
+}
+.sales-dashboard .arena-podium-card.arena-champion {
+  background: linear-gradient(165deg, #fff8ea, #ffffff 62%) !important;
+  border-color: #e4c27a !important;
+}
+.sales-dashboard .arena-rep-name,
+.sales-dashboard .arena-score,
+.sales-dashboard .arena-challengers strong,
+.sales-dashboard .arena-challengers button > span:not(.arena-mini-avatar),
+.sales-dashboard .arena-spotlight-link,
+.sales-dashboard .arena-podium-position {
+  color: #0e1116 !important;
+}
+.sales-dashboard .arena-board .arena-mini-avatar,
+.sales-dashboard .arena-board .arena-avatar {
+  background: #eef6f8;
+  color: #0e1116;
+  border-color: #d5e6ea;
+}
+.sales-dashboard .arena-spotlight-link {
+  border-top-color: #e6e9ef;
+}
+.sales-dashboard .arena-achievements {
+  border-top-color: #e6e9ef;
+  padding: 12px 0 4px;
+}
+.arena-challengers {
+  margin-bottom: 10px;
+}
+.sales-dashboard .arena-rep-role,
+.sales-dashboard .arena-score-unit,
+.sales-dashboard .arena-challengers small {
+  color: #5c6574 !important;
+}
+.sales-dashboard .arena-board .arena-metric-switch {
+  background: #eef1f5;
+  border-color: #e6e9ef;
+}
+.sales-dashboard .arena-board .arena-metric-switch button {
+  color: #5c6574 !important;
+}
+.sales-dashboard .arena-board .arena-metric-switch button[aria-pressed="true"] {
+  background: #ffffff !important;
+  color: #0e1116 !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+:root[data-theme="dark"] .arena-board {
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(0, 212, 232, 0.16), transparent 58%),
+    #0a0a0b;
+  color: #f5f5f7;
+  border-color: #1c1c1f;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .arena-board .arena-kicker,
+:root[data-theme="dark"] .arena-board .arena-rep-role,
+:root[data-theme="dark"] .arena-board .arena-score-unit,
+:root[data-theme="dark"] .arena-board .arena-leader-note,
+:root[data-theme="dark"] .arena-board .arena-board-period small,
+:root[data-theme="dark"] .arena-board .arena-achievement-label,
+:root[data-theme="dark"] .arena-board .arena-achievements p,
+:root[data-theme="dark"] .sales-dashboard .arena-rep-role,
+:root[data-theme="dark"] .sales-dashboard .arena-score-unit,
+:root[data-theme="dark"] .sales-dashboard .arena-challengers small {
+  color: #b4b4bb !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-board h2,
+:root[data-theme="dark"] .sales-dashboard .arena-rep-name,
+:root[data-theme="dark"] .sales-dashboard .arena-score,
+:root[data-theme="dark"] .sales-dashboard .arena-challengers strong,
+:root[data-theme="dark"] .sales-dashboard .arena-challengers button > span:not(.arena-mini-avatar),
+:root[data-theme="dark"] .sales-dashboard .arena-spotlight-link,
+:root[data-theme="dark"] .sales-dashboard .arena-podium-position {
+  color: #f5f5f7 !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-podium-card,
+:root[data-theme="dark"] .sales-dashboard .arena-challengers button {
+  background: #141416 !important;
+  border-color: #26262a !important;
+  color: #f5f5f7 !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-podium-card.arena-champion {
+  background: linear-gradient(165deg, #2a2418, #141416 62%) !important;
+  border-color: #6b5424 !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-mini-avatar,
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-avatar {
+  background: #2a2a2e;
+  color: #f5f5f7;
+  border-color: #3c3c41;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-spotlight-link,
+:root[data-theme="dark"] .sales-dashboard .arena-achievements {
+  border-top-color: #26262a;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-metric-switch {
+  background: #1c1c1f;
+  border-color: #26262a;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-metric-switch button {
+  color: #94949b !important;
+}
+:root[data-theme="dark"] .sales-dashboard .arena-board .arena-metric-switch button[aria-pressed="true"] {
+  background: #2a2a2e !important;
+  color: #f5f5f7 !important;
+  box-shadow: none;
+}
+.sales-chart {
+  position: relative;
+  overflow: hidden;
+  padding: 8px 16px 16px;
+}
+.sales-chart-grid {
+  position: absolute;
+  inset: 18px 16px 42px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.sales-chart-grid span {
+  display: block;
+  border-top: 1px solid var(--sales-line);
+  opacity: 0.7;
+}
+.sales-bars {
+  position: relative;
+  gap: 4px;
+  height: 188px;
+  min-width: 0;
+}
+.sales-bar-group {
+  min-width: 0;
+  position: relative;
+}
+.sales-bar-pair {
+  height: 136px;
+  gap: 2px;
+}
+.sales-bar-pair > div {
+  width: min(10px, 42%);
+  background: color-mix(in srgb, #00d4e8 28%, var(--sales-line));
+  border-radius: 3px 3px 0 0;
+}
+.sales-bar-pair > div + div {
+  background: #00d4e8;
+}
+.sales-bar-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 8px);
+  transform: translateX(-50%);
+  z-index: 2;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.sales-scorecard {
+  border: 1px solid var(--sales-line);
+  border-radius: 16px;
+  background: var(--surface);
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+.sales-scorecard-head {
+  padding: 16px 18px 8px;
+}
+.sales-scorecard-head h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+.sales-scorecard-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--sales-muted);
+}
+.sales-scorecard-cols,
+.sales-scorecard-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.9fr 0.85fr 0.75fr 0.85fr 0.95fr 0.95fr 1fr;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+}
+.sales-scorecard-cols {
+  padding: 8px 18px;
+  font-size: 11px;
+  color: var(--sales-muted);
+  border-bottom: 1px solid var(--sales-line);
+}
+.sales-scorecard-row {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  padding: 12px 18px;
+  text-align: left;
+}
+.sales-scorecard-rep + .sales-scorecard-rep {
+  border-top: 1px solid var(--sales-line);
+}
+.sales-scorecard-row strong {
+  display: block;
+  font-size: 14px;
+  letter-spacing: -0.3px;
+}
+.sales-scorecard-row small,
+.sales-scorecard-person small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--sales-muted);
+}
+.sales-scorecard-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sales-status-pill {
+  justify-self: start;
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--bg-soft);
+  color: var(--text-body);
+}
+.sales-spotlight {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 16px;
+  padding: 4px 18px 16px;
+  background: var(--bg-soft);
+}
+.sales-spotlight-rates {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.sales-spotlight-rate span,
+.sales-spotlight-cues small {
+  display: block;
+  font-size: 11px;
+  color: var(--sales-muted);
+  margin-top: 4px;
+}
+.sales-spotlight-rate strong {
+  display: block;
+  margin: 4px 0;
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+.sales-spotlight-cues ul {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sales-performance-toolbar {
+  justify-content: flex-end;
+  margin: 0 0 10px;
+}
+@media (max-width: 980px) {
+  .goal-progress-stats,
+  .sales-scorecard-cols {
+    display: none;
+  }
+  .sales-scorecard-row,
+  .sales-spotlight,
+  .sales-spotlight-rates {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sales-scorecard-person {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 640px) {
+  .sales-dashboard {
+    padding: 16px 14px 24px;
+  }
+  .goal-progress-stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}

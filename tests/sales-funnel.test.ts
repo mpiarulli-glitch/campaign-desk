@@ -163,7 +163,16 @@ test("coaching cues use the actual rep targets and never declare missing data co
     monthlyWins: 1,
     days: 1,
   });
-  assert.match(cues[0], /35 calls/);
-  assert.match(cues[1], /4 more Discoveries/);
-  assert.match(cues[2], /1 more closed-won/);
+  assert.match(cues[0], /15 \/ 50 calls/);
+  assert.match(cues[1], /11 \/ 15 Discoveries/);
+  assert.match(cues[2], /1 \/ 2 closed-won/);
+  assert.match(
+    funnelCoaching({
+      dials: 0,
+      monthlyDiscovery: 0,
+      monthlyWins: 0,
+      days: 14,
+    })[0],
+    /No dial logs synced/,
+  );
 });

@@ -17,6 +17,7 @@ test("the sales board does not wait for a contact-task sweep", async () => {
     pipelines: p.pipelines,
     calls: p.calls,
     appointments: p.appointments,
+    documents: p.documents,
     tasks: p.tasks,
   };
   let taskCalls = 0;
@@ -25,6 +26,7 @@ test("the sales board does not wait for a contact-task sweep", async () => {
   p.pipelines = async () => [];
   p.calls = async () => [];
   p.appointments = async () => [];
+  p.documents = async () => [];
   p.tasks = async () => {
     taskCalls++;
     throw new Error("slow task source");

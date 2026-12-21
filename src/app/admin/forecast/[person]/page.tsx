@@ -1162,7 +1162,6 @@ function fitTaskNotes(el: HTMLTextAreaElement | null) {
 }
 
 function ListColumnHeaders({ look }: { look: ForecastLook }) {
-  const planActions = useRef<((task: Task) => void) | null>(null);
   const taskFirst = look === "pages";
   return (
     <div className="ops-list-head" aria-hidden="true">

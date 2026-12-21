@@ -18,10 +18,15 @@ function row(index: number, dials: number): SalesRow {
     openValue: 0,
     openCount: 0,
     wonValue: 0,
+    wonContractValue: 0,
+    wonMissingContract: 0,
     wonCount: 0,
     monthlyWon: 0,
     monthlyWonCount: 0,
     monthlyBooked: 0,
+    agreementsSent: 0,
+    agreementsSigned: 0,
+    agreementSignRate: null,
   };
   return {
     rep: { ...ROSTER[index], userId: "user-" + index },

@@ -4,14 +4,15 @@ import { rankedReps, type BoardMetric } from "@/lib/sales/ranking";
 import {
   REP_KPI_TARGETS,
   TIME_ZONE,
+  pacificDay,
   type SalesData,
   type SalesRow,
 } from "@/lib/sales/model";
 const metrics: { key: BoardMetric; label: string; unit: string }[] = [
+  { key: "wonValue", label: "Sales value", unit: "won opportunity value" },
   { key: "dials", label: "Calls", unit: "outbound calls" },
   { key: "booked", label: "Discoveries", unit: "scheduled Discoveries" },
   { key: "wonCount", label: "Wins", unit: "closed-won deals" },
-  { key: "wonValue", label: "Sales value", unit: "won opportunity value" },
 ];
 const money = (v: number) =>
   new Intl.NumberFormat("en-US", {
@@ -75,28 +76,40 @@ function Ring({
 export function WinnerBoard({
   data,
   rows,
+  fullContract = false,
 }: {
   data: SalesData;
   rows: SalesRow[];
+  fullContract?: boolean;
 }) {
-  const [metric, setMetric] = useState<BoardMetric>("dials"),
+  const [metric, setMetric] = useState<BoardMetric>("wonValue"),
     [selected, setSelected] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const ranked = rankedReps(rows, data.available, metric),
-    category = metrics.find((m) => m.key === metric)!;
+    base = metrics.find((m) => m.key === metric)!,
+    category =
+      metric === "wonValue" && fullContract
+        ? { ...base, unit: "full contract value" }
+        : base;
   const focus = rows.find((r) => r.rep.slug === selected);
   useEffect(() => {
     if (selected && !dialog.current?.open) dialog.current?.showModal();
     if (!selected && dialog.current?.open) dialog.current?.close();
   }, [selected]);
   const single = data.range.days.length === 1;
-  const period = single
-    ? data.range.days[0]
-    : `${data.range.days[0]} — ${data.range.days.at(-1)}`;
   const month = new Intl.DateTimeFormat("en-US", {
     timeZone: TIME_ZONE,
     month: "long",
   }).format(new Date(data.range.monthStart));
+  const monthToDate =
+    !single &&
+    data.range.start === data.range.monthStart &&
+    data.range.days.at(-1) === pacificDay(new Date());
+  const period = single
+    ? data.range.days[0]
+    : monthToDate
+      ? `${month} ${data.range.days[0].slice(0, 4)}`
+      : `${data.range.days[0]} — ${data.range.days.at(-1)}`;
   const leader = ranked[0];
   const hasWinner = leader?.rank === 1;
   const tied = hasWinner && ranked.filter((r) => r.rank === 1).length > 1;
@@ -167,19 +180,15 @@ export function WinnerBoard({
       <header className="arena-board-header">
         <div>
           <div className="arena-kicker">
-            <Trophy /> THE WINNER BOARD
+            <Trophy /> Winner board
           </div>
-          <h2>
-            A little competition.
-            <br />
-            <em>A lot of momentum.</em>
-          </h2>
-          <p>Real work. Real results. Your next personal best starts here.</p>
+          <h2>Team leaders</h2>
         </div>
         <div className="arena-board-period">
-          <span>THE PLAYING FIELD</span>
           <strong>{period}</strong>
-          <small>Pacific Time · selected reporting period</small>
+          <small>
+            {monthToDate ? "Month to date" : "Selected period"}
+          </small>
         </div>
       </header>
       <div className="arena-board-toolbar">
@@ -197,11 +206,11 @@ export function WinnerBoard({
         <span className="arena-leader-note" aria-live="polite">
           {hasWinner
             ? tied
-              ? "Shared lead. Double the energy."
-              : `${leader.row.rep.name.split(" ")[0]} leads the way.`
+              ? "Tied for the lead"
+              : `${leader.row.rep.name.split(" ")[0]} leads`
             : ranked.some((r) => r.value !== null)
-              ? "The board is ready for the first result."
-              : "Waiting for live data."}
+              ? "No leader yet"
+              : "Waiting for live data"}
         </span>
       </div>
       <div
@@ -248,16 +257,9 @@ export function WinnerBoard({
             </button>
           ))
         ) : (
-          <p>
-            50 calls. 15 Discoveries. 2 wins. Big goals, one good day at a time.
-          </p>
+          <p>No milestones completed yet.</p>
         )}
       </div>
-      <p className="arena-footnote">
-        Rankings use the selected period. Ties share a rank. Milestones use the
-        displayed daily period and current Pacific month. Sales value is GHL
-        opportunity value, not recognized revenue.
-      </p>
       <dialog
         ref={dialog}
         className="arena-dialog"
@@ -343,7 +345,10 @@ export function WinnerBoard({
                 </strong>
               </div>
               <div>
-                <span>Won sales value · selected period</span>
+                <span>
+                  {fullContract ? "Won full contract value" : "Won sales value"}{" "}
+                  · selected period
+                </span>
                 <strong>
                   {data.available.opportunities && focus.rep.userId
                     ? money(focus.current.wonValue)
@@ -351,12 +356,6 @@ export function WinnerBoard({
                 </strong>
               </div>
             </div>
-            <p className="arena-footnote">
-              Discovery goals count non-cancelled meetings scheduled this month,
-              including future bookings. Won deals retain original sales credit
-              after onboarding moves. For multi-day call goals, check daily
-              completion in the KPI scorecard.
-            </p>
           </>
         )}
       </dialog>

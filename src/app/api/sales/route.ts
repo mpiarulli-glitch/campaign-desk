@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { can } from "@/lib/auth";
 import { dateRange } from "@/lib/sales/model";
+import { salesDemoDashboard, salesDemoEnabled } from "@/lib/sales/demo";
 import { salesDashboard } from "@/lib/sales/service";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +20,9 @@ export async function GET(request: NextRequest) {
   }
   try {
     return NextResponse.json(
-      await salesDashboard(range, q.get("refresh") === "1"),
+      salesDemoEnabled()
+        ? salesDemoDashboard(range)
+        : await salesDashboard(range, q.get("refresh") === "1"),
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch {

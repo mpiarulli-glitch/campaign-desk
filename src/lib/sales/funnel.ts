@@ -23,6 +23,7 @@ export type RepFunnel = {
     callToDiscovery: FunnelRate;
     discoveryToStrategy: FunnelRate;
     strategyToWin: FunnelRate;
+    agreementToSigned?: FunnelRate;
   };
   coverage: string[];
 };
@@ -213,26 +214,58 @@ export function funnelCoaching({
   const cues: string[] = [];
   if (dials === null && monthlyDiscovery === null && monthlyWins === null)
     return ["Complete the missing source mappings to enable coaching cues."];
-  if (dials !== null && dials < REP_KPI_TARGETS.dailyCalls * days)
+  const businessDays = Math.max(0, days);
+  const callTarget = REP_KPI_TARGETS.dailyCalls * Math.max(1, businessDays);
+  if (dials === null) cues.push("Call data unavailable.");
+  else if (dials === 0) cues.push("No dial logs synced.");
+  else if (businessDays === 0)
+    cues.push(`${dials.toLocaleString()} calls · no elapsed business days yet.`);
+  else
     cues.push(
-      `${REP_KPI_TARGETS.dailyCalls * days - dials} calls short of the selected period’s daily targets.`,
+      `${dials.toLocaleString()} / ${callTarget.toLocaleString()} calls across ${businessDays} elapsed business ${businessDays === 1 ? "day" : "days"}.`,
     );
+  if (monthlyDiscovery === null)
+    cues.push("Discovery calendar not linked.");
+  else
+    cues.push(
+      `${monthlyDiscovery.toLocaleString()} / ${REP_KPI_TARGETS.monthlyDiscoveries} Discoveries this month.`,
+    );
+  if (monthlyWins === null) cues.push("Won-deal data unavailable.");
+  else
+    cues.push(
+      `${monthlyWins.toLocaleString()} / ${REP_KPI_TARGETS.monthlyWonDeals} closed-won deals this month.`,
+    );
+  return cues;
+}
+export function agreementCoaching(
+  sent: number | null,
+  signed: number | null,
+) {
+  if (sent === null || signed === null) return "Agreements not tracked.";
+  if (sent === 0) return "No agreements sent in this period.";
+  return `${signed.toLocaleString()} / ${sent.toLocaleString()} agreements signed.`;
+}
+export function repStatusPill({
+  dials,
+  monthlyDiscovery,
+  monthlyWins,
+  calendarLinked,
+}: {
+  dials: number | null;
+  monthlyDiscovery: number | null;
+  monthlyWins: number | null;
+  calendarLinked: boolean;
+  days: number;
+}) {
+  if (!calendarLinked) return "Link Discovery calendar";
+  if (dials === null) return "Call data unavailable";
+  if (dials === 0) return "No dial logs synced";
   if (
     monthlyDiscovery !== null &&
     monthlyDiscovery < REP_KPI_TARGETS.monthlyDiscoveries
   )
-    cues.push(
-      `Book ${REP_KPI_TARGETS.monthlyDiscoveries - monthlyDiscovery} more Discoveries to reach this month’s meeting goal.`,
-    );
+    return "Book Discoveries";
   if (monthlyWins !== null && monthlyWins < REP_KPI_TARGETS.monthlyWonDeals)
-    cues.push(
-      `${REP_KPI_TARGETS.monthlyWonDeals - monthlyWins} more closed-won deals to reach this month’s goal.`,
-    );
-  return cues.length
-    ? cues
-    : [
-        dials === null || monthlyDiscovery === null || monthlyWins === null
-          ? "Available targets are met. Review the missing data coverage."
-          : "Activity targets are met. Keep the next steps moving.",
-      ];
+    return "Advance open deals";
+  return "On track";
 }

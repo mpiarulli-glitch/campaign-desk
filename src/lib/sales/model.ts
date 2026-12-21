@@ -66,7 +66,57 @@ export type Deal = {
   lastStatusChangeAt?: string;
   lastStageChangeAt?: string;
   createdAt?: string;
+  customFields?: {
+    id: string;
+    fieldValue?: unknown;
+    fieldValueNumber?: number;
+    fieldValueString?: string;
+  }[];
 };
+// GHL opportunity custom field holding the contract length in months.
+export const CONTRACT_LENGTH_FIELD_NAME = "Contract Length";
+export function contractMonths(deal: Deal, fieldId: string | null) {
+  if (!fieldId) return null;
+  const f = deal.customFields?.find((c) => c.id === fieldId);
+  const raw = f?.fieldValueNumber ?? f?.fieldValue ?? f?.fieldValueString;
+  const months = typeof raw === "number" ? raw : Number(String(raw ?? "").trim());
+  return Number.isFinite(months) && months > 0 && months <= 120 ? months : null;
+}
+// Full contract value: opportunity value times contract length. Deals with no
+// Contract Length count at their opportunity value and are flagged as missing.
+export const fullContractValue = (value: number, months?: number | null) =>
+  months ? value * months : value;
+export type YearToDate = {
+  year: number;
+  start: string;
+  end: string;
+  wonValue: number;
+  wonContractValue: number;
+  wonCount: number;
+  missingContract: number;
+};
+// Won deals of every owner credited from Jan 1 (Pacific) of the current year.
+export function yearToDate(
+  won: { value: number; wonAt: string; contractMonths?: number | null }[],
+  now = new Date(),
+): YearToDate {
+  const year = Number(pacificDay(now).slice(0, 4));
+  const start = midnight(`${year}-01-01`),
+    end = midnight(`${year + 1}-01-01`);
+  const wins = won.filter((w) => inRange(w.wonAt, start, end));
+  return {
+    year,
+    start,
+    end,
+    wonValue: wins.reduce((s, w) => s + w.value, 0),
+    wonContractValue: wins.reduce(
+      (s, w) => s + fullContractValue(w.value, w.contractMonths),
+      0,
+    ),
+    wonCount: wins.length,
+    missingContract: wins.filter((w) => !w.contractMonths).length,
+  };
+}
 export type Call = {
   id: string;
   contactId?: string;
@@ -106,10 +156,15 @@ export type Metrics = {
   openValue: number;
   openCount: number;
   wonValue: number;
+  wonContractValue: number;
+  wonMissingContract: number;
   wonCount: number;
   monthlyWon: number;
   monthlyWonCount: number;
   monthlyBooked: number | null;
+  agreementsSent: number | null;
+  agreementsSigned: number | null;
+  agreementSignRate: number | null;
 };
 export type SalesRow = { rep: Rep; current: Metrics; previous: Metrics };
 export type Pipeline = {
@@ -134,7 +189,11 @@ export type SalesData = {
     tasks: boolean;
   };
   warnings: string[];
+  contractLengthField: boolean;
+  // Company progress toward the $10M goal. Resets every January 1, Pacific.
+  yearToDate: YearToDate | null;
   funnel?: import("./funnel").RepFunnel[];
+  agreementSource: "documents" | "pipeline" | "unavailable";
 };
 export type DateRange = {
   start: string;
@@ -229,6 +288,32 @@ export const inRange = (date: string | undefined, start: string, end: string) =>
   !!date &&
   Date.parse(date) >= Date.parse(start) &&
   Date.parse(date) < Date.parse(end);
+export function isWeekday(day: string) {
+  const weekday = new Date(day + "T12:00:00Z").getUTCDay();
+  return weekday !== 0 && weekday !== 6;
+}
+// Count weekdays that have already started in Pacific time. Future days and
+// weekends do not inflate call-goal pacing.
+export function elapsedBusinessDays(days: string[], now = new Date()) {
+  const today = pacificDay(now);
+  return days.filter((day) => day <= today && isWeekday(day)).length;
+}
+export function sumDiscovery(
+  metrics: Pick<Metrics, "booked" | "shows" | "elapsedMeetings">[],
+) {
+  const mapped = metrics.filter((m) => m.booked !== null);
+  if (!mapped.length)
+    return {
+      booked: null as number | null,
+      shows: null as number | null,
+      elapsedMeetings: null as number | null,
+    };
+  return {
+    booked: mapped.reduce((s, m) => s + (m.booked || 0), 0),
+    shows: mapped.reduce((s, m) => s + (m.shows || 0), 0),
+    elapsedMeetings: mapped.reduce((s, m) => s + (m.elapsedMeetings || 0), 0),
+  };
+}
 export function answered(call: Call) {
   return ["answered", "completed", "connected"].includes(
     call.meta?.call?.status || call.status || "",

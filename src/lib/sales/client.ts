@@ -10,7 +10,11 @@ import {
 const BASE = "https://services.leadconnectorhq.com";
 export class SalesGhlClient {
   constructor(private token = readSalesApiKey()) {}
-  async get<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+  async get<T>(
+    path: string,
+    params: Record<string, string> = {},
+    version = "2021-07-28",
+  ): Promise<T> {
     if (!this.token)
       throw new Error(
         "Connect GoHighLevel in Sales connection settings to load live data.",
@@ -23,7 +27,7 @@ export class SalesGhlClient {
       const response = await fetch(url, {
         headers: {
           Authorization: `Bearer ${this.token}`,
-          Version: "2021-07-28",
+          Version: version,
           Accept: "application/json",
         },
         cache: "no-store",
@@ -42,10 +46,13 @@ export class SalesGhlClient {
         );
         continue;
       }
-      if (!response.ok)
-        throw new Error(
+      if (!response.ok) {
+        const error = new Error(
           `GHL ${response.status} on ${path.split("/").slice(0, 3).join("/")}. Check integration scopes and access.`,
-        );
+        ) as Error & { status?: number };
+        error.status = response.status;
+        throw error;
+      }
       return response.json();
     }
     throw new Error("GHL is temporarily unavailable.");
@@ -62,6 +69,68 @@ export class SalesGhlClient {
         }[];
       }>("/users/", { locationId: LOCATION_ID })
     ).users;
+  }
+  // Field ID for "Contract Length". GHL_CONTRACT_LENGTH_FIELD_ID wins; otherwise it is
+  // looked up by name, which needs the locations/customFields.readonly scope.
+  async contractLengthFieldId(name: string) {
+    const configured = process.env.GHL_CONTRACT_LENGTH_FIELD_ID?.trim();
+    if (configured) return configured;
+    const r = await this.get<{
+      customFields?: { id: string; name?: string; model?: string }[];
+    }>(`/locations/${LOCATION_ID}/customFields`, { model: "opportunity" });
+    const match = (r.customFields || []).find(
+      (f) => f.name?.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (!match) throw new Error(`No opportunity custom field named ${name}.`);
+    return match.id;
+  }
+  async documents(dateFrom: string, dateTo: string) {
+    const out: import("./agreements").AgreementDocument[] = [];
+    for (let skip = 0; skip < 2000; skip += 50) {
+      const r = await this.get<{
+        documents?: {
+          _id?: string;
+          documentId?: string;
+          status?: string[] | string;
+          deleted?: boolean;
+          createdAt?: string;
+          updatedAt?: string;
+          recipients?: { id?: string; role?: string; hasCompleted?: boolean }[];
+          links?: { createdBy?: string }[];
+        }[];
+        total?: number;
+      }>(
+        "/proposals/document",
+        {
+          locationId: LOCATION_ID,
+          limit: "50",
+          skip: String(skip),
+          dateFrom,
+          dateTo,
+        },
+        "v3",
+      );
+      if (!Array.isArray(r.documents))
+        throw new Error("Unexpected documents response.");
+      for (const doc of r.documents) {
+        out.push({
+          id: doc.documentId || doc._id || "",
+          status: Array.isArray(doc.status)
+            ? doc.status
+            : doc.status
+              ? [doc.status]
+              : [],
+          deleted: doc.deleted,
+          createdAt: doc.createdAt,
+          updatedAt: doc.updatedAt,
+          createdBy: doc.links?.find((l) => l.createdBy)?.createdBy,
+          recipients: doc.recipients,
+        });
+      }
+      if (!r.documents.length || out.length >= (r.total ?? out.length))
+        return out.filter((d) => d.id);
+    }
+    throw new Error("Document scan exceeded safety limit; no partial totals shown.");
   }
   async pipelines() {
     return (
@@ -146,7 +215,12 @@ export class SalesGhlClient {
   }
   async tasks() {
     const contacts = await this.contacts();
+    const deadline = Date.now() + 25_000;
     const batches = await mapLimit(contacts, 4, async (c) => {
+      if (Date.now() > deadline)
+        throw new Error(
+          "Follow-up task sync timed out. Refresh to try again.",
+        );
       const r = await this.get<{ tasks: Task[] }>(
         `/contacts/${encodeURIComponent(c.id)}/tasks`,
       );

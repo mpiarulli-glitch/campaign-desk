@@ -36,9 +36,9 @@ Replace the example IDs with real values; do not deploy them as-is. Quotas must 
 }
 ```
 
-The value above describes the payload type; map it to the real opportunity monetary value. The dashboard contains no sample performance data. Duplicate delivery is idempotent by original opportunity ID. The first win is immutable, so an onboarding copy must not trigger a second won event. Use the original ID for backfills as well.
+The value above describes the payload type; map it to the real opportunity monetary value. The dashboard contains no sample performance data. Duplicate delivery is idempotent by original opportunity ID for owner and won date. The first win's owner and timestamp stay immutable, so an onboarding copy must not trigger a second won event. Use the original ID for backfills as well. Later GHL edits to a won opportunity's monetary value are applied on the next successful scan.
 
-5. Backfill historical wins already moved/reassigned before installation through the same authenticated endpoint using their original IDs, owners, amounts and won dates. Current won opportunities are also captured on successful scans using `lastStatusChangeAt`. Original owner history cannot be reconstructed from current GHL records after reassignment. This integration cannot infer previously deleted wins or changed historical owners. Refund/reversal and corrections require a deliberate ledger correction by an administrator; reopening an opportunity does not erase its original sale.
+5. Backfill historical wins already moved/reassigned before installation through the same authenticated endpoint using their original IDs, owners, amounts and won dates. Current won opportunities are also captured on successful scans using `lastStatusChangeAt`. Original owner history cannot be reconstructed from current GHL records after reassignment. This integration cannot infer previously deleted wins or changed historical owners. Reopening an opportunity does not erase its original sale. If a still-visible GHL opportunity's monetary value is later corrected, the next scan updates the stored won amount while keeping the original owner and won date.
 6. Install dependencies (`npm ci`), run `npm run typecheck`, `npm test`, and `npm run build`, then deploy through Campaign Desk's normal process. Verify live source responses and owner mappings before relying on the dashboard. No production environment variables are changed by this patch.
 
 ## API and service layer
@@ -58,7 +58,7 @@ The value above describes the payload type; map it to the real opportunity monet
 - Answered calls mean GHL call status answered, completed or connected; this is connection rate, not verified human answer rate. Voicemail/no-answer/busy/failed calls are excluded from answers.
 - Booked means non-cancelled Discovery appointments **scheduled to occur** in the selected period, not bookings created during that period. Show rate uses past appointments with showed/noshow outcomes; unrecorded outcomes are excluded. Upcoming queue includes confirmed meetings from now through the next three Pacific calendar days. Missing Discovery calendars are surfaced as incomplete coverage, not assigned unrelated calendars.
 - Pipeline is the **current open** value and count, across all pipelines for selected owners, with a selector and stage drilldown. Date filters do not imply historical open snapshots. A historical pipeline delta is intentionally unavailable rather than fabricated. Pipeline selection only affects the breakdown; other KPI cards remain across all pipelines.
-- Won revenue means opportunity value credited at close, not payments received. It is never restricted to an active sales pipeline. The ledger retains original credit through onboarding moves and owner changes once captured. Do not count onboarding opportunities as additional sales.
+- Won revenue means the current GHL opportunity monetary value credited to the original owner, not payments received. It is never restricted to an active sales pipeline. The ledger retains original owner and won date through onboarding moves and owner changes once captured, and refreshes monetary value from GHL on each successful scan. Do not count onboarding opportunities as additional sales.
 - Contact tasks are fetched for every paginated contact, then filtered to incomplete assigned tasks. This is intentionally complete but can be slow for a large location; call scans can also be expensive. For high volume, add scheduled incremental ingestion into the existing DB rather than narrowing searches silently or displaying truncated totals. The current 90-second cache is request-driven, not a background synchronization job. Enable the won workflow to capture changes while nobody is viewing the dashboard.
 - No private token is required to render the empty/error states. Actual GHL data and production end-to-end verification require the token and mappings above.
 
@@ -84,9 +84,9 @@ The selector, open-deal response, pipeline breakdown and per-rep open-pipeline K
 
 Jaime Folgal's pipeline has not been created yet (confirmed by the owner). It is intentionally omitted. Once created, verify its GHL ID and add it to the allowlist in `src/lib/sales/pipelines.ts`.
 
-## Rep funnel scorecards
+## Rep scorecard
 
-**Rep performance → Funnel** follows MEG's actual process: outbound calls → Discovery meeting → Strategy / Proposal meeting (scope-of-work review) → Closed-won. The Goals tab preserves the existing 50-call / 15-Discovery / two-win target scorecards. The GHL connection form is collapsed behind the header gear, and the Road To $10M heading is enlarged.
+The Sales tab opens on Road To $10M, factual progress (YTD won, this period won, open pipeline, remaining), then the five KPI cards, then the winner board. **Rep performance** is a compact scorecard: one row per rep with calls, Discoveries, Strategy / Proposal, Agreements Sent and sign rate, closed-won, open pipeline, and a status pill. Click a row to open conversion rates and coaching. The Goals tab preserves the existing 50-call / 15-Discovery / two-win targets. Team Discovery totals include every rep with a linked calendar and note any unlinked calendar instead of blanking the team KPI. Call coaching uses elapsed Pacific business days and shows `X / Y` progress, or `No dial logs synced` when a rep has no dial activity. The GHL connection form, win-celebration preview, and data-coverage notes sit behind the header gear.
 
 Strategy counts use live calendar events, not an Agreement Sent stage proxy. Verified calendar IDs are configured in the roster for Luis, Jaycob, Lauren, Chris, and both active Jason Strategy calendars. Optional `GHL_SALES_REPS_JSON` entries can override `strategyCalendarIds` with an array of real IDs. No additional token scopes are required beyond `calendars/events.readonly` already used for Discovery events. Chris's Discovery mapping remains unavailable until a calendar is explicitly configured.
 
@@ -95,3 +95,19 @@ Activity tiles show call attempts, non-cancelled/non-deleted Discovery and Strat
 Missing calendar mappings, unavailable sources, missing contact links, zero starting contacts, and undated historical wins produce an unavailable rate with an explanation. Actual zero progression with a nonzero, complete denominator displays 0%. Historical wins with missing original dates do not produce a guessed period win total in the funnel. Verified ledger backfills restore coverage. Coaching cues use the actual 50/day, 15/month and two/month goals, with no invented industry conversion benchmarks. CSV export includes Strategy counts, progression percentages and starting-contact denominators.
 
 The won ledger gains a nullable `contactId` column through an additive migration. Existing owner, amount and won timestamp stay unchanged. Original contacts are attached from real opportunity records when available and retained after subsequent onboarding moves/deletions. The `/api/sales/won` workflow payload may optionally include `contactId`; historical workflows without it remain supported. Provide the original GHL contact ID in future deliveries/backfills to preserve Strategy → Win linkage.
+
+## Full contract value toggle
+
+The header toggle switches won value between **Opportunity value** (GHL monetary value, as before) and **Full contract** (opportunity value × the GHL opportunity custom field **Contract Length**, in months). It applies to the Won value KPI card, the winner board's Sales value ranking and spotlight, the team scorecard column, CSV export, and the win celebration banner. Monthly quota attainment always stays on opportunity value. Deals with no Contract Length count at their opportunity value and are flagged on the KPI card.
+
+Contract Length is stored as `contractMonths` on `sales_won_ledger`. It is kept current on every scan, because the field can be filled in after the close. Won monetary value is likewise refreshed from the live GHL opportunity on each scan. The won webhook also accepts an optional `contractMonths` number (1 to 120).
+
+To find the field, set `GHL_CONTRACT_LENGTH_FIELD_ID` to the custom field's ID, or give the Sales token the `locations/customFields.readonly` scope so it can look the field up by name. Without either, Full contract falls back to opportunity value and the dashboard shows a warning.
+
+## Agreements Sent and sign rate
+
+Agreements Sent counts documents or mapped pipeline deals in the selected period. Sign rate is signed ÷ sent, and shows `—` when none were sent. The dashboard never invents agreement totals.
+
+Preferred live source: GHL Documents & Contracts `GET /proposals/document`. This needs the `documents_contracts/list.readonly` scope on the Sales Private Integration Token. Sent documents are those with status sent, viewed, completed, or accepted. Signed documents are completed or accepted. Credit goes to the document creator, or to a roster user listed as a recipient.
+
+If that API is missing scope (401/403) or returns no documents, Sales falls back to pipeline stages named Agreement Sent, Contract Sent, or Proposal Sent, plus Agreement Signed / Contract Signed / Proposal Signed. Won deals in the period also count as signed. Override the stage names or IDs with `GHL_AGREEMENT_STAGES_JSON`. If neither documents nor matching stages are available, the scorecard shows **Not tracked** and a data-coverage note explains which scope or stage mapping is needed.
