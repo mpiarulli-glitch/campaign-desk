@@ -2830,13 +2830,21 @@
   font-variant-numeric: tabular-nums;
 }
 .goal-month p {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   margin: 6px 0 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+.goal-month p b {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--sales-ink);
+  font-variant-numeric: tabular-nums;
 }
 .goal-month p span {
   color: var(--sales-muted);
+  font-size: 10px;
 }
 .goal-month-track {
   height: 6px;

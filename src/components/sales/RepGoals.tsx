@@ -62,7 +62,13 @@ function Goal({
           <p className={met ? "sales-goal-met" : ""}>
             {met
               ? "✓ Goal met"
-              : `${show(target - value)} ${money ? "" : unit} remaining`.trim()}
+              : `${show(target - value)} ${
+                  money
+                    ? ""
+                    : target - value === 1
+                      ? unit.replace(/s$/, "")
+                      : unit
+                } remaining`.trim()}
             <span>{Math.round((value / target) * 100)}%</span>
           </p>
         </>

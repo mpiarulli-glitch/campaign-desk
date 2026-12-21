@@ -151,8 +151,8 @@ export function GoalProgress({
                   />
                 </div>
                 <p>
-                  {compactMoney(actual)}
-                  <span> / {compactMoney(monthlyTarget)}</span>
+                  <b>{compactMoney(actual)}</b>
+                  <span>of {compactMoney(monthlyTarget)}</span>
                 </p>
               </article>
             );
