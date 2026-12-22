@@ -26,7 +26,14 @@ const money = (v: number) =>
     maximumFractionDigits: 0,
   }).format(v);
 
-const COLORS = ["#f5c451", "#ff7a59", "#4fd1c5", "#7aa2ff", "#ff5fa2", "#ffffff"];
+const COLORS = [
+  "#f5c451",
+  "#ff7a59",
+  "#4fd1c5",
+  "#7aa2ff",
+  "#ff5fa2",
+  "#ffffff",
+];
 
 type Particle = {
   x: number;
@@ -38,7 +45,13 @@ type Particle = {
   color: string;
   size: number;
 };
-type Rocket = { x: number; y: number; vy: number; targetY: number; color: string };
+type Rocket = {
+  x: number;
+  y: number;
+  vy: number;
+  targetY: number;
+  color: string;
+};
 
 // Canvas fireworks: rockets rise from the bottom and burst into sparks.
 function Fireworks({ until }: { until: number }) {
@@ -141,11 +154,13 @@ function Fireworks({ until }: { until: number }) {
 
 export function WinCelebration({
   rows,
+  apiBase = "/api/sales",
   onWin,
   previewSignal,
   fullContract,
 }: {
   rows: SalesRow[];
+  apiBase?: string;
   onWin: () => void;
   previewSignal: number;
   fullContract: boolean;
@@ -179,7 +194,7 @@ export function WinCelebration({
           const query = cursor.current
             ? `?since=${encodeURIComponent(cursor.current)}`
             : "";
-          const r = await fetch(`/api/sales/celebrations${query}`, {
+          const r = await fetch(`${apiBase}/celebrations${query}`, {
             cache: "no-store",
           });
           if (r.ok) {
@@ -212,7 +227,7 @@ export function WinCelebration({
       stopped = true;
       clearTimeout(timer);
     };
-  }, []);
+  }, [apiBase]);
 
   useEffect(() => {
     if (!previewSignal) return;
