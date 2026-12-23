@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/auth";
 import { isGhlConfigured } from "@/lib/ghl";
@@ -60,6 +61,9 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const r = await resolve(id);
   if ("error" in r) {
     return NextResponse.json(
@@ -106,6 +110,9 @@ export async function POST(request: Request, { params }: Params) {
   }
 
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const r = await resolve(id);
   if ("error" in r) {
     return NextResponse.json({ error: r.error }, { status: r.status });

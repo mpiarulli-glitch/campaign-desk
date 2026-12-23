@@ -1,3 +1,4 @@
+import { ASSIGNED_CAMPAIGN_ACCOUNT, assignedCampaignIds, assignedClientIds } from "./campaign-account-scope";
 // Home "My work": a local cache of Basecamp to-dos, classified against the
 // contracted email and automation work already on the desk, with read-only
 // time-tracking flags and a command queue a lead can approve.
@@ -306,12 +307,13 @@ export function viewerFromSession(session: {
   person: string | null;
 } | null): HubViewer {
   if (!session) return { person: null, isAdmin: false };
-  const isAdmin = session.role === "admin";
+  const isAdmin = session.role === "admin" && session.person !== ASSIGNED_CAMPAIGN_ACCOUNT;
   const person = isAdmin && !session.person ? OWNER_SLUG : session.person;
   return { person, isAdmin };
 }
 
 export function isLeadViewer(viewer: HubViewer): boolean {
+  if (viewer.person === ASSIGNED_CAMPAIGN_ACCOUNT) return false;
   return viewer.isAdmin || personTeam(viewer.person) === "email";
 }
 
@@ -996,8 +998,11 @@ export function buildHubRadar(viewer: HubViewer, now = new Date()): HubRadar {
   const watched = listHubTodos(viewer, now).filter((todo) => !todo.completed);
   const overdue = watched.filter((todo) => todo.status === "overdue");
   const dueSoon = watched.filter((todo) => todo.status === "due_soon");
-  const approvals = listRelevantApprovals(now);
-  const threads = listRelevantThreads(now);
+  const scoped = viewer.person === ASSIGNED_CAMPAIGN_ACCOUNT;
+  const campaigns = scoped ? assignedCampaignIds(viewer.person!) : null;
+  const clients = scoped ? assignedClientIds(viewer.person!) : null;
+  const approvals = listRelevantApprovals(now).filter(row => !campaigns || campaigns.has(row.id));
+  const threads = listRelevantThreads(now).filter(row => !clients || (row.client_id && clients.has(row.client_id)));
   const lines: RadarLine[] = [];
   const push = (line: RadarLine) => {
     if (lines.length >= PRIORITY_CAP) return;
@@ -2029,6 +2034,9 @@ export async function syncHubTodos(input?: {
 }): Promise<{ ok: boolean; error?: string; stored: number; removed: number }> {
   const person = input?.person ?? null;
   const injected = Boolean(input?.clients || input?.loadAssignments || input?.loadProjectTodos);
+  if (!injected && person === ASSIGNED_CAMPAIGN_ACCOUNT && !hasConnection(person)) {
+    return { ok: false, error: "Connect your own Basecamp account to refresh your work.", stored: 0, removed: 0 };
+  }
   if (!injected) {
     const personal = person ? hasConnection(person) : false;
     if (!personal && !basecampConnected()) {
@@ -2152,6 +2160,11 @@ export async function loadHubHome(
 
 export function readHubHome(viewer: HubViewer, now = new Date()) {
   const lead = isLeadViewer(viewer);
+  const contracted = buildContractedCheckIn(now);
+  if (viewer.person === ASSIGNED_CAMPAIGN_ACCOUNT) {
+    const clients = assignedClientIds(viewer.person);
+    contracted.clients = contracted.clients.filter(row => clients.has(row.clientId));
+  }
   return {
     syncedAt: latestTodoSyncAt(),
     lead,
@@ -2160,6 +2173,6 @@ export function readHubHome(viewer: HubViewer, now = new Date()) {
     // Leads can filter the pop-up by teammate. Everyone else only receives their own.
     todos: lead ? allHubTodos(now) : listHubTodos(viewer, now),
     radar: buildHubRadar(viewer, now),
-    contracted: buildContractedCheckIn(now),
+    contracted,
   };
 }

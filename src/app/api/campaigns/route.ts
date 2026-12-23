@@ -1,3 +1,4 @@
+import { scopeCampaignsToAccount } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import {
   canOrSync,
@@ -76,11 +77,11 @@ export async function GET(request: Request) {
   // internal review is assigned to them. When neither the assignee nor a
   // revision author was recorded, the client's owner is the fallback.
   // Michael and other admins get every row.
-  const visible = campaignsVisibleToViewer(
+  const visible = scopeCampaignsToAccount(campaignsVisibleToViewer(
     attachClientAccountManager(source, managers),
     session,
     listScope
-  );
+  ), session);
   const campaigns = visible.map((c) => {
     const send = pickDisplayedSendAt(
       [...(emailSends.get(c.id) || []), c.scheduled_send_at],

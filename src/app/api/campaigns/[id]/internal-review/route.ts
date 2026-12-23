@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { canSendReview } from "@/lib/review-sender";
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated, sessionUserSlug } from "@/lib/auth";
@@ -16,6 +17,9 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const sender = await sessionUserSlug();
   const identity = sender && hasConnection(sender) ? asPerson(sender) : SERVICE;
   const state = await internalReviewState(id, identity);
@@ -30,6 +34,9 @@ export async function POST(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const body = await request.json().catch(() => ({}));
   const reviewerId =
     Number.isInteger(body.reviewerId) && body.reviewerId > 0
@@ -78,6 +85,9 @@ export async function PATCH(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const body = await request.json().catch(() => ({}));
   const accountManager = typeof body.accountManager === "string" ? body.accountManager : "";
   const sender = await sessionUserSlug();

@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import {
   canOrSync,
@@ -91,6 +92,9 @@ export async function GET(_request: Request, { params }: Params) {
   }
 
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const campaign = getCampaignById(id);
   if (!campaign) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -135,6 +139,9 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const existing = getCampaignById(id);
   if (!existing) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -416,6 +423,9 @@ export async function DELETE(request: Request, { params }: Params) {
   }
 
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const existing = getCampaignById(id);
   const ok = deleteCampaign(id);
   if (!ok) {

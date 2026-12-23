@@ -7,6 +7,7 @@ import {
   ACTIVITY_HIDDEN_IDS_KEY,
   ACTIVITY_READ_IDS_KEY,
   activityItemKey,
+  accountActivityKey,
   loadActivityIdSet,
   onActivityReadChange,
   relativeActivityTime,
@@ -18,6 +19,9 @@ const COLLAPSED_KEY = "cd_activity_collapsed";
 
 export function ActivitySidebar({ limit = 12 }: { limit?: number }) {
   const [items, setItems] = useState<ActivityFeedItem[]>([]);
+  const [account, setAccount] = useState<string | null>(null);
+  const readKey = accountActivityKey(ACTIVITY_READ_IDS_KEY, account);
+  const hiddenKey = accountActivityKey(ACTIVITY_HIDDEN_IDS_KEY, account);
   const [loading, setLoading] = useState(true);
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
@@ -28,19 +32,19 @@ export function ActivitySidebar({ limit = 12 }: { limit?: number }) {
 
   useEffect(() => {
     function reloadLocal() {
-      setReadIds(loadActivityIdSet(ACTIVITY_READ_IDS_KEY));
-      setHiddenIds(loadActivityIdSet(ACTIVITY_HIDDEN_IDS_KEY));
+      setReadIds(loadActivityIdSet(readKey));
+      setHiddenIds(loadActivityIdSet(hiddenKey));
     }
     reloadLocal();
     return onActivityReadChange(reloadLocal);
-  }, []);
+  }, [readKey, hiddenKey]);
 
   useEffect(() => {
     let active = true;
     fetch("/api/activity")
       .then((res) => (res.ok ? res.json() : { activity: [] }))
       .then((data) => {
-        if (active) setItems(data.activity || []);
+        if (active) { setAccount(typeof data.viewer === "string" ? data.viewer : null); setItems(data.activity || []); }
       })
       .catch(() => {})
       .finally(() => {
@@ -68,7 +72,7 @@ export function ActivitySidebar({ limit = 12 }: { limit?: number }) {
       if (prev.has(key)) return prev;
       const next = new Set(prev);
       next.add(key);
-      saveActivityIdSet(ACTIVITY_READ_IDS_KEY, next);
+      saveActivityIdSet(readKey, next);
       return next;
     });
   }
@@ -78,7 +82,7 @@ export function ActivitySidebar({ limit = 12 }: { limit?: number }) {
       if (prev.has(key)) return prev;
       const next = new Set(prev);
       next.add(key);
-      saveActivityIdSet(ACTIVITY_HIDDEN_IDS_KEY, next);
+      saveActivityIdSet(hiddenKey, next);
       return next;
     });
   }

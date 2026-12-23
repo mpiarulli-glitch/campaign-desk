@@ -1,3 +1,4 @@
+import { assignedCampaignViewer, scopeCampaignsToAccount } from "./campaign-account-scope";
 // One read of the campaigns the viewer may see, plus the client rows those
 // campaigns hang off. The grid and a client's month folders both use this.
 // It does not write, and it does not touch Forecast.
@@ -77,16 +78,18 @@ export function loadCampaignMonthDesk(
       ? listCampaignsForKindScope(kindScope)
       : listCampaigns();
   const managers = listClientAccountManagers();
-  const visible = campaignsVisibleToViewer(
+  const visible = scopeCampaignsToAccount(campaignsVisibleToViewer(
     attachClientAccountManager(source, managers),
     session,
     "main"
-  );
+  ), session);
   const sends = listEmailScheduledInstants();
   const deskEmails = listCampaignDeskEmails();
+  const accountSlug = assignedCampaignViewer(session);
+  const visibleClients = new Set(visible.map(c => c.client_id));
   const clientRows = loadClientRows(
     archivedOnly ? "WHERE archived_at IS NOT NULL" : "WHERE archived_at IS NULL"
-  );
+  ).filter(row => !accountSlug || row.email_owner === accountSlug || visibleClients.has(row.id));
 
   const domains = loadLifecycleLogoDomains(clientRows);
   const clients: MonthDeskClientInput[] = clientRows.map((row) =>

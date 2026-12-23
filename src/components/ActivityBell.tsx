@@ -7,6 +7,7 @@ import {
   ACTIVITY_HIDDEN_IDS_KEY,
   ACTIVITY_READ_IDS_KEY,
   activityItemKey,
+  accountActivityKey,
   loadActivityIdSet,
   onActivityReadChange,
   relativeActivityTime,
@@ -38,15 +39,18 @@ export function ActivityBell() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<ActivityFeedItem[]>([]);
+  const [account, setAccount] = useState<string | null>(null);
+  const readKey = accountActivityKey(ACTIVITY_READ_IDS_KEY, account);
+  const hiddenKey = accountActivityKey(ACTIVITY_HIDDEN_IDS_KEY, account);
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(false);
   const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
 
   const reloadLocal = useCallback(() => {
-    setReadIds(loadActivityIdSet(ACTIVITY_READ_IDS_KEY));
-    setHiddenIds(loadActivityIdSet(ACTIVITY_HIDDEN_IDS_KEY));
-  }, []);
+    setReadIds(loadActivityIdSet(readKey));
+    setHiddenIds(loadActivityIdSet(hiddenKey));
+  }, [readKey, hiddenKey]);
 
   useEffect(() => {
     reloadLocal();
@@ -58,6 +62,7 @@ export function ActivityBell() {
     try {
       const res = await fetch("/api/activity");
       const data = res.ok ? await res.json() : { activity: [] };
+      setAccount(typeof data.viewer === "string" ? data.viewer : null);
       setItems(Array.isArray(data.activity) ? data.activity : []);
     } catch {
       // Leave whatever we last showed.
@@ -107,7 +112,7 @@ export function ActivityBell() {
       if (prev.has(key)) return prev;
       const next = new Set(prev);
       next.add(key);
-      saveActivityIdSet(ACTIVITY_READ_IDS_KEY, next);
+      saveActivityIdSet(readKey, next);
       return next;
     });
   }
@@ -122,7 +127,7 @@ export function ActivityBell() {
           changed = true;
         }
       }
-      if (changed) saveActivityIdSet(ACTIVITY_READ_IDS_KEY, next);
+      if (changed) saveActivityIdSet(readKey, next);
       return changed ? next : prev;
     });
   }

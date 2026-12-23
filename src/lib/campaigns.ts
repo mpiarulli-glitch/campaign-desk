@@ -379,7 +379,10 @@ export function getCampaignById(id: string): Campaign | null {
 }
 
 // Apply before LIMIT so other accounts cannot crowd the owner's feed out.
-function activityOwnerClause(owner?: string) {
+function activityOwnerClause(owner?: string, campaignColumn = "id") {
+  if (owner === "kristine_turner") return `${campaignColumn} IN (
+    SELECT c.id FROM campaigns c LEFT JOIN rev_clients client ON client.id = c.client_id
+    WHERE client.email_owner = ? OR replace(lower(trim(IFNULL(c.internal_review_assignee, ''))), ' ', '_') IN ('kristine_turner', 'christine_turner'))`;
   return owner ? "client_id IN (SELECT id FROM rev_clients WHERE email_owner = ?)" : "";
 }
 
@@ -2068,7 +2071,7 @@ export function listActivity(
   owner?: string
 ): ActivityItem[] {
   const scope = sqlCampaignFitsKindScope("cam.id", kindScope);
-  const conditions = [clientId ? "client_id = ?" : "", activityOwnerClause(owner)].filter(Boolean);
+  const conditions = [clientId ? "client_id = ?" : "", activityOwnerClause(owner, "campaign_id")].filter(Boolean);
   const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
   const args = [
     ...scope.params,

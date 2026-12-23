@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated, reviewUrl, sessionUserSlug } from "@/lib/auth";
 import {
@@ -34,6 +35,9 @@ export async function POST(_request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const campaign = getCampaignById(id);
   if (!campaign) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
