@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import { canOrSync, reviewUrl, sessionCampaignKind } from "@/lib/auth";
 import {
@@ -23,6 +24,9 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const existing = getCampaignById(id);
   if (!existing) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

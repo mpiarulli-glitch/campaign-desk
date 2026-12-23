@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import { canOrSync, sessionCampaignKind } from "@/lib/auth";
 import { campaignFitsKindScope, getCampaignById, getEmailById, updateEmail } from "@/lib/campaigns";
@@ -33,6 +34,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Missing blog post." }, { status: 400 });
   }
 
+  if (!(await campaignAccountAllowed(campaignId))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const kindScope = await sessionCampaignKind();
   if (kindScope && !campaignFitsKindScope(campaignId, kindScope)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

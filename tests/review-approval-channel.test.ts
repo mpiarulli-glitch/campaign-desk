@@ -151,7 +151,7 @@ test("internal vs client approval channels", async (t) => {
     const selected=await choices(c.external_token);
     const sign=(signReview:unknown)=>postToken(c.external_token,{signReview,approverName:"Taylor Green"});
     assert.equal((await sign([selected[0]])).status,409);
-    const note=await postToken(c.external_token,{emailId:selected[1].id,authorName:"Reviewer",body:"Change the offer"});
+    const note=await postToken(c.external_token,{emailId:selected[1].id,authorName:"Taylor Green",body:"Change the offer"});
     assert.equal(note.status,201);
     assert.equal((await sign(selected)).status,409);
     assert.ok(campaigns.listEmails(c.id).every(e=>!e.approved_at));

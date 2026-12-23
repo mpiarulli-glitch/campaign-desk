@@ -4,6 +4,7 @@ import { type ReactNode, useRef, FormEvent, useEffect, useMemo, useState } from 
 import { useParams } from "next/navigation";
 import "./review.css";
 import { ReviewChanges } from "./ReviewChanges";
+import { feedbackName, FEEDBACK_NAME_ERROR } from "@/lib/reviewer-name";
 import { subjectIsChosen } from "@/lib/review-flow";
 import { formatAppDateTime } from "@/lib/format-time";
 import { Brand } from "@/components/Brand";
@@ -288,8 +289,13 @@ export default function ReviewPage() {
     const text = (replyDrafts[commentId] || "").trim();
     if (!text) return;
     setReplyingId(commentId);
-    const name = authorName.trim() || "Reviewer";
-    if (!guided) localStorage.setItem("cd_reviewer_name", name);
+    const name = feedbackName(authorName);
+    if (!name) {
+      setFormError(FEEDBACK_NAME_ERROR);
+      setReplyingId(null);
+      return;
+    }
+    if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, name);
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -341,9 +347,9 @@ export default function ReviewPage() {
   }
 
   useEffect(() => {
-    const saved = localStorage.getItem("cd_reviewer_name");
-    if (saved) setAuthorName(saved);
-  }, []);
+    const saved = localStorage.getItem(`cd_reviewer_name:${token}`);
+    setAuthorName(feedbackName(saved) || "");
+  }, [token]);
 
   // silent = true skips the full-page loading state so a reply, approval, or
   // comment submit doesn't blank the whole screen out from under the client
@@ -524,7 +530,7 @@ export default function ReviewPage() {
     setError("");
     setMessage("");
     try {
-      if (!guided) localStorage.setItem("cd_reviewer_name", name);
+      if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, name);
       const res = await fetch(`/api/review/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -565,8 +571,13 @@ export default function ReviewPage() {
       return;
     }
 
-    const name = guided ? "Reviewer" : authorName.trim() || "Reviewer";
-    if (!guided) localStorage.setItem("cd_reviewer_name", name);
+    const name = feedbackName(authorName);
+    if (!name) {
+      setFormError(FEEDBACK_NAME_ERROR);
+      setSubmitting(false);
+      return;
+    }
+    if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, name);
 
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
@@ -616,10 +627,12 @@ export default function ReviewPage() {
     if (!activeEmail) return false;
     setFormError("");
     setFormMessage("");
-    if (!guided) {
-      localStorage.setItem("cd_reviewer_name", payload.authorName);
-      setAuthorName(payload.authorName);
+    if (!feedbackName(payload.authorName)) {
+      setFormError(FEEDBACK_NAME_ERROR);
+      return false;
     }
+    setAuthorName(payload.authorName);
+    if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, payload.authorName);
 
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
@@ -721,7 +734,7 @@ export default function ReviewPage() {
     setApproving(true);
     setError("");
     setMessage("");
-    if (!guided) localStorage.setItem("cd_reviewer_name", name);
+    if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, name);
     const res = await fetch(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1448,8 +1461,8 @@ export default function ReviewPage() {
                         activePinId={activePinId}
                         pinMode={mode === "pin" && !locked}
                         onSelectPin={setActivePinId}
-                        authorName={guided ? "" : authorName}
-                        onAuthorNameChange={guided ? undefined : setAuthorName}
+                        authorName={authorName}
+                        onAuthorNameChange={setAuthorName}
                         onSubmitInline={
                           locked || (guided && !!activeEmail.approved_at)
                             ? undefined
@@ -1619,11 +1632,13 @@ export default function ReviewPage() {
                         </p>
                       </div>
 
-                      {!guided && (
+                      {(
                         <div className="field">
-                          <label htmlFor="name">Your name</label>
+                          <label htmlFor="name">First and last name (required)</label>
                           <input
                             id="name"
+                            required
+                            maxLength={120}
                             value={authorName}
                             onChange={(e) => setAuthorName(e.target.value)}
                             placeholder="First and last name"
@@ -1846,6 +1861,7 @@ export default function ReviewPage() {
                                   className="reply-form"
                                   onClick={(e) => e.stopPropagation()}
                                 >
+                                  <input aria-label="Your first and last name for this reply" placeholder="First and last name (required)" autoComplete="name" value={authorName} onChange={e => setAuthorName(e.target.value)} required />
                                   <input
                                     aria-label={`Reply to ${c.author_name}`}
                                     value={replyDrafts[c.id] || ""}

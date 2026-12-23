@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import { canOrSync } from "@/lib/auth";
 import {
@@ -21,6 +22,9 @@ export async function GET(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   if (!getCampaignById(id)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
@@ -32,6 +36,9 @@ export async function POST(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   if (!getCampaignById(id)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
@@ -73,6 +80,9 @@ export async function PATCH(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   if (!getCampaignById(id)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
@@ -105,6 +115,9 @@ export async function DELETE(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   if (!getCampaignById(id)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }

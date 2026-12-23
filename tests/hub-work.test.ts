@@ -140,7 +140,7 @@ test("hub home cache, contracted match, actions, and command center", async (t) 
     htmlContent: "<p>Review</p>",
     boardPeriod: "2026-11",
   });
-  const staleAt = new Date(Date.now() - 10 * 86400000).toISOString();
+  const staleAt = new Date(NOW.getTime() - 10 * 86400000).toISOString();
   db.prepare(`UPDATE campaigns SET status = 'in_review', updated_at = ? WHERE id = ?`).run(staleAt, stale.id);
 
   const collected = hub.collectSyncDrafts({

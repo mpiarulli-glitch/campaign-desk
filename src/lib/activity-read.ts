@@ -3,6 +3,9 @@
 
 export const ACTIVITY_READ_IDS_KEY = "cd_activity_read_ids";
 export const ACTIVITY_HIDDEN_IDS_KEY = "cd_activity_hidden_ids";
+export function accountActivityKey(key: string, slug: string | null): string {
+  return `${key}:${slug || "signed-out"}`;
+}
 const CHANGED_EVENT = "cd-activity-read";
 
 export type ActivityFeedItem = {
@@ -51,8 +54,8 @@ export function saveActivityIdSet(key: string, ids: Set<string>) {
 export function onActivityReadChange(handler: () => void): () => void {
   function onStorage(event: StorageEvent) {
     if (
-      event.key === ACTIVITY_READ_IDS_KEY ||
-      event.key === ACTIVITY_HIDDEN_IDS_KEY
+      event.key?.startsWith(ACTIVITY_READ_IDS_KEY + ":") ||
+      event.key?.startsWith(ACTIVITY_HIDDEN_IDS_KEY + ":")
     ) {
       handler();
     }

@@ -1,0 +1,7 @@
+# Assigned campaigns and named feedback
+
+Kristine Turner (`kristine_turner`, referred to as Christine in the request) is scoped to campaigns belonging to clients assigned to her through the Email Team owner field, plus campaigns explicitly assigned to her for internal review. Unassigned campaigns and Michael's other campaigns are excluded. This uses the signed-in account, including when the owner previews her access; no browser filter or owner-account fallback grants access.
+
+Lists, client/month folders, search, direct campaign API operations, and signed-in review links enforce that scope. Home shows her own tasks, assigned-account approvals/threads and contracted work. Refreshing Home requires her own Basecamp connection. Notification records and follow-up reminders use her account scope; browser read/dismiss preferences are separate for each login. Owner access and other people's assignments are preserved. No passwords or production ownership assignments are changed.
+
+Public feedback now requires a first and last name on the server and in the guided and standard review screens, including general, pinned/highlighted and image-only notes and replies. Blank names and generic anonymous/reviewer names are rejected. A remembered reviewer name is scoped to its review link rather than shared across every campaign. Existing anonymous history is preserved because the original author cannot be inferred reliably. External magic-link review invitations continue to work without requiring a Campaign Desk login.

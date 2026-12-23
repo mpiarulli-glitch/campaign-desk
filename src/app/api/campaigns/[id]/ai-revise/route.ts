@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import { can } from "@/lib/auth";
 import { reviseEmailWithGrok, continueRevisionWithGrok } from "@/lib/ai-revise";
@@ -21,6 +22,9 @@ export async function POST(request: Request, { params }: Params) {
   }
 
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   const campaign = getCampaignById(id);
   if (!campaign) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

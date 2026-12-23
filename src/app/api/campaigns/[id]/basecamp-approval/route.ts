@@ -1,3 +1,4 @@
+import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { canSendReview } from "@/lib/review-sender";
 import { NextResponse } from "next/server";
 import { reviewUrl, sessionUserSlug } from "@/lib/auth";
@@ -105,6 +106,9 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   let state = approvalState(id);
   if (!state) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -222,6 +226,9 @@ export async function POST(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { id } = await params;
+  if (!(await campaignAccountAllowed(id))) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
   let state = approvalState(id);
   if (!state) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

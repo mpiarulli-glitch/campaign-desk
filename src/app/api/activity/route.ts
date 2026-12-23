@@ -31,5 +31,6 @@ export async function GET() {
       includeInternal
     ),
     notifyInternalReviews: includeInternal,
+    viewer: slug,
   });
 }
