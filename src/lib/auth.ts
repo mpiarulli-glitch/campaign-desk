@@ -14,6 +14,7 @@ import {
 import {
   isValidPerson,
   OWNER_SLUG,
+  isSalesPerson,
   personTeam,
   type CampaignKindScope,
   type Team,
@@ -169,6 +170,8 @@ function legacyEnvPasswordMatches(
   role: string,
   password: string
 ): boolean {
+  // New sales accounts start through owner-issued invites, never a shared password.
+  if (isSalesPerson(slug)) return false;
   if (role === "owner") return verifyPassword(password);
   if (role === "admin") {
     return verifyAdminAccount(slug, password) || verifyPassword(password);

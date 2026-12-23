@@ -33,6 +33,7 @@ import {
 import { ADMIN_PEOPLE } from "./admin-people";
 import {
   PEOPLE,
+  isSalesPerson,
   OWNER_SLUG,
   campaignKindFor,
   doesCampaignWork,
@@ -336,6 +337,8 @@ export function defaultAllowed(key: string, who: AccessSubject): boolean {
 
   const person = who.person;
   const admin = who.role === "admin";
+  // Sales logins can view Sales and the shared Home page without becoming admins.
+  if (!admin && isSalesPerson(person)) return key === "page.sales";
   const session = {
     role: who.role,
     person: who.person,

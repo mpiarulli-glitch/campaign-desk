@@ -9,7 +9,10 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=()",
+  },
 ];
 
 // Every page reachable with only a share token, and no login. A magic link is a
@@ -19,6 +22,8 @@ const securityHeaders = [
 // a header rather than a meta tag because these pages are client components and
 // the header also covers the JSON their fetches return.
 const MAGIC_LINK_PATHS = [
+  "/road-to-10m/:path*",
+  "/api/sales/shared/:path*",
   "/snapshot/:path*",
   "/plan/:path*",
   "/review/:path*",
@@ -44,7 +49,17 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      ...MAGIC_LINK_PATHS.map((source) => ({ source, headers: noIndexHeaders })),
+      {
+        source: "/road-to-10m/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
+      ...MAGIC_LINK_PATHS.map((source) => ({
+        source,
+        headers: noIndexHeaders,
+      })),
     ];
   },
 };

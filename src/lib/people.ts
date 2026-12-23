@@ -9,7 +9,21 @@ import { ADMIN_PEOPLE } from "./admin-people";
 // people who should show up in the owner's "view as team member" picker.
 // cassidy/carlos/michael/kyle_morris/jerald are already covered by full
 // admin logins, so they're excluded from that list.
+export const SALES_PEOPLE = [
+  { slug: "luis_gomez", label: "Luis Gomez", productionAccess: false, entryLevel: true },
+  { slug: "jaycob_forrest", label: "Jaycob Forrest", productionAccess: false, entryLevel: true },
+] as const;
+
+export function isSalesPerson(slug: string | null | undefined): boolean {
+  return SALES_PEOPLE.some(person => person.slug === slug);
+}
+
+export function landingPageFor(slug: string | null | undefined): string {
+  return isSalesPerson(slug) ? "/admin/sales" : "/admin/hub";
+}
+
 export const PEOPLE = [
+  ...SALES_PEOPLE,
   { slug: "cassidy", label: "Cassidy", productionAccess: false, entryLevel: false },
   { slug: "sylvia", label: "Sylvia", productionAccess: false, entryLevel: false },
   { slug: "kyle_morris", label: "Kyle Morris", productionAccess: false, entryLevel: false },

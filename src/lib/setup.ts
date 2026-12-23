@@ -1,14 +1,15 @@
 // What a new account still has to do before it can use Campaign Desk.
 //
-// Three things, in order: a password of their own, an authenticator app, and
-// their own Basecamp connection. The first two are security; the third is so
-// every tick and every logged hour lands under the right name in Basecamp
-// instead of under whoever connected the app.
+// Setup requires a password and an authenticator app, plus a Basecamp
+// connection for work-tool access so logged work is attributed correctly.
+// Sales-only viewers do not need that separate integration.
 //
 // The state is derived, never trusted from the client. setup_completed_at is a
-// cache of "all three were true at some point", not the source of truth: if
+// cache of "all required steps were complete", not the source of truth: if
 // somebody disconnects Basecamp later, they get walked back through it.
 
+import { isSalesPerson } from "./people";
+import { CAPABILITIES, allows, subjectFor } from "./access";
 import { hasConnection } from "./basecamp-identity";
 import { basecampConfigured } from "./basecamp";
 import { getUser, markSetupComplete, totpEnabled } from "./users";
@@ -54,7 +55,11 @@ export function setupStateFor(slug: string | null): SetupState | null {
 
   const required: SetupStep[] = ["password"];
   if (requireTwoFactor()) required.push("twofactor");
-  if (requireBasecamp() && available) required.push("basecamp");
+  const salesOnly = isSalesPerson(slug) && !CAPABILITIES.some(cap =>
+    cap.key !== "page.home" && cap.key !== "page.sales" && allows(subjectFor(slug), cap.key)
+  );
+  // Sales-only viewers do not write Basecamp work; restore that setup step if access expands.
+  if (requireBasecamp() && available && !salesOnly) required.push("basecamp");
 
   const remaining = required.filter((step) => {
     if (step === "password") return !state.hasPassword;

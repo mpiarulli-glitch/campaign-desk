@@ -107,7 +107,10 @@ function sum(rows: SalesRow[], key: "current" | "previous") {
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="sales-empty">{children}</div>;
 }
-export function SalesDashboard() {
+export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
+  const apiBase = shareToken
+    ? `/api/sales/shared/${encodeURIComponent(shareToken)}`
+    : "/api/sales";
   const [range, setRange] = useState("This Month"),
     [from, setFrom] = useState(""),
     [to, setTo] = useState("");
@@ -137,7 +140,7 @@ export function SalesDashboard() {
     setQueueError("");
     const timeout = AbortSignal.timeout(32_000);
     const signal = AbortSignal.any([controller.signal, timeout]);
-    fetch(`/api/sales/tasks${retry ? "?refresh=1" : ""}`, {
+    fetch(`${apiBase}/tasks${retry && !shareToken ? "?refresh=1" : ""}`, {
       signal,
       cache: "no-store",
     })
@@ -158,7 +161,7 @@ export function SalesDashboard() {
           );
       });
     return () => controller.abort();
-  }, [retry]);
+  }, [retry, apiBase, shareToken]);
   const dataRef = useRef<SalesData | null>(null);
   const inFlightRef = useRef(false);
   const lastSyncedAtRef = useRef<number | null>(null);
@@ -186,9 +189,9 @@ export function SalesDashboard() {
           range,
           from,
           to,
-          ...(options.force || retry ? { refresh: "1" } : {}),
+          ...(!shareToken && (options.force || retry) ? { refresh: "1" } : {}),
         });
-        const r = await fetch(`/api/sales?${query}`, {
+        const r = await fetch(`${apiBase}?${query}`, {
           signal,
           cache: "no-store",
         });
@@ -208,11 +211,11 @@ export function SalesDashboard() {
     },
     // reloadKey re-reads after a new win; the webhook already cleared the server cache.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [range, from, to, retry, reloadKey],
+    [range, from, to, retry, reloadKey, apiBase, shareToken],
   );
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal, { force: retry > 0 });
+    void load(controller.signal, { force: retry > 0 && !shareToken });
     return () => controller.abort();
   }, [load, retry]);
   useEffect(() => {
@@ -228,8 +231,8 @@ export function SalesDashboard() {
         })
       )
         return;
-      void load(controller.signal, { quiet: true, force: true });
-      fetch(`/api/sales/tasks?refresh=1`, {
+      void load(controller.signal, { quiet: true, force: !shareToken });
+      fetch(`${apiBase}/tasks${shareToken ? "" : "?refresh=1"}`, {
         signal: controller.signal,
         cache: "no-store",
       })
@@ -267,7 +270,7 @@ export function SalesDashboard() {
       if (timer) clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [load]);
+  }, [load, apiBase, shareToken]);
   // Full contract is the default: Value × Contract Length. Opportunity value
   // remains available as a toggle. Missing Contract Length falls back to 1 month.
   const asContract = (m: Metrics): Metrics => ({
@@ -280,7 +283,11 @@ export function SalesDashboard() {
       .filter((r) => view === "team" || r.rep.slug === rep)
       .map((r) =>
         fullContract
-          ? { ...r, current: asContract(r.current), previous: asContract(r.previous) }
+          ? {
+              ...r,
+              current: asContract(r.current),
+              previous: asContract(r.previous),
+            }
           : r,
       ) || [];
   const current = sum(rows, "current"),
@@ -482,6 +489,7 @@ export function SalesDashboard() {
   return (
     <main className="sales-dashboard">
       <WinCelebration
+        apiBase={apiBase}
         rows={data?.rows || []}
         onWin={() => setReloadKey((n) => n + 1)}
         previewSignal={previewSignal}
@@ -519,36 +527,35 @@ export function SalesDashboard() {
               Full contract
             </button>
           </div>
-          <details className="sales-connection-settings">
-            <summary
-              aria-label="Sales settings"
-              title="Sales settings"
-            >
-              ⚙
-            </summary>
-            <div className="sales-connection-popover">
-              <button
-                type="button"
-                className="sales-celebrate-preview"
-                onClick={() => setPreviewSignal((n) => n + 1)}
-              >
-                Preview win celebration
-              </button>
-              {data?.warnings.length ? (
-                <details className="sales-notices">
-                  <summary>
-                    Data coverage · {data.warnings.length} notes
-                  </summary>
-                  <ul>
-                    {data.warnings.map((w) => (
-                      <li key={w}>{w}</li>
-                    ))}
-                  </ul>
-                </details>
-              ) : null}
-              <SalesConnection onConnected={() => setRetry((n) => n + 1)} />
-            </div>
-          </details>
+          {!shareToken && (
+            <details className="sales-connection-settings">
+              <summary aria-label="Sales settings" title="Sales settings">
+                ⚙
+              </summary>
+              <div className="sales-connection-popover">
+                <button
+                  type="button"
+                  className="sales-celebrate-preview"
+                  onClick={() => setPreviewSignal((n) => n + 1)}
+                >
+                  Preview win celebration
+                </button>
+                {data?.warnings.length ? (
+                  <details className="sales-notices">
+                    <summary>
+                      Data coverage · {data.warnings.length} notes
+                    </summary>
+                    <ul>
+                      {data.warnings.map((w) => (
+                        <li key={w}>{w}</li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+                <SalesConnection onConnected={() => setRetry((n) => n + 1)} />
+              </div>
+            </details>
+          )}
         </div>
       </header>
       <GoalProgress
@@ -1054,7 +1061,9 @@ export function SalesDashboard() {
                         href={`https://app.gohighlevel.com/v2/location/0GKlxMiOTyF1FJ3vPBfo/contacts/detail/${encodeURIComponent(d.contactId)}`}
                       >
                         <span>{d.name}</span>
-                        <strong>{money(Number(d.monetaryValue || 0))} ↗</strong>
+                        <strong>
+                          {money(Number(d.monetaryValue || 0))} ↗
+                        </strong>
                       </a>
                     ))}
                 </div>
