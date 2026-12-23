@@ -76,7 +76,7 @@ function Ring({
 export function WinnerBoard({
   data,
   rows,
-  fullContract = false,
+  fullContract = true,
 }: {
   data: SalesData;
   rows: SalesRow[];
@@ -121,14 +121,33 @@ export function WinnerBoard({
       ? [{ rep, label: "50-call club" }]
       : []),
     ...(data.available.appointments &&
+    current.weeklyBooked !== null &&
+    current.weeklyBooked >= REP_KPI_TARGETS.weeklyDiscoveries
+      ? [{ rep, label: "Weekly Discovery goal complete" }]
+      : []),
+    ...(data.available.appointments &&
     current.monthlyBooked !== null &&
     current.monthlyBooked >= REP_KPI_TARGETS.monthlyDiscoveries
       ? [{ rep, label: "Discovery goal complete" }]
+      : []),
+    ...(current.monthlyProposals !== null &&
+    current.monthlyProposals >= REP_KPI_TARGETS.monthlyProposals
+      ? [{ rep, label: "Proposal goal complete" }]
       : []),
     ...(data.available.opportunities &&
     rep.userId &&
     current.monthlyWonCount >= REP_KPI_TARGETS.monthlyWonDeals
       ? [{ rep, label: "Monthly wins unlocked" }]
+      : []),
+    ...(data.available.opportunities &&
+    rep.userId &&
+    current.monthlyWonCount >= REP_KPI_TARGETS.monthlyWonDealsStretch
+      ? [{ rep, label: "Stretch wins unlocked" }]
+      : []),
+    ...(data.available.opportunities &&
+    rep.userId &&
+    current.monthlyWon >= REP_KPI_TARGETS.monthlyRevenueMin
+      ? [{ rep, label: "Monthly revenue min unlocked" }]
       : []),
   ]);
   function card(entry: (typeof ranked)[number], index: number) {
@@ -309,6 +328,15 @@ export function WinnerBoard({
                 target={REP_KPI_TARGETS.dailyCalls * data.range.days.length}
               />
               <Ring
+                label="Weekly Discoveries"
+                value={
+                  data.available.appointments
+                    ? (focus.current.weeklyBooked ?? null)
+                    : null
+                }
+                target={REP_KPI_TARGETS.weeklyDiscoveries}
+              />
+              <Ring
                 label="Monthly Discoveries"
                 value={
                   data.available.appointments
@@ -316,6 +344,11 @@ export function WinnerBoard({
                     : null
                 }
                 target={REP_KPI_TARGETS.monthlyDiscoveries}
+              />
+              <Ring
+                label="Monthly proposals"
+                value={focus.current.monthlyProposals ?? null}
+                target={REP_KPI_TARGETS.monthlyProposals}
               />
               <Ring
                 label="Monthly wins"
@@ -327,6 +360,15 @@ export function WinnerBoard({
                 target={REP_KPI_TARGETS.monthlyWonDeals}
               />
             </div>
+            <p className="arena-spotlight-period">
+              Wins: {REP_KPI_TARGETS.monthlyWonDeals}–
+              {REP_KPI_TARGETS.monthlyWonDealsStretch}/mo ·{" "}
+              {money(REP_KPI_TARGETS.monthlyRevenueMin)} min ·{" "}
+              {money(REP_KPI_TARGETS.monthlyRevenueTarget)} target ·{" "}
+              {money(REP_KPI_TARGETS.minAnnualizedDeal)}+ annualized per deal.
+              Proposals within {REP_KPI_TARGETS.proposalBusinessDays} business
+              days of qualifying.
+            </p>
             <div className="arena-spotlight-stats">
               <div>
                 <span>Answered calls · selected period</span>

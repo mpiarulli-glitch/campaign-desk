@@ -160,12 +160,20 @@ test("coaching cues use the actual rep targets and never declare missing data co
   const cues = funnelCoaching({
     dials: 15,
     monthlyDiscovery: 11,
+    weeklyDiscovery: 3,
+    monthlyProposals: 4,
     monthlyWins: 1,
+    monthlyRevenue: 60000,
     days: 1,
   });
   assert.match(cues[0], /15 \/ 50 calls/);
-  assert.match(cues[1], /11 \/ 15 Discoveries/);
-  assert.match(cues[2], /1 \/ 2 closed-won/);
+  assert.match(cues[1], /11 \/ 20 Discoveries/);
+  assert.match(cues[1], /5\/week/);
+  assert.match(cues[2], /4 \/ 9 proposals/);
+  assert.match(cues[2], /3 business days/);
+  assert.match(cues[3], /1 \/ 2–3 closed-won/);
+  assert.match(cues[3], /\$120,000 min/);
+  assert.match(cues[3], /\$180,000 target/);
   assert.match(
     funnelCoaching({
       dials: 0,

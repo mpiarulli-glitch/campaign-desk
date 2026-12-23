@@ -1,5 +1,6 @@
 import { readSalesApiKey } from "./connection";
 import {
+  isContractLengthFieldName,
   LOCATION_ID,
   type Deal,
   type Call,
@@ -79,7 +80,13 @@ export class SalesGhlClient {
       customFields?: { id: string; name?: string; model?: string }[];
     }>(`/locations/${LOCATION_ID}/customFields`, { model: "opportunity" });
     const match = (r.customFields || []).find(
-      (f) => f.name?.trim().toLowerCase() === name.toLowerCase(),
+      (f) =>
+        f.name?.trim().toLowerCase() === name.toLowerCase() ||
+        isContractLengthFieldName(f.name) ||
+        isContractLengthFieldName(
+          (f as { fieldKey?: string; key?: string }).fieldKey ||
+            (f as { key?: string }).key,
+        ),
     );
     if (!match) throw new Error(`No opportunity custom field named ${name}.`);
     return match.id;

@@ -200,19 +200,37 @@ export function buildRepFunnel({
     ],
   };
 }
+const money = (v: number) =>
+  new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(v);
+
 export function funnelCoaching({
   dials,
   monthlyDiscovery,
+  weeklyDiscovery,
+  monthlyProposals,
   monthlyWins,
+  monthlyRevenue,
   days,
 }: {
   dials: number | null;
   monthlyDiscovery: number | null;
+  weeklyDiscovery?: number | null;
+  monthlyProposals?: number | null;
   monthlyWins: number | null;
+  monthlyRevenue?: number | null;
   days: number;
 }) {
   const cues: string[] = [];
-  if (dials === null && monthlyDiscovery === null && monthlyWins === null)
+  if (
+    dials === null &&
+    monthlyDiscovery === null &&
+    monthlyWins === null &&
+    monthlyProposals == null
+  )
     return ["Complete the missing source mappings to enable coaching cues."];
   const businessDays = Math.max(0, days);
   const callTarget = REP_KPI_TARGETS.dailyCalls * Math.max(1, businessDays);
@@ -222,18 +240,34 @@ export function funnelCoaching({
     cues.push(`${dials.toLocaleString()} calls · no elapsed business days yet.`);
   else
     cues.push(
-      `${dials.toLocaleString()} / ${callTarget.toLocaleString()} calls across ${businessDays} elapsed business ${businessDays === 1 ? "day" : "days"}.`,
+      `${dials.toLocaleString()} / ${callTarget.toLocaleString()} calls across ${businessDays} elapsed business ${businessDays === 1 ? "day" : "days"} · ${REP_KPI_TARGETS.dailyCalls}/day.`,
     );
   if (monthlyDiscovery === null)
     cues.push("Discovery calendar not linked.");
   else
     cues.push(
-      `${monthlyDiscovery.toLocaleString()} / ${REP_KPI_TARGETS.monthlyDiscoveries} Discoveries this month.`,
+      `${monthlyDiscovery.toLocaleString()} / ${REP_KPI_TARGETS.monthlyDiscoveries} Discoveries this month · at least ${REP_KPI_TARGETS.weeklyDiscoveries}/week${
+        weeklyDiscovery == null
+          ? ""
+          : ` · ${weeklyDiscovery.toLocaleString()} this week`
+      }.`,
+    );
+  if (monthlyProposals === null || monthlyProposals === undefined)
+    cues.push(
+      `Proposals: ${REP_KPI_TARGETS.monthlyProposals}/month · send within ${REP_KPI_TARGETS.proposalBusinessDays} business days of qualifying the sales conversation.`,
+    );
+  else
+    cues.push(
+      `${monthlyProposals.toLocaleString()} / ${REP_KPI_TARGETS.monthlyProposals} proposals this month · send within ${REP_KPI_TARGETS.proposalBusinessDays} business days of qualifying the sales conversation.`,
     );
   if (monthlyWins === null) cues.push("Won-deal data unavailable.");
   else
     cues.push(
-      `${monthlyWins.toLocaleString()} / ${REP_KPI_TARGETS.monthlyWonDeals} closed-won deals this month.`,
+      `${monthlyWins.toLocaleString()} / ${REP_KPI_TARGETS.monthlyWonDeals}–${REP_KPI_TARGETS.monthlyWonDealsStretch} closed-won deals this month${
+        monthlyRevenue == null
+          ? ""
+          : ` · ${money(monthlyRevenue)} / ${money(REP_KPI_TARGETS.monthlyRevenueMin)} min · ${money(REP_KPI_TARGETS.monthlyRevenueTarget)} target`
+      } · ${money(REP_KPI_TARGETS.minAnnualizedDeal)}+ annualized per deal.`,
     );
   return cues;
 }

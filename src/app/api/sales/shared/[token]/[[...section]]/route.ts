@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { validSalesShare } from "@/lib/sales/sharing";
 import { dateRange } from "@/lib/sales/model";
 import { salesDashboard, salesTaskQueue } from "@/lib/sales/service";
+import {
+  salesDemoDashboard,
+  salesDemoEnabled,
+  salesDemoTasks,
+} from "@/lib/sales/demo";
 import { celebrationWins } from "@/lib/sales/store";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,10 +59,15 @@ export async function GET(
   }
   try {
     // Shared viewers use the normal server cache, and cannot force upstream requests.
+    // Local demo fixtures stay available for screenshots and never call GHL.
     return NextResponse.json(
-      section[0] === "tasks"
-        ? await salesTaskQueue(false)
-        : await salesDashboard(range, false),
+      salesDemoEnabled()
+        ? section[0] === "tasks"
+          ? salesDemoTasks()
+          : salesDemoDashboard(range)
+        : section[0] === "tasks"
+          ? await salesTaskQueue(false)
+          : await salesDashboard(range, false),
       { headers },
     );
   } catch {

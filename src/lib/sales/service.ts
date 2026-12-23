@@ -21,6 +21,8 @@ import {
   midnight,
   pacificDay,
   shiftDay,
+  weekStartDay,
+  SALES_CACHE_TTL_MS,
   type Appointment,
   type Call,
   type DateRange,
@@ -92,6 +94,11 @@ export function metrics(
     signed: null,
     signRate: null,
   },
+  monthlyAgreements: AgreementCounts = {
+    sent: null,
+    signed: null,
+    signRate: null,
+  },
 ): Metrics {
   const c = calls.filter(
     (c) =>
@@ -153,6 +160,19 @@ export function metrics(
             !["cancelled", "canceled", "invalid"].includes(a.appointmentStatus),
         ).length
       : null,
+    weeklyBooked: rep.calendarId
+      ? appointments.filter((a) => {
+          const weekStart = midnight(weekStartDay(pacificDay(now)));
+          const weekEnd = midnight(shiftDay(weekStartDay(pacificDay(now)), 7));
+          return (
+            a.calendarId === rep.calendarId &&
+            !a.deleted &&
+            inRange(a.startTime, weekStart, weekEnd) &&
+            !["cancelled", "canceled", "invalid"].includes(a.appointmentStatus)
+          );
+        }).length
+      : null,
+    monthlyProposals: monthlyAgreements.sent,
     monthlyWon: won
       .filter(
         (d) =>
@@ -160,6 +180,13 @@ export function metrics(
           inRange(d.wonAt, range.monthStart, range.monthEnd),
       )
       .reduce((s, d) => s + d.value, 0),
+    monthlyWonContractValue: won
+      .filter(
+        (d) =>
+          d.owner === rep.userId &&
+          inRange(d.wonAt, range.monthStart, range.monthEnd),
+      )
+      .reduce((s, d) => s + fullContractValue(d.value, d.contractMonths), 0),
     agreementsSent: agreements.sent,
     agreementsSigned: agreements.signed,
     agreementSignRate: agreements.signRate,
@@ -171,14 +198,14 @@ export async function salesDashboard(
 ): Promise<SalesData> {
   const key = JSON.stringify(range);
   const hit = cache.get(key);
-  if (!force && hit && hit.expires > Date.now()) return hit.data;
   if (pending.has(key)) return pending.get(key)!;
+  if (!force && hit && hit.expires > Date.now()) return hit.data;
   const promise = load(range);
   pending.set(key, promise);
   try {
     const data = await promise;
     if (cache.size >= 16) cache.delete(cache.keys().next().value!);
-    cache.set(key, { expires: Date.now() + 90000, data });
+    cache.set(key, { expires: Date.now() + SALES_CACHE_TTL_MS, data });
     return data;
   } finally {
     pending.delete(key);
@@ -215,7 +242,8 @@ async function load(range: DateRange): Promise<SalesData> {
       warnings.push(`${r.name}: map a GHL user ID before attributing results.`);
     return { ...r, ...override, userId };
   });
-  const since = [range.previousStart, range.monthStart].sort()[0];
+  const weekStart = midnight(weekStartDay(pacificDay(new Date())));
+  const since = [range.previousStart, range.monthStart, weekStart].sort()[0];
   const upcomingEnd = midnight(shiftDay(pacificDay(new Date()), 4));
   const meetingMonthEnd = monthlyMeetingEnd(range.monthStart);
   const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
@@ -372,6 +400,8 @@ async function load(range: DateRange): Promise<SalesData> {
     unavailableAgreements(reps);
   let previousAgreements: Map<string, AgreementCounts> =
     unavailableAgreements(reps);
+  let monthlyAgreements: Map<string, AgreementCounts> =
+    unavailableAgreements(reps);
   if (documents && documents.length) {
     agreementSource = "documents";
     currentAgreements = countsFromDocuments(
@@ -385,6 +415,12 @@ async function load(range: DateRange): Promise<SalesData> {
       reps,
       range.previousStart,
       range.previousEnd,
+    );
+    monthlyAgreements = countsFromDocuments(
+      documents,
+      reps,
+      range.monthStart,
+      range.monthEnd,
     );
     warnings.push(
       "Agreements Sent uses GHL Documents & Contracts for the selected period.",
@@ -404,10 +440,18 @@ async function load(range: DateRange): Promise<SalesData> {
       range.previousStart,
       range.previousEnd,
     );
+    const monthlyPipe = countsFromPipeline(
+      deals,
+      pipelines,
+      reps,
+      range.monthStart,
+      range.monthEnd,
+    );
     if (currentPipe.configured) {
       agreementSource = "pipeline";
       currentAgreements = currentPipe.counts;
       previousAgreements = previousPipe.counts;
+      monthlyAgreements = monthlyPipe.counts;
       warnings.push(
         documentsScopeMissing
           ? "Agreements Sent is using pipeline stages because the GHL token is missing documents_contracts/list.readonly."
@@ -478,6 +522,7 @@ async function load(range: DateRange): Promise<SalesData> {
         range,
         new Date(),
         currentAgreements.get(rep.slug),
+        monthlyAgreements.get(rep.slug),
       ),
       previous: metrics(
         rep,
@@ -490,6 +535,7 @@ async function load(range: DateRange): Promise<SalesData> {
         range,
         new Date(),
         previousAgreements.get(rep.slug),
+        monthlyAgreements.get(rep.slug),
       ),
     })),
     deals: scopedOpenDeals,
@@ -533,9 +579,9 @@ let taskCache: { tasks: Task[]; syncedAt: string; expires: number } | null =
   null;
 let taskPending: Promise<{ tasks: Task[]; syncedAt: string }> | null = null;
 export async function salesTaskQueue(force = false) {
+  if (taskPending) return taskPending;
   if (!force && taskCache && taskCache.expires > Date.now())
     return { tasks: taskCache.tasks, syncedAt: taskCache.syncedAt };
-  if (taskPending) return taskPending;
   taskPending = (async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
@@ -592,6 +638,6 @@ async function finishTaskQueue(
       ),
       syncedAt: new Date().toISOString(),
     };
-    taskCache = { ...result, expires: Date.now() + 90000 };
+    taskCache = { ...result, expires: Date.now() + SALES_CACHE_TTL_MS };
     return result;
 }

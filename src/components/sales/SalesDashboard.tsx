@@ -1,14 +1,17 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   csvCell,
   sumDiscovery,
   TIME_ZONE,
+  REP_KPI_TARGETS,
+  SALES_AUTO_REFRESH_MS,
   type Metrics,
   type SalesData,
   type SalesRow,
   type Task,
 } from "@/lib/sales/model";
+import { shouldAutoRefresh } from "@/lib/sales/refresh";
 import "./sales.css";
 import { WinnerBoard } from "./WinnerBoard";
 import { WinCelebration } from "./WinCelebration";
@@ -90,8 +93,11 @@ function sum(rows: SalesRow[], key: "current" | "previous") {
       wonMissingContract: 0,
       wonCount: 0,
       monthlyWon: 0,
+      monthlyWonContractValue: 0,
       monthlyWonCount: 0,
       monthlyBooked: 0,
+      weeklyBooked: 0,
+      monthlyProposals: 0,
       agreementsSent: 0,
       agreementsSigned: 0,
       agreementSignRate: 0,
@@ -122,7 +128,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
   const [retry, setRetry] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const [previewSignal, setPreviewSignal] = useState(0);
-  const [fullContract, setFullContract] = useState(false);
+  const [fullContract, setFullContract] = useState(true);
   const [queue, setQueue] = useState<{
     tasks: Task[];
     syncedAt: string;
@@ -134,7 +140,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
     setQueueError("");
     const timeout = AbortSignal.timeout(32_000);
     const signal = AbortSignal.any([controller.signal, timeout]);
-    fetch(`${apiBase}/tasks${retry ? "?refresh=1" : ""}`, {
+    fetch(`${apiBase}/tasks${retry && !shareToken ? "?refresh=1" : ""}`, {
       signal,
       cache: "no-store",
     })
@@ -155,23 +161,35 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
           );
       });
     return () => controller.abort();
-  }, [retry, apiBase]);
+  }, [retry, apiBase, shareToken]);
+  const dataRef = useRef<SalesData | null>(null);
+  const inFlightRef = useRef(false);
+  const lastSyncedAtRef = useRef<number | null>(null);
+  dataRef.current = data;
   const load = useCallback(
-    async (signal: AbortSignal) => {
+    async (
+      signal: AbortSignal,
+      options: { quiet?: boolean; force?: boolean } = {},
+    ) => {
       if (range === "Custom" && (!from || !to)) {
         setLoading(false);
         setData(null);
         return;
       }
-      setLoading(true);
-      setError("");
-      setData(null);
+      if (inFlightRef.current && options.quiet) return;
+      inFlightRef.current = true;
+      const quiet = Boolean(options.quiet && dataRef.current);
+      if (!quiet) {
+        setLoading(true);
+        setError("");
+        if (!dataRef.current) setData(null);
+      }
       try {
         const query = new URLSearchParams({
           range,
           from,
           to,
-          ...(retry ? { refresh: "1" } : {}),
+          ...(!shareToken && (options.force || retry) ? { refresh: "1" } : {}),
         });
         const r = await fetch(`${apiBase}?${query}`, {
           signal,
@@ -180,29 +198,85 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
         const body = await r.json();
         if (!r.ok) throw new Error(body.error || "Unable to sync sales data.");
         setData(body);
+        lastSyncedAtRef.current = Date.parse(body.syncedAt) || Date.now();
       } catch (e) {
         if (!signal.aborted)
           setError(
             e instanceof Error ? e.message : "Unable to sync sales data.",
           );
       } finally {
-        if (!signal.aborted) setLoading(false);
+        inFlightRef.current = false;
+        if (!signal.aborted && !quiet) setLoading(false);
       }
     },
     // reloadKey re-reads after a new win; the webhook already cleared the server cache.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [range, from, to, retry, reloadKey, apiBase],
+    [range, from, to, retry, reloadKey, apiBase, shareToken],
   );
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal);
+    void load(controller.signal, { force: retry > 0 && !shareToken });
     return () => controller.abort();
-  }, [load]);
-  // The contract toggle swaps won value for value × Contract Length everywhere
-  // won value shows. Quota attainment stays on opportunity value.
+  }, [load, retry]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const controller = new AbortController();
+    const tick = (requireDue: boolean) => {
+      if (
+        !shouldAutoRefresh({
+          hidden: document.hidden,
+          inFlight: inFlightRef.current,
+          lastSyncedAt: lastSyncedAtRef.current,
+          requireDue,
+        })
+      )
+        return;
+      void load(controller.signal, { quiet: true, force: !shareToken });
+      fetch(`${apiBase}/tasks${shareToken ? "" : "?refresh=1"}`, {
+        signal: controller.signal,
+        cache: "no-store",
+      })
+        .then(async (r) => {
+          const body = await r.json();
+          if (!r.ok)
+            throw new Error(body.error || "Follow-up tasks unavailable.");
+          setQueue(body);
+          setQueueError("");
+        })
+        .catch((e) => {
+          if (!controller.signal.aborted)
+            setQueueError(
+              e instanceof Error ? e.message : "Follow-up tasks unavailable.",
+            );
+        });
+    };
+    const start = () => {
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => tick(true), SALES_AUTO_REFRESH_MS);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (timer) clearInterval(timer);
+        timer = undefined;
+        return;
+      }
+      tick(true);
+      start();
+    };
+    start();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      controller.abort();
+      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [load, apiBase, shareToken]);
+  // Full contract is the default: Value × Contract Length. Opportunity value
+  // remains available as a toggle. Missing Contract Length falls back to 1 month.
   const asContract = (m: Metrics): Metrics => ({
     ...m,
     wonValue: m.wonContractValue,
+    monthlyWon: m.monthlyWonContractValue,
   });
   const rows =
     data?.rows
@@ -276,10 +350,17 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
       "Monthly sales quota %",
       "Daily call target",
       "Days with 50 calls in selected period",
+      "Weekly Discovery meetings",
+      "Weekly Discovery target",
       "Monthly Discovery meetings",
       "Monthly Discovery target",
+      "Monthly proposals sent",
+      "Monthly proposal target",
       "Month to date won deals",
       "Monthly won deal target",
+      "Monthly won deal stretch target",
+      "Monthly annualized revenue min USD",
+      "Monthly annualized revenue target USD",
       "Strategy/Proposal meetings scheduled in selected period",
       "Agreements sent",
       "Agreements signed",
@@ -306,17 +387,25 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
       available?.opportunities && r.rep.userId
         ? ((r.current.monthlyWon / r.rep.quota) * 100).toFixed(1)
         : null,
-      50,
+      REP_KPI_TARGETS.dailyCalls,
       available?.calls && r.rep.userId
-        ? (data?.daily.filter((d) => d.rep === r.rep.slug && d.dials >= 50)
-            .length ?? 0)
+        ? (data?.daily.filter(
+            (d) => d.rep === r.rep.slug && d.dials >= REP_KPI_TARGETS.dailyCalls,
+          ).length ?? 0)
         : null,
+      available?.appointments ? r.current.weeklyBooked : null,
+      REP_KPI_TARGETS.weeklyDiscoveries,
       available?.appointments ? r.current.monthlyBooked : null,
-      15,
+      REP_KPI_TARGETS.monthlyDiscoveries,
+      r.current.monthlyProposals,
+      REP_KPI_TARGETS.monthlyProposals,
       available?.opportunities && r.rep.userId
         ? r.current.monthlyWonCount
         : null,
-      2,
+      REP_KPI_TARGETS.monthlyWonDeals,
+      REP_KPI_TARGETS.monthlyWonDealsStretch,
+      REP_KPI_TARGETS.monthlyRevenueMin,
+      REP_KPI_TARGETS.monthlyRevenueTarget,
       data?.funnel?.find((f) => f.slug === r.rep.slug)?.strategyMeetings ??
         null,
       r.current.agreementsSent,
@@ -541,11 +630,14 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
           </select>
         </label>
         <div className="sales-sync">
-          <span aria-live="polite">
+          <span
+            aria-live="polite"
+            title="Auto-syncs every 5m from GoHighLevel while this tab is open."
+          >
             {loading
               ? "Syncing live sources…"
               : data
-                ? `${data.errors.length ? "Last sync attempt" : "Last synced"} ${date(data.syncedAt)} PT`
+                ? `${data.errors.length ? "Last sync attempt" : "Last synced"} ${date(data.syncedAt)} PT · Auto-syncs every 5m`
                 : "Not synced"}
           </span>
           <button disabled={loading} onClick={() => setRetry((n) => n + 1)}>
@@ -575,7 +667,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
             {e.message}
           </div>
         ))}
-      {loading ? (
+      {loading && !data ? (
         <div
           className="sales-skeleton"
           aria-label="Loading sales dashboard"

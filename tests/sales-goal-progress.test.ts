@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { yearToDate } from "../src/lib/sales/model";
+import {
+  COMPANY_MONTHLY_REVENUE_TARGET,
+  REP_KPI_TARGETS,
+  yearToDate,
+} from "../src/lib/sales/model";
 import { yearPace } from "../src/components/sales/GoalProgress";
 
 const won = [
@@ -33,4 +37,53 @@ test("pace marker moves from 0 to 1 across the year", () => {
   const pace = yearPace(ytd, new Date("2026-07-02T19:00:00Z"));
   assert.ok(pace > 0.49 && pace < 0.51, String(pace));
   assert.equal(yearPace(ytd, new Date("2025-06-01T00:00:00Z")), 0);
+});
+
+test("monthly progress buckets follow Pacific months and the even $10M pace", () => {
+  const ytd = yearToDate(won, new Date("2026-12-19T20:00:00Z"));
+  assert.equal(ytd.months.length, 12);
+  assert.equal(ytd.months[0].label, "Jan");
+  assert.equal(ytd.months[11].label, "Dec");
+  assert.equal(ytd.months[0].wonValue, 3000);
+  assert.equal(ytd.months[0].wonContractValue, 36000);
+  assert.equal(ytd.months[11].wonValue, 5000);
+  assert.equal(
+    ytd.months.reduce((sum, month) => sum + month.wonValue, 0),
+    ytd.wonValue,
+  );
+  assert.equal(COMPANY_MONTHLY_REVENUE_TARGET, 10_000_000 / 12);
+});
+
+test("Road To $10M and Monthly Progress use Value × Contract Length", () => {
+  const lucaci = [
+    {
+      value: 2500,
+      wonAt: "2026-12-20T19:00:00Z",
+      contractMonths: 6,
+    },
+    {
+      value: 2500,
+      wonAt: "2026-12-18T19:00:00Z",
+      contractMonths: null,
+    },
+  ];
+  const ytd = yearToDate(lucaci, new Date("2026-12-21T20:00:00Z"));
+  assert.equal(ytd.wonValue, 5000);
+  assert.equal(ytd.wonContractValue, 17500);
+  assert.equal(ytd.months[11].wonValue, 5000);
+  assert.equal(ytd.months[11].wonContractValue, 17500);
+  assert.equal(ytd.missingContract, 1);
+});
+
+test("rep operating targets match the new daily, discovery, proposal, and revenue quotas", () => {
+  assert.equal(REP_KPI_TARGETS.dailyCalls, 50);
+  assert.equal(REP_KPI_TARGETS.weeklyDiscoveries, 5);
+  assert.equal(REP_KPI_TARGETS.monthlyDiscoveries, 20);
+  assert.equal(REP_KPI_TARGETS.monthlyProposals, 9);
+  assert.equal(REP_KPI_TARGETS.proposalBusinessDays, 3);
+  assert.equal(REP_KPI_TARGETS.monthlyWonDeals, 2);
+  assert.equal(REP_KPI_TARGETS.monthlyWonDealsStretch, 3);
+  assert.equal(REP_KPI_TARGETS.minAnnualizedDeal, 60_000);
+  assert.equal(REP_KPI_TARGETS.monthlyRevenueMin, 120_000);
+  assert.equal(REP_KPI_TARGETS.monthlyRevenueTarget, 180_000);
 });
