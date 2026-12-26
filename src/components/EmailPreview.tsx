@@ -292,6 +292,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   const [composeBody, setComposeBody] = useState("");
   const [composeError, setComposeError] = useState("");
   const [composeBusy, setComposeBusy] = useState(false);
+  const composeBusyRef = useRef(false);
   const [tip, setTip] = useState<TipState | null>(null);
   const composeTextRef = useRef<HTMLTextAreaElement>(null);
 
@@ -831,7 +832,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
       const sel = doc.getSelection();
       const quote = quoteFromSelection(body, sel);
       const rect = selectionViewportRect(sel);
-      if (!quote || !rect) return;
+      if (!quote || !rect || composeBusyRef.current) return;
       openQuoteCompose(quote, rect);
       sel?.removeAllRanges();
     }
@@ -840,7 +841,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
       requestAnimationFrame(readSelection);
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !composeBusyRef.current) {
         setCompose(null);
         doc.getSelection()?.removeAllRanges();
       }
@@ -951,7 +952,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   }, [fitScale, fitContentWidth, device, interactive, freezeHeight, pageUrl]);
 
   function handleClick(e: React.MouseEvent<HTMLDivElement>) {
-    if (!pinMode || !ready) return;
+    if (!pinMode || !ready || composeBusyRef.current) return;
 
     const layer = pinLayerRef.current;
     const canvas = canvasRef.current;
@@ -991,13 +992,14 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   }
 
   function closeCompose() {
+    if (composeBusyRef.current) return;
     setCompose(null);
     setComposeBody("");
     setComposeError("");
   }
 
   async function submitCompose() {
-    if (!compose || !onSubmitInline) return;
+    if (!compose || !onSubmitInline || composeBusyRef.current) return;
     const text = composeBody.trim();
     if (!text) {
       setComposeError("Write a short note.");
@@ -1005,17 +1007,29 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
     }
     const name = feedbackName(authorName);
     if (!name) { setComposeError(FEEDBACK_NAME_ERROR); return; }
+    composeBusyRef.current = true;
     setComposeBusy(true);
     setComposeError("");
-    const ok = await onSubmitInline({
-      body: text,
-      authorName: name,
-      pinX: compose.pinX,
-      pinY: compose.pinY,
-      quote: compose.quote,
-    });
-    setComposeBusy(false);
-    if (ok !== false) closeCompose();
+    try {
+      const ok = await onSubmitInline({
+        body: text,
+        authorName: name,
+        pinX: compose.pinX,
+        pinY: compose.pinY,
+        quote: compose.quote,
+      });
+      if (ok !== false) {
+        setCompose(null);
+        setComposeBody("");
+      } else {
+        setComposeError("Your note wasn't saved. Your draft is still here; please try again.");
+      }
+    } catch {
+      setComposeError("Your note wasn't saved. Check your connection and try again.");
+    } finally {
+      composeBusyRef.current = false;
+      setComposeBusy(false);
+    }
   }
 
   const inlinePins = [
@@ -1288,6 +1302,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
                 className="feedback-compose-x"
                 onClick={closeCompose}
                 aria-label="Cancel"
+                disabled={composeBusy}
               >
                 ×
               </button>

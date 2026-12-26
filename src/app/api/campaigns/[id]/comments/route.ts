@@ -1,6 +1,7 @@
 import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
-import { isAdminAuthenticated } from "@/lib/auth";
+import { can, isAdminAuthenticated, sessionActor } from "@/lib/auth";
+import { actorLabel } from "@/lib/people";
 import {
   addReply,
   deleteComment,
@@ -14,7 +15,7 @@ import {
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, { params }: Params) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await can("tool.campaign_edit"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -39,7 +40,7 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 export async function PATCH(request: Request, { params }: Params) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await can("tool.campaign_edit"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -63,11 +64,12 @@ export async function PATCH(request: Request, { params }: Params) {
     );
   }
 
-  const comment = setCommentResolved(commentId, resolved);
-  if (!comment || comment.campaign_id !== id) {
+  const existing = getCommentById(commentId);
+  if (!existing || existing.campaign_id !== id) {
     return NextResponse.json({ error: "Comment not found" }, { status: 404 });
   }
 
+  const comment = setCommentResolved(commentId, resolved);
   return NextResponse.json({ comment });
 }
 
@@ -105,7 +107,7 @@ export async function DELETE(request: Request, { params }: Params) {
 
 // Admin posts a reply to a comment.
 export async function POST(request: Request, { params }: Params) {
-  if (!(await isAdminAuthenticated())) {
+  if (!(await can("tool.campaign_edit"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -121,7 +123,8 @@ export async function POST(request: Request, { params }: Params) {
   const body = await request.json().catch(() => ({}));
   const commentId = typeof body.commentId === "string" ? body.commentId : "";
   const text = typeof body.body === "string" ? body.body.trim() : "";
-  const authorName =
+  const actor = await sessionActor();
+  const authorName = actor ? actorLabel(actor) :
     typeof body.authorName === "string" && body.authorName.trim()
       ? body.authorName.trim()
       : "Marketing Empire Group";

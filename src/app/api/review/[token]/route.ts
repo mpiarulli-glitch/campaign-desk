@@ -594,5 +594,6 @@ export async function POST(request: Request, { params }: Params) {
     emailTitle: targetEmail.title,
   });
 
-  return NextResponse.json({ comment }, { status: 201 });
+  const fresh = getCampaignById(campaign.id) || campaign;
+  return NextResponse.json({ comment, campaign: publicCampaign(fresh, channel) }, { status: 201 });
 }

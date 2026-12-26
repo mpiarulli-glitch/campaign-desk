@@ -634,38 +634,40 @@ export default function ReviewPage() {
     setAuthorName(payload.authorName);
     if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, payload.authorName);
 
-    const res = await fetch(`/api/review/${token}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        authorName: payload.authorName,
-        body: payload.body,
-        type: "inline",
-        pinX: payload.pinX,
-        pinY: payload.pinY,
-        quoteText: payload.quote?.text,
-        quoteOrdinal: payload.quote?.ordinal,
-        emailId: activeEmail.id,
-        variant: activeIsAb ? previewVariant : "a",
-      }),
-    });
-
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setFormError(data.error || "Could not post comment.");
+    try {
+      const res = await fetch(`/api/review/${token}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          authorName: payload.authorName,
+          body: payload.body,
+          type: "inline",
+          pinX: payload.pinX,
+          pinY: payload.pinY,
+          quoteText: payload.quote?.text,
+          quoteOrdinal: payload.quote?.ordinal,
+          emailId: activeEmail.id,
+          variant: activeIsAb ? previewVariant : "a",
+        }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.comment?.id) {
+        setFormError(result.error || "Could not save your note. Please try again.");
+        return false;
+      }
+      // The save response is authoritative. Do not reload the preview or reset
+      // pin mode: the reviewer should be able to place the next note immediately.
+      setComments(prev => [...prev.filter(c => c.id !== result.comment.id), result.comment]);
+      if (result.campaign) setCampaign(result.campaign);
+      setRequesting(false);
+      setFormMessage("Note saved. You can add another note without refreshing.");
+      if (guided) setReady(prev => ({ ...prev, [activeEmail.id]: "" }));
+      setReplyNoteId(null);
+      return true;
+    } catch {
+      setFormError("Could not save your note. Your draft is still here; please try again.");
       return false;
     }
-
-    setRequesting(false);
-    if (!isFlow) setMode("general");
-    setFormMessage("Feedback sent. The team can now review your note.");
-    if (guided) {
-      setReady((prev) => ({ ...prev, [activeEmail.id]: "" }));
-      if (!isFlow) goToStep("Design");
-    }
-    setReplyNoteId(null);
-    await load(activeEmail.id, { silent: true });
-    return true;
   }
 
   async function deleteFeedback(commentId: string) {
@@ -1304,7 +1306,7 @@ export default function ReviewPage() {
                       <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
                       <circle cx="12" cy="10" r="3" />
                     </svg>
-                    {mode === "pin" ? isFlow && pendingFeedback ? "Stop pinning" : "Cancel pin" : "Pin feedback"}
+                    {mode === "pin" ? "Stop pinning" : "Pin feedback"}
                   </button>
                   <button onClick={() => feedback()}>
                     <svg
