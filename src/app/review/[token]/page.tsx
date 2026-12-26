@@ -1,7 +1,13 @@
 "use client";
 
-import { type ReactNode, useRef, FormEvent, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useRef, FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
+import { usePersistentReviewDraft } from "@/hooks/usePersistentReviewDraft";
+import { useReviewPosition } from "@/hooks/useReviewPosition";
+import { readReviewResume, reviewDraftKey, rememberReviewerName, rememberedReviewerName } from "@/lib/review-drafts";
+import { postReview } from "@/lib/review-request";
+import { DraftIndicator } from "@/components/reviews/DraftIndicator";
+import { ReviewInbox } from "@/components/reviews/ReviewInbox";
 import "./review.css";
 import { ReviewChanges } from "./ReviewChanges";
 import { feedbackName, FEEDBACK_NAME_ERROR } from "@/lib/reviewer-name";
@@ -191,8 +197,12 @@ type Campaign = {
   internally_approved?: boolean;
 };
 
-function FitEmail() {
+function FitEmail({ storageKey }: { storageKey?: string }) {
   const [fit, setFit] = useState(false);
+  useEffect(() => {
+    if (!storageKey) return;
+    try { setFit(localStorage.getItem(`${storageKey}:reading-fit`) === "1"); } catch { /* Use reading size. */ }
+  }, [storageKey]);
   useEffect(() => {
     if (!fit) return;
     const frame = document.querySelector<HTMLElement>(".split-review .preview-frame-wrap");
@@ -219,6 +229,7 @@ function FitEmail() {
   return (
     <button className="fit-email" aria-pressed={fit} onClick={() => {
       setFit(!fit);
+      try { if (storageKey) localStorage.setItem(`${storageKey}:reading-fit`, fit ? "0" : "1"); } catch { /* Optional preference. */ }
       if (fit) requestAnimationFrame(() => document.querySelector(".preview-frame-wrap")?.scrollIntoView({ block: "start" }));
     }}>
       {fit ? "Reading size" : "Fit whole email"}
@@ -256,6 +267,14 @@ export default function ReviewPage() {
   const [flow, setFlow] = useState<FlowStepRecord[]>([]);
   const [activeEmailId, setActiveEmailId] = useState<string | null>(null);
   const [previewVariant, setPreviewVariant] = useState<"a" | "b">("a");
+  const [loadedToken, setLoadedToken] = useState<string | null>(null);
+  const [reviewerScope, setReviewerScope] = useState<string | null>(null);
+  const [internalViewer, setInternalViewer] = useState(false);
+  const [focusReview, setFocusReview] = useState(false);
+  const [changingEmail, setChangingEmail] = useState(false);
+  const initialContext = useRef<string | null>(null);
+  const inlineDraftWriter = useRef<(() => Promise<boolean>) | null>(null);
+  const registerInlineDraft = useCallback((writer: (() => Promise<boolean>) | null) => { inlineDraftWriter.current = writer; }, []);
   const [openedIds, setOpenedIds] = useState<string[]>([]);
   const [replyNoteId, setReplyNoteId] = useState<string | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -272,10 +291,23 @@ export default function ReviewPage() {
   const [formMessage, setFormMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [inlineSubmitting, setInlineSubmitting] = useState(false);
   const [approving, setApproving] = useState(false);
   const [images, setImages] = useState<LocalImage[]>([]);
   const [imgBusy, setImgBusy] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const workspaceKey = reviewerScope && loadedToken === token ? reviewDraftKey(reviewerScope, token, "workspace", "a", "resume") : null;
+  const draftKey = reviewerScope && loadedToken === token && activeEmailId ? reviewDraftKey(reviewerScope, token, activeEmailId, previewVariant) : null;
+  const draftValue = useMemo(() => ({ body, images, replyDrafts, authorName }), [body, images, replyDrafts, authorName]);
+  const draft = usePersistentReviewDraft(draftKey, draftValue, saved => {
+    setBody(typeof saved?.body === "string" ? saved.body : "");
+    setImages(Array.isArray(saved?.images) ? saved.images : []);
+    if ((saved as (typeof saved & { imagesNeedReattaching?: boolean }))?.imagesNeedReattaching) setFormError("Your text draft was recovered, but the images need to be attached again.");
+    setReplyDrafts(saved?.replyDrafts && typeof saved.replyDrafts === "object" ? saved.replyDrafts : {});
+    if (typeof saved?.authorName === "string" && saved.authorName) setAuthorName(saved.authorName);
+    if (saved?.body || saved?.images?.length) setRequesting(true);
+  }, value => Boolean(value.body.trim() || value.images.length || Object.values(value.replyDrafts).some(text => text.trim())));
+  useReviewPosition(!loading && workspaceKey ? workspaceKey : null, { emailId: activeEmailId || "", variant: previewVariant, focus: focusReview });
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
   const [stage, setStage] = useState("Start");
@@ -295,8 +327,8 @@ export default function ReviewPage() {
       setReplyingId(null);
       return;
     }
-    if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, name);
-    const res = await fetch(`/api/review/${token}`, {
+    if (!guided) rememberReviewerName(token, name);
+    const res = await postReview(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -347,7 +379,7 @@ export default function ReviewPage() {
   }
 
   useEffect(() => {
-    const saved = localStorage.getItem(`cd_reviewer_name:${token}`);
+    const saved = rememberedReviewerName(token);
     setAuthorName(feedbackName(saved) || "");
   }, [token]);
 
@@ -368,6 +400,14 @@ export default function ReviewPage() {
         return;
       }
       const data = await res.json();
+      const scope = data.viewer?.scope || "guest";
+      setLoadedToken(token); setReviewerScope(scope); setInternalViewer(data.viewer?.internal === true);
+      const contextKey = reviewDraftKey(scope, token, "workspace", "a", "resume");
+      const resume = initialContext.current !== token ? readReviewResume(contextKey) : null;
+      if (initialContext.current !== token) {
+        initialContext.current = token;
+        if (resume) { setPreviewVariant(resume.variant); setFocusReview(resume.focus); }
+      }
       setCampaign(data.campaign);
       setEmails(data.emails || []);
       setFlow(data.flow || []);
@@ -377,6 +417,7 @@ export default function ReviewPage() {
         keepEmailId &&
         (data.emails || []).some((e: EmailItem) => e.id === keepEmailId)
           ? keepEmailId
+          : resume?.emailId && (data.emails || []).some((e: EmailItem) => e.id === resume.emailId) ? resume.emailId
           : activeEmailId &&
               (data.emails || []).some((e: EmailItem) => e.id === activeEmailId)
             ? activeEmailId
@@ -442,13 +483,26 @@ export default function ReviewPage() {
     [emailComments],
   );
 
+  async function changeEmail(emailId: string) {
+    if (changingEmail || emailId === activeEmailId) return;
+    setChangingEmail(true);
+    try {
+      const saved = await draft.saveNow();
+      const pinSaved = inlineDraftWriter.current ? await inlineDraftWriter.current() : true;
+      if (!saved || !pinSaved) {
+        setFormError("Your draft could not be saved. Keep this email open and try again.");
+        return;
+      }
+      selectEmail(emailId);
+    } finally { setChangingEmail(false); }
+  }
   function selectEmail(emailId: string) {
     if (emailId !== activeEmailId) {
-      if (
-        (body.trim() || images.length) &&
-        !confirm("Discard your unsent feedback and change items?")
-      )
+      if (!draft.ready) return false;
+      if (draft.status === "unavailable" && (body.trim() || images.length)) {
+        setFormError("Your draft could not be saved. Keep this email open until you send the feedback.");
         return false;
+      }
       setBody("");
       setImages([]);
       setFormMessage("");
@@ -476,7 +530,7 @@ export default function ReviewPage() {
       const current = emails.find((e) => e.id === emailId);
       // Clicking the already-chosen option clears it (toggle off).
       const next = current?.chosen_subject_id === subjectId ? null : subjectId;
-      const res = await fetch(`/api/review/${token}`, {
+      const res = await postReview(`/api/review/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ chooseSubject: { emailId, subjectId: next } }),
@@ -494,7 +548,7 @@ export default function ReviewPage() {
     setApproving(true);
     setError("");
     setMessage("");
-    const res = await fetch(`/api/review/${token}`, {
+    const res = await postReview(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ unapproveEmail: emailId }),
@@ -530,8 +584,8 @@ export default function ReviewPage() {
     setError("");
     setMessage("");
     try {
-      if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, name);
-      const res = await fetch(`/api/review/${token}`, {
+      if (!guided) rememberReviewerName(token, name);
+      const res = await postReview(`/api/review/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -560,7 +614,7 @@ export default function ReviewPage() {
 
   async function submitComment(e: FormEvent) {
     e.preventDefault();
-    if (!activeEmail) return;
+    if (!activeEmail || !draft.ready) return;
     setSubmitting(true);
     setFormError("");
     setFormMessage("");
@@ -577,9 +631,9 @@ export default function ReviewPage() {
       setSubmitting(false);
       return;
     }
-    if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, name);
+    if (!guided) rememberReviewerName(token, name);
 
-    const res = await fetch(`/api/review/${token}`, {
+    const res = await postReview(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -624,7 +678,7 @@ export default function ReviewPage() {
   async function submitInline(
     payload: InlineFeedbackPayload,
   ): Promise<boolean> {
-    if (!activeEmail) return false;
+    if (!activeEmail || !draft.ready) return false;
     setFormError("");
     setFormMessage("");
     if (!feedbackName(payload.authorName)) {
@@ -632,10 +686,11 @@ export default function ReviewPage() {
       return false;
     }
     setAuthorName(payload.authorName);
-    if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, payload.authorName);
+    if (!guided) rememberReviewerName(token, payload.authorName);
 
+    setInlineSubmitting(true);
     try {
-      const res = await fetch(`/api/review/${token}`, {
+      const res = await postReview(`/api/review/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -667,7 +722,7 @@ export default function ReviewPage() {
     } catch {
       setFormError("Could not save your note. Your draft is still here; please try again.");
       return false;
-    }
+    } finally { setInlineSubmitting(false); }
   }
 
   async function deleteFeedback(commentId: string) {
@@ -676,7 +731,7 @@ export default function ReviewPage() {
       ? "Delete this note and its replies? This cannot be undone."
       : "Delete this note? This cannot be undone.")) return;
     setFormError("");
-    const res = await fetch(`/api/review/${token}`, {
+    const res = await postReview(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deleteComment: commentId }),
@@ -736,8 +791,8 @@ export default function ReviewPage() {
     setApproving(true);
     setError("");
     setMessage("");
-    if (!guided) localStorage.setItem(`cd_reviewer_name:${token}`, name);
-    const res = await fetch(`/api/review/${token}`, {
+    if (!guided) rememberReviewerName(token, name);
+    const res = await postReview(`/api/review/${token}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ markApproved: true, approverName: name }),
@@ -1011,7 +1066,7 @@ export default function ReviewPage() {
 
   return (
     <div
-      className={`app-shell review-page${isAutomation ? "" : " cr-simple"}${requesting ? " cr-editing" : ""}${landingPreview ? " is-landing-preview" : ""}`}
+      className={`app-shell review-page${focusReview ? " is-focus-review" : ""}${isAutomation ? "" : " cr-simple"}${requesting ? " cr-editing" : ""}${landingPreview ? " is-landing-preview" : ""}`}
     >
       <SkipLink />
       <header className="topbar">
@@ -1020,6 +1075,7 @@ export default function ReviewPage() {
       </header>
 
       <main id="main" className="container container-wide stack">
+        {internalViewer && <ReviewInbox currentId={campaign.id} revision={campaign.status} disabled={submitting || inlineSubmitting || approving || savingChoice || Boolean(replyingId) || changingEmail} beforeNavigate={async () => (await draft.saveNow()) && (inlineDraftWriter.current ? await inlineDraftWriter.current() : true)} />}
         <div className="rv-hero" id="review-start">
           {campaign.client_name && (
             <div className="cr-client">
@@ -1220,10 +1276,8 @@ export default function ReviewPage() {
         )}
         <ReviewWindow popup={isFlow && !locked && !overview && !summary}
           title={activeEmail.title} close={() => {
-            if (submitting || savingChoice || approving) return;
-            if (draftPending && !confirm("Discard unsent feedback?")) return;
-            setBody("");
-            setImages([]);
+            if (submitting || inlineSubmitting || savingChoice || approving) return;
+            if (!draft.ready) return;
             returnToMap();
           }}>
         {guided && !locked && !overview && !summary && (
@@ -1239,14 +1293,10 @@ export default function ReviewPage() {
                       key={email.id}
                       title={email.title}
                       aria-current={email.id === activeEmail.id ? "step" : undefined}
-                      disabled={submitting || savingChoice || approving || draftPending}
+                      disabled={submitting || inlineSubmitting || savingChoice || approving || changingEmail || !draft.ready}
                       onClick={() => {
                         if (email.id === activeEmail.id) return;
-                        if (document.querySelector(".feedback-compose")) {
-                          document.querySelector<HTMLTextAreaElement>(".feedback-compose-body")?.focus();
-                          return;
-                        }
-                        selectEmail(email.id);
+                        void changeEmail(email.id);
                       }}
                     >
                       Email {index + 1}
@@ -1284,12 +1334,13 @@ export default function ReviewPage() {
         )}
         {!locked && !overview && !summary && (!guided || design) && !activeEmail.approved_at && (
               <div className="review-feedback-tools" role="group" aria-label="Review feedback tools">
+                <div className="review-workspace-controls"><button type="button" aria-pressed={focusReview} onClick={() => setFocusReview(value => !value)}>{focusReview ? "Exit focus review" : "Focus review"}</button>{changingEmail ? <span role="status">Saving before switching…</span> : <DraftIndicator status={draft.status} hasDraft={Boolean(body.trim() || images.length || Object.values(replyDrafts).some(text => text.trim()))} />}</div>
                 <div className="mg-feedback">
                   {!isFlow && pendingFeedback && emailComments.length > 0 && (
                     <button onClick={() => reveal("review-notes")}>View notes</button>
                   )}
                   <button
-                    disabled={draftPending || submitting}
+                    disabled={!draft.ready || submitting}
                     aria-pressed={mode === "pin"}
                     onClick={() => {
                       setRequesting(false);
@@ -1310,7 +1361,7 @@ export default function ReviewPage() {
                     </svg>
                     {mode === "pin" ? "Stop pinning" : "Pin feedback"}
                   </button>
-                  <button type="button" disabled={draftPending || submitting} onClick={() => { setRequesting(false); setMode("general"); }}>Highlight copy</button>
+                  <button type="button" disabled={!draft.ready || submitting} onClick={() => { setRequesting(false); setMode("general"); }}>Highlight copy</button>
                   <button type="button" onClick={() => feedback()}>
                     <svg
                       width="16"
@@ -1452,7 +1503,7 @@ export default function ReviewPage() {
                       ) : null}
 
                       {guided && !locked && mode !== "pin" && !requesting && (activeEmail.kind ?? "email") === "email" && (
-                        <FitEmail key={activeEmail.id + previewVariant} />
+                        <FitEmail key={activeEmail.id + previewVariant} storageKey={workspaceKey || undefined} />
                       )}
                       <EmailPreview
                         key={activeEmail.id}
@@ -1466,6 +1517,9 @@ export default function ReviewPage() {
                         onSelectPin={setActivePinId}
                         authorName={authorName}
                         onAuthorNameChange={setAuthorName}
+                        feedbackDraftKey={draft.ready && draftKey ? `${draftKey}:inline` : undefined}
+                        onRestoreFeedbackMode={restoredMode => { setMode(restoredMode); setRequesting(false); }}
+                        onDraftWriter={registerInlineDraft}
                         onSubmitInline={
                           locked || (guided && !!activeEmail.approved_at)
                             ? undefined
@@ -1473,14 +1527,15 @@ export default function ReviewPage() {
                         }
                         onDeleteComment={locked ? undefined : deleteFeedback}
                         packageNav={
-                          (!guided || locked) && emails.length > 1
+                          (!guided || locked || focusReview) && emails.length > 1
                             ? {
                                 items: emails.map((email) => ({
                                   id: email.id,
                                   title: email.title,
                                 })),
                                 activeId: activeEmail.id,
-                                onSelect: selectEmail,
+                                onSelect: emailId => { void changeEmail(emailId); },
+                                disabled: changingEmail || submitting || inlineSubmitting || approving || savingChoice || !draft.ready,
                                 itemLabel: itemNoun,
                               }
                             : undefined
@@ -1609,7 +1664,7 @@ export default function ReviewPage() {
                 <div className="rv-rail">
                   {!locked && (requesting || isAutomation) ? (
                     <form
-                      className="card card-pad stack"
+                      className="card card-pad stack review-general-form"
                       onSubmit={submitComment}
                     >
                       <div>
@@ -1640,6 +1695,7 @@ export default function ReviewPage() {
                           <label htmlFor="name">First and last name (required)</label>
                           <input
                             id="name"
+                            disabled={!draft.ready}
                             required
                             maxLength={120}
                             value={authorName}
@@ -1657,6 +1713,7 @@ export default function ReviewPage() {
                         <label htmlFor="body">Comment</label>
                         <textarea
                           id="body"
+                          disabled={!draft.ready}
                           value={body}
                           aria-invalid={
                             formError === "Add a comment or attach an image." ||

@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono, Poppins, Space_Grotesk } from "next/font/google"
 import "./globals.css";
 import "./hud.css";
 import "./touch.css";
+import { ViewportInsets } from "@/components/ViewportInsets";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 const inter = Inter({
@@ -64,7 +65,7 @@ export default function RootLayout({
             anything React-driven runs after the first paint. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body><ViewportInsets />{children}</body>
     </html>
   );
 }

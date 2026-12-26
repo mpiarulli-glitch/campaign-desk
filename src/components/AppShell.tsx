@@ -228,7 +228,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ? `/admin/forecast/${session.person}`
     : "/admin/forecast";
 
-  const items: NavItem[] = session.pages.map((item) =>
+  const items: NavItem[] = session.pages.flatMap(item => item.href === "/admin/campaigns" ? [item, { href: "/admin/reviews", label: "Review inbox", icon: "check" as const }] : [item]).map((item) =>
     item.href === "/admin/forecast" ? { ...item, href: forecastHref } : item
   );
 

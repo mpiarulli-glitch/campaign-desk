@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ReviewInbox } from "@/components/reviews/ReviewInbox";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -240,6 +241,28 @@ export function HubHome({
   const hoursSlug = person || OWNER_SLUG;
   const viewerSlug = home?.viewer || person || (isAdmin ? OWNER_SLUG : "");
   const lead = Boolean(home?.lead || isAdmin);
+  const [filterAccount, setFilterAccount] = useState<string | null>(null);
+  const filterKey = viewerSlug ? `cd-hub-work-filters:${viewerSlug}` : null;
+  useEffect(() => {
+    if (!filterKey) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(filterKey) || "null");
+      if (saved) {
+        if (typeof saved.query === "string") setQuery(saved.query);
+        if (["all", "email", "automation", "other"].includes(saved.workType)) setWorkType(saved.workType);
+        if (typeof saved.clientId === "string") setClientId(saved.clientId);
+        if (["all", "open", "overdue", "due_soon", "due_week", "no_due", "completed"].includes(saved.status)) setStatus(saved.status);
+        if (["all", "yes", "no"].includes(saved.contracted)) setContracted(saved.contracted);
+        if (["all", "none", "some"].includes(saved.time)) setTime(saved.time);
+        if (["due", "client", "status", "updated"].includes(saved.sort)) setSort(saved.sort);
+      }
+    } catch { /* Device preferences are optional. */ }
+    setFilterAccount(filterKey);
+  }, [filterKey]);
+  useEffect(() => {
+    if (!filterKey || filterAccount !== filterKey) return;
+    try { localStorage.setItem(filterKey, JSON.stringify({ query, workType, clientId, status, contracted, time, sort })); } catch { /* Device preferences are optional. */ }
+  }, [filterKey, filterAccount, query, workType, clientId, status, contracted, time, sort]);
 
   useEffect(() => {
     setMounted(true);
@@ -837,6 +860,7 @@ export function HubHome({
         </div>
       </header>
 
+      <ReviewInbox compact />
       <section className="hub-launcher" aria-labelledby="hub-todo-launch">
         <div className="hub-launcher-top">
           <div>
