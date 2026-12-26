@@ -573,3 +573,37 @@ html:has(.review-window[open]) { overflow: hidden; }
 }
 .batch-emails small { display: block; font-size: 11px; }
 .batch-emails button:disabled { opacity: .65; cursor: default; }
+
+/* A sibling of the guide, so sticky lasts for the entire review, not just its header. */
+.review-feedback-tools {
+  position: sticky;
+  top: calc(76px + env(safe-area-inset-top, 0px));
+  z-index: 18;
+  padding: 10px 12px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  display: grid;
+  gap: 4px;
+  align-self: stretch;
+}
+.review-feedback-tools .mg-feedback { flex-wrap: wrap; gap: 8px; }
+.review-feedback-tools .mg-feedback button { min-height: 44px; }
+.review-feedback-tools p { margin: 0; font-size: 12px; color: var(--text-muted); }
+.review-window .review-feedback-tools { top: 0; }
+.review-page:has(.review-feedback-tools) #review-notes,
+.review-page:has(.review-feedback-tools) #feedback-form { scroll-margin-top: 190px; }
+@media (max-width: 600px) {
+  .review-feedback-tools { top: calc(64px + env(safe-area-inset-top, 0px)); padding: 8px; }
+  .review-feedback-tools .mg-feedback { gap: 4px; }
+  .review-feedback-tools .mg-feedback button { flex: 1 1 85px; font-size: 12px; padding: 8px 6px; }
+  .review-feedback-tools p { display: none; }
+}
+/* hidden overflow on body creates an unscrolled ancestor that defeats sticky.
+   clip prevents horizontal spill without introducing that extra scroll area. */
+html:has(.review-page), body:has(.review-page) {
+  overflow-x: clip;
+  overflow-y: visible;
+}

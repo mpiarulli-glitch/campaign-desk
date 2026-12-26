@@ -1,0 +1,33 @@
+/* Shared tablet ergonomics. Keep mouse-sized desktop layouts unchanged. */
+@media (pointer: coarse) {
+  .btn, .btn-sm, .tab, .nav-i, .app-iconbtn, .preview-device-btn,
+  .review-page button, .cd-pkg button { min-height: 44px; }
+  .app-iconbtn, .feedback-compose-x, .review-dismiss { min-width: 44px; min-height: 44px; }
+  input, select, textarea, .feedback-compose-name, .feedback-compose-body,
+  .subject-editor-fields input, .reply-form input { font-size: 16px; }
+  .pin { width: 44px; height: 44px; margin-left: -22px; margin-top: -22px; }
+  .pin-layer { touch-action: pan-y pinch-zoom; }
+  .activity-sidebar-dismiss { opacity: 1; min-width: 44px; min-height: 44px; }
+  .feedback-compose {
+    position: fixed;
+    top: auto !important;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    left: 50% !important;
+    width: min(480px, calc(100vw - 24px));
+    max-height: calc(100dvh - 120px);
+    overflow-y: auto;
+    z-index: 80;
+  }
+}
+@media (max-width: 1100px) {
+  .cd-pkg-work { grid-template-columns: minmax(0, 1fr); }
+  .cd-pkg-review { position: static; max-height: none; overflow: visible; }
+  .cd-pkg .preview-frame-wrap, .review-page .preview-frame-wrap {
+    max-height: none; overflow: clip;
+  }
+  .review-page .split-review { display: flex; flex-direction: column; height: auto; max-height: none; overflow: visible; }
+  .review-page .rv-rail { position: static; max-height: none; overflow: visible; }
+  .cd-pkg .subject-editor-row { flex-wrap: wrap; }
+  .cd-pkg .reply-form, .review-page .reply-form { flex-wrap: wrap; }
+  .cd-pkg .reply-form input, .review-page .reply-form input { flex: 1 1 200px; min-width: 0; }
+}
