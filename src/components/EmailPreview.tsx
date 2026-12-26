@@ -1,4 +1,5 @@
 "use client";
+import { isReviewTap } from "@/lib/review-gesture";
 import { feedbackName, FEEDBACK_NAME_ERROR } from "@/lib/reviewer-name";
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, forwardRef } from "react";
@@ -293,6 +294,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   const [composeError, setComposeError] = useState("");
   const [composeBusy, setComposeBusy] = useState(false);
   const composeBusyRef = useRef(false);
+  const pinGesture = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [tip, setTip] = useState<TipState | null>(null);
   const composeTextRef = useRef<HTMLTextAreaElement>(null);
 
@@ -952,7 +954,9 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   }, [fitScale, fitContentWidth, device, interactive, freezeHeight, pageUrl]);
 
   function handleClick(e: React.MouseEvent<HTMLDivElement>) {
-    if (!pinMode || !ready || composeBusyRef.current) return;
+    const dragged = pinGesture.current?.moved;
+    pinGesture.current = null;
+    if (!pinMode || !ready || composeBusyRef.current || dragged) return;
 
     const layer = pinLayerRef.current;
     const canvas = canvasRef.current;
@@ -1229,6 +1233,14 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
         <div
           ref={pinLayerRef}
           className={`pin-layer ${pinMode && ready ? "clickable" : ""}`}
+          onPointerDown={(event) => {
+            pinGesture.current = { x: event.clientX, y: event.clientY, moved: false };
+          }}
+          onPointerMove={(event) => {
+            const start = pinGesture.current;
+            if (start && !isReviewTap(start, { x: event.clientX, y: event.clientY })) start.moved = true;
+          }}
+          onPointerCancel={() => { if (pinGesture.current) pinGesture.current.moved = true; }}
           onClick={handleClick}
           style={{
             height: visualHeight,

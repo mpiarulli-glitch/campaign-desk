@@ -1280,8 +1280,10 @@ export default function ReviewPage() {
                   : "Feedback sent. This email will stay pending while the team reviews your notes."}
               </p>
             )}
-            {design && !activeEmail.approved_at && (
-              <>
+          </section>
+        )}
+        {!locked && !overview && !summary && (!guided || design) && !activeEmail.approved_at && (
+              <div className="review-feedback-tools" role="group" aria-label="Review feedback tools">
                 <div className="mg-feedback">
                   {!isFlow && pendingFeedback && emailComments.length > 0 && (
                     <button onClick={() => reveal("review-notes")}>View notes</button>
@@ -1308,7 +1310,8 @@ export default function ReviewPage() {
                     </svg>
                     {mode === "pin" ? "Stop pinning" : "Pin feedback"}
                   </button>
-                  <button onClick={() => feedback()}>
+                  <button type="button" disabled={draftPending || submitting} onClick={() => { setRequesting(false); setMode("general"); }}>Highlight copy</button>
+                  <button type="button" onClick={() => feedback()}>
                     <svg
                       width="16"
                       height="16"
@@ -1328,10 +1331,8 @@ export default function ReviewPage() {
                     ? "Tap the exact spot on the email to leave a note."
                     : "Pin a note to a specific spot or leave a comment about the whole email."}
                 </p>
-              </>
+              </div>
             )}
-          </section>
-        )}
         {overview ||
         (isAutomation && !previewOpen) ||
         (guided && stage === "Summary" && !locked) ? null : (
