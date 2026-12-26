@@ -33,7 +33,7 @@ import { MAX_QUOTE_CHARS, quotedFeedback } from "@/lib/copy-quote";
 import { notifyClientFeedback } from "@/lib/notify";
 import { statusAfterReviewLinkView } from "@/lib/campaign-status";
 import { revisionAuthorForFeedback } from "@/lib/campaign-review-queue";
-import { sessionActor } from "@/lib/auth";
+import { getSession, sessionActor } from "@/lib/auth";
 import { publicSendScheduleForToken } from "@/lib/client-send-schedule";
 import {
   bStartedIdsFromVersions,
@@ -227,7 +227,9 @@ export async function GET(request: Request, { params }: Params) {
   const variant =
     variantParam === "a" || variantParam === "b" ? variantParam : undefined;
 
+  const session = request.headers.get("cookie")?.includes("cd_session=") ? await getSession() : null;
   return NextResponse.json({
+    viewer: { scope: session?.person || (session?.role === "admin" ? "michael" : "guest"), internal: channel === "internal" && Boolean(session) },
     campaign: publicCampaign(fresh, channel),
     emails,
     flow: listFlowSteps(fresh.id),
@@ -249,7 +251,7 @@ export async function GET(request: Request, { params }: Params) {
         replies: c.replies,
       })
     ),
-  });
+  }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(request: Request, { params }: Params) {

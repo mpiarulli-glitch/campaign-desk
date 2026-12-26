@@ -1,4 +1,6 @@
 "use client";
+import { usePersistentReviewDraft } from "@/hooks/usePersistentReviewDraft";
+import { DraftIndicator } from "@/components/reviews/DraftIndicator";
 import { isReviewTap } from "@/lib/review-gesture";
 import { feedbackName, FEEDBACK_NAME_ERROR } from "@/lib/reviewer-name";
 
@@ -57,6 +59,7 @@ export type PackageNav = {
   activeId: string;
   onSelect: (id: string) => void;
   itemLabel?: string;
+  disabled?: boolean;
 };
 
 type Props = {
@@ -81,6 +84,9 @@ type Props = {
   onAuthorNameChange?: (name: string) => void;
   // When set, selecting copy or dropping a pin opens a compose popup here.
   onSubmitInline?: (payload: InlineFeedbackPayload) => Promise<boolean>;
+  feedbackDraftKey?: string;
+  onRestoreFeedbackMode?: (mode: "pin" | "general") => void;
+  onDraftWriter?: (writer: (() => Promise<boolean>) | null) => void;
   // Delete a pin or highlight from the hover tip.
   onDeleteComment?: (id: string) => void;
   // Fired whenever the live editor has unsaved text or image changes.
@@ -244,6 +250,9 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   authorName = "",
   onAuthorNameChange,
   onSubmitInline,
+  feedbackDraftKey,
+  onRestoreFeedbackMode,
+  onDraftWriter,
   onDeleteComment,
   onDirtyChange,
   landing = false,
@@ -293,6 +302,14 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   const [composeBody, setComposeBody] = useState("");
   const [composeError, setComposeError] = useState("");
   const [composeBusy, setComposeBusy] = useState(false);
+  const inlineDraftValue = useMemo(() => ({ compose, body: composeBody }), [compose, composeBody]);
+  const inlineDraft = usePersistentReviewDraft(feedbackDraftKey || null, inlineDraftValue, saved => {
+    const valid = saved?.compose && ["pin", "quote"].includes(saved.compose.kind) && typeof saved.body === "string";
+    setCompose(valid ? saved.compose : null);
+    setComposeBody(valid ? saved.body : "");
+    if (valid && saved?.compose) onRestoreFeedbackMode?.(saved.compose.kind === "pin" ? "pin" : "general");
+  }, value => Boolean(value.compose && value.body.trim()));
+  useEffect(() => { onDraftWriter?.(inlineDraft.saveNow); return () => onDraftWriter?.(null); }, [onDraftWriter, inlineDraft.saveNow]);
   const composeBusyRef = useRef(false);
   const pinGesture = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [tip, setTip] = useState<TipState | null>(null);
@@ -790,7 +807,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
     };
   }, [quoteSignature, ready, editing, srcDoc, displayScale]);
 
-  const canCompose = Boolean(onSubmitInline) && !editing;
+  const canCompose = Boolean(onSubmitInline) && !editing && inlineDraft.ready;
 
   // Select copy → open a compose card right next to the passage.
   useEffect(() => {
@@ -956,7 +973,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   function handleClick(e: React.MouseEvent<HTMLDivElement>) {
     const dragged = pinGesture.current?.moved;
     pinGesture.current = null;
-    if (!pinMode || !ready || composeBusyRef.current || dragged) return;
+    if (!pinMode || !ready || !inlineDraft.ready || composeBusyRef.current || dragged) return;
 
     const layer = pinLayerRef.current;
     const canvas = canvasRef.current;
@@ -1003,7 +1020,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
   }
 
   async function submitCompose() {
-    if (!compose || !onSubmitInline || composeBusyRef.current) return;
+    if (!compose || !onSubmitInline || !inlineDraft.ready || composeBusyRef.current) return;
     const text = composeBody.trim();
     if (!text) {
       setComposeError("Write a short note.");
@@ -1092,7 +1109,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
               type="button"
               className="preview-package-btn"
               aria-label={`Previous ${itemLabel}`}
-              disabled={!prevPackageId}
+              disabled={!prevPackageId || packageNav.disabled}
               onClick={() => {
                 if (prevPackageId) packageNav.onSelect(prevPackageId);
               }}
@@ -1141,7 +1158,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
               type="button"
               className="preview-package-btn"
               aria-label={`Next ${itemLabel}`}
-              disabled={!nextPackageId}
+              disabled={!nextPackageId || packageNav.disabled}
               onClick={() => {
                 if (nextPackageId) packageNav.onSelect(nextPackageId);
               }}
@@ -1345,6 +1362,7 @@ export const EmailPreview = forwardRef<EmailEditHandle, Props>(function EmailPre
               }
               rows={3}
             />
+            {feedbackDraftKey && <DraftIndicator status={inlineDraft.status} hasDraft={Boolean(composeBody.trim())} />}
             {composeError ? (
               <p className="feedback-compose-error">{composeError}</p>
             ) : null}

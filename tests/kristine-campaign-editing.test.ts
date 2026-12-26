@@ -104,6 +104,17 @@ test("Kristine edits The Lab and completes revisions with her own login, without
         );
         assert.equal((await auth.getSession())?.person, "kristine_turner");
         assert.equal(await auth.isOwner(), false);
+        const queued = campaigns.createCampaign({ title: "Another Lab review", clientId: lab.id, clientName: lab.name, htmlContent: "<p>Next review</p>" });
+        campaigns.updateCampaign(queued.id, { status: "internal_review" });
+        campaigns.updateCampaign(foreign.id, { status: "internal_review" });
+        const queueRoute = await import("../src/app/api/reviews/queue/route");
+        const queueResponse = await queueRoute.GET();
+        assert.equal(queueResponse.status, 200);
+        const queue = await queueResponse.json();
+        assert.equal(queue.viewer, "kristine_turner");
+        assert.ok(queue.items.some((row: { id: string }) => row.id === queued.id));
+        assert.ok(!queue.items.some((row: { id: string }) => row.id === foreign.id));
+
         const send = (body: Record<string, unknown>) =>
           new Request("https://example.com/api/test", {
             method: "PATCH",

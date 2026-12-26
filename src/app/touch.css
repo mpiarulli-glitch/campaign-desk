@@ -31,3 +31,38 @@
   .cd-pkg .reply-form, .review-page .reply-form { flex-wrap: wrap; }
   .cd-pkg .reply-form input, .review-page .reply-form input { flex: 1 1 200px; min-width: 0; }
 }
+
+.review-draft-status { margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.4; }
+.feedback-compose .review-draft-status { color: #526171; }
+.review-workspace-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.review-workspace-controls > button { border: 1px solid var(--border); border-radius: 9px; background: var(--bg); color: var(--text); padding: 8px 12px; min-height: 40px; }
+.review-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 0; }
+.review-next > span, .review-next button span { color: var(--text-muted); font-size: 12px; }
+.review-next button { max-width: 100%; flex-wrap: wrap; }
+.review-inbox { min-width: 0; }
+.review-inbox > header { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.review-inbox-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.review-inbox-filters button { border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+.review-inbox-filters button[aria-pressed="true"] { background: var(--accent-wash); border-color: var(--accent); }
+.review-inbox ul { list-style: none; margin: 0 0 12px; padding: 0; }
+.review-inbox li + li { border-top: 1px solid var(--border); }
+.review-inbox li a { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 16px 0; text-decoration: none; color: var(--text); }
+.review-inbox li a div { display: grid; gap: 4px; min-width: 0; }
+.review-inbox li a div:first-child { flex: 1; }
+.review-inbox li span, .review-inbox li small { color: var(--text-muted); }
+.review-inbox .is-overdue { color: var(--danger, #bc3131); }
+@media (max-width: 600px) {
+  .review-inbox li a { flex-wrap: wrap; gap: 8px; }
+  .review-inbox li a div:first-child { flex-basis: 100%; }
+  .review-workspace-controls { align-items: start; }
+}
+@media (pointer: coarse) {
+  .feedback-compose { bottom: calc(var(--keyboard-inset, 0px) + max(12px, env(safe-area-inset-bottom, 0px))); max-height: calc(var(--visual-viewport-height, 100dvh) - 100px); }
+  .feedback-compose-actions { position: sticky; bottom: 0; background: #fff; padding-top: 8px; }
+  html[data-keyboard-open="true"] .review-page .mg-actions { display: none; }
+  html[data-keyboard-open="true"] .review-general-form {
+    position: fixed; z-index: 70; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: calc(var(--keyboard-inset, 0px) + 8px); max-height: calc(var(--visual-viewport-height, 100dvh) - 100px); overflow-y: auto;
+  }
+  html[data-keyboard-open="true"] .review-general-form .btn[type="submit"] { position: sticky; bottom: 0; }
+}

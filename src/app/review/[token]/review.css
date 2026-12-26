@@ -607,3 +607,14 @@ html:has(.review-page), body:has(.review-page) {
   overflow-x: clip;
   overflow-y: visible;
 }
+
+/* Focus mode keeps the email and its notes together without a second scroller. */
+.review-page.is-focus-review .rv-hero, .review-page.is-focus-review .mg-guide { display: none; }
+.review-page.is-focus-review.cr-simple main#main { max-width: 1500px; }
+@media (min-width: 1000px) and (orientation: landscape) {
+  .review-page.is-focus-review .split-review { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 0.8fr); align-items: start; gap: 20px; }
+  .review-page.is-focus-review .split-review > .stack, .review-page.is-focus-review .rv-rail { min-width: 0; position: static; max-height: none; overflow: visible; }
+}
+@media (max-width: 600px) {
+  .review-feedback-tools .review-draft-status { display: block; font-size: 11px; }
+}
