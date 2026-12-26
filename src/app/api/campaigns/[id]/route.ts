@@ -1,4 +1,4 @@
-import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
+import { campaignAccountAllowed, campaignClientWriteAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import {
   canOrSync,
@@ -148,6 +148,9 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   const body = await request.json().catch(() => ({}));
+  if ((body.clientId === null || typeof body.clientId === "string") && !(await campaignClientWriteAllowed(body.clientId))) {
+    return NextResponse.json({ error: "Choose one of your assigned client accounts." }, { status: 403 });
+  }
 
   // Approve / un-approve a single email from the admin side.
   if (body.setEmailApproved && typeof body.setEmailApproved === "object") {

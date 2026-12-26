@@ -53,3 +53,12 @@ export async function campaignAccountAllowed(
   const slug = assignedCampaignViewer(await getSession());
   return !slug || assignedCampaignIds(slug).has(id);
 }
+
+/** Restricted editors can create/move campaigns only within their own client accounts. */
+export async function campaignClientWriteAllowed(clientId: string | null): Promise<boolean> {
+  const slug = assignedCampaignViewer(await getSession());
+  if (!slug) return true;
+  if (!clientId) return false;
+  const client = getDb().prepare("SELECT email_owner FROM rev_clients WHERE id = ?").get(clientId) as { email_owner: string } | undefined;
+  return client?.email_owner === slug;
+}

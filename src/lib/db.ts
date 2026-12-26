@@ -1,3 +1,4 @@
+import { grantKristineCampaignEditing } from "./campaign-editor-access-migration";
 import Database from "better-sqlite3";
 import { nanoid } from "nanoid";
 import fs from "fs";
@@ -2773,6 +2774,7 @@ export function getDb(): Database.Database {
     }
     migrate(database);
     seedUsers(database);
+    grantKristineCampaignEditing(database);
     seedSnapshotDepartments(database);
   } catch (err) {
     database.close();

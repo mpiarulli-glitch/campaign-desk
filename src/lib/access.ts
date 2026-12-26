@@ -401,9 +401,11 @@ export function defaultAllowed(key: string, who: AccessSubject): boolean {
     // Abel is a forecast account; without this he can open blogs but cannot
     // save one. Other forecast users stay read-only.
     case "tool.campaign_edit":
-      return admin || campaignKindFor(person) === "blog";
+      return admin || campaignKindFor(person) === "blog" || person === "kristine_turner";
 
     case "tool.ai_revise":
+      return admin || person === "kristine_turner";
+
     case "tool.client_edit":
       return admin;
 

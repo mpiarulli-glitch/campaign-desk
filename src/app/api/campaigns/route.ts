@@ -1,4 +1,4 @@
-import { scopeCampaignsToAccount } from "@/lib/campaign-account-scope";
+import { campaignClientWriteAllowed, scopeCampaignsToAccount } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import {
   canOrSync,
@@ -134,6 +134,9 @@ export async function POST(request: Request) {
   const clientName =
     typeof body.clientName === "string" ? body.clientName : "";
   const clientId = typeof body.clientId === "string" && body.clientId ? body.clientId : null;
+  if (!(await campaignClientWriteAllowed(clientId))) {
+    return NextResponse.json({ error: "Choose one of your assigned client accounts." }, { status: 403 });
+  }
   const description =
     typeof body.description === "string" ? body.description : "";
   const audience = typeof body.audience === "string" ? body.audience : "";
