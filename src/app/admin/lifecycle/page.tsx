@@ -84,6 +84,7 @@ export default function LifecyclePage() {
     <div className="lh-page email-hub">
       <header className="edh-bar">
         <h1>Email Department Hub</h1>
+        <Link className="btn btn-ghost btn-sm" href="/admin/lifecycle/intelligence">Knowledge & industries ↗</Link>
         {tool ? (
           <div className="edh-bar-actions">
             {tool === "linkedin" || tool === "tools" ? (
