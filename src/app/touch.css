@@ -66,3 +66,23 @@
   }
   html[data-keyboard-open="true"] .review-general-form .btn[type="submit"] { position: sticky; bottom: 0; }
 }
+
+.review-inbox.inbox-home { padding: 18px 20px; }
+.inbox-home .review-inbox-filters { gap: 4px; margin: 10px 0 4px; }
+.inbox-home .review-inbox-filters button {
+  background: transparent; color: var(--text-muted); font-size: 13px;
+  padding: 6px 10px; border-color: transparent; cursor: pointer;
+}
+.inbox-home .review-inbox-filters button[aria-pressed="true"] {
+  background: var(--accent-wash); color: var(--text); border-color: transparent;
+}
+.inbox-home .review-inbox-filters strong { margin-left: 3px; font-variant-numeric: tabular-nums; }
+.review-inbox.inbox-home li a { padding: 10px 0; font-size: 14px; }
+.inbox-home li a strong { overflow-wrap: anywhere; }
+.inbox-home li a div + div { text-align: right; font-size: 13px; }
+.inbox-home li a div + div span:not(.is-overdue) { color: var(--text); }
+.inbox-home > a { font-size: 13px; }
+@media (max-width: 600px) {
+  .review-inbox.inbox-home li a div + div { display: flex; gap: 8px; align-items: center; }
+  .inbox-home .review-inbox-filters button { padding-inline: 7px; }
+}

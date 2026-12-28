@@ -1,4 +1,5 @@
 "use client";
+import { reviewPreview } from "@/lib/review-preview";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -37,6 +38,7 @@ export function ReviewInbox({
       setError("");
       if (typeof data.viewer === "string") {
         setViewer(data.viewer);
+        if (compact) return;
         try {
           const saved = localStorage.getItem(`cd-review-inbox:${data.viewer}`);
           if (["all", "review", "revision", "overdue"].includes(saved || ""))
@@ -50,7 +52,7 @@ export function ReviewInbox({
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [compact]);
   useEffect(() => {
     void load();
   }, [load, revision]);
@@ -62,14 +64,14 @@ export function ReviewInbox({
     return () => window.removeEventListener("focus", refresh);
   }, [load]);
   useEffect(() => {
-    if (viewer) {
+    if (viewer && !compact) {
       try {
         localStorage.setItem(`cd-review-inbox:${viewer}`, filter);
       } catch {
         /* Optional view preference. */
       }
     }
-  }, [viewer, filter]);
+  }, [viewer, filter, compact]);
   if (!allowed) return null;
   const navigate = async (href: string) => {
     if (busy || disabled) return;
@@ -117,27 +119,33 @@ export function ReviewInbox({
       </div>
     );
   }
-  const shown = items.filter(
-    (row) =>
-      filter === "all" ||
-      (filter === "overdue" ? row.overdue : row.category === filter),
-  );
+  const { recent, older } = reviewPreview(items);
+  const rowsFor = (key: string) => {
+    if (compact && key === "older") return older;
+    const pool = compact ? recent : items;
+    if (key === "all") return pool;
+    return pool.filter((row) =>
+      key === "overdue" ? row.overdue : row.category === key,
+    );
+  };
+  const shown = rowsFor(filter);
   return (
     <section
-      className="review-inbox card card-pad"
+      className={`review-inbox card card-pad${compact ? " inbox-home" : ""}`}
       aria-label="Your review inbox"
     >
       <header>
         <div>
-          <p className="eyebrow">Your next actions</p>
           <h2 className="h2">Review inbox</h2>
-          <p className="muted">
-            Reviews and revisions you can access, with overdue work first.
-          </p>
+          {!compact && (
+            <p className="muted">
+              Overdue means the Basecamp due date has passed.
+            </p>
+          )}
         </div>
         <button
           type="button"
-          className="btn btn-sm"
+          className={compact ? "hub-text" : "btn btn-sm"}
           onClick={() => void load()}
         >
           Refresh
@@ -149,10 +157,13 @@ export function ReviewInbox({
         aria-label="Filter review inbox"
       >
         {[
-          ["all", "All"],
+          ["all", compact ? "Current" : "All"],
           ["review", "Needs review"],
           ["revision", "Revisions"],
-          ["overdue", "Overdue"],
+          ["overdue", "Past due"],
+          ...(compact && (older.length || filter === "older")
+            ? [["older", "Older"]]
+            : []),
         ].map(([key, label]) => (
           <button
             type="button"
@@ -160,19 +171,13 @@ export function ReviewInbox({
             aria-pressed={filter === key}
             onClick={() => setFilter(key)}
           >
-            {label}{" "}
-            <strong>
-              {
-                items.filter(
-                  (row) =>
-                    key === "all" ||
-                    (key === "overdue" ? row.overdue : row.category === key),
-                ).length
-              }
-            </strong>
+            {label} <strong>{rowsFor(key).length}</strong>
           </button>
         ))}
       </div>
+      {compact && filter === "older" && (
+        <p className="muted">No due date · waiting 30 days or more</p>
+      )}
       {error && <p role="alert">{error}</p>}
       {!loaded ? (
         <p role="status">Loading your reviews…</p>
@@ -180,7 +185,7 @@ export function ReviewInbox({
         <p className="muted">No reviews in this view.</p>
       ) : (
         <ul>
-          {shown.slice(0, compact ? 5 : undefined).map((row) => (
+          {shown.slice(0, compact ? 4 : undefined).map((row) => (
             <li key={row.id}>
               <Link href={row.href}>
                 <div>
@@ -190,15 +195,21 @@ export function ReviewInbox({
                 <div>
                   <span className={row.overdue ? "is-overdue" : ""}>
                     {row.overdue
-                      ? "Overdue"
+                      ? row.category === "revision"
+                        ? "Revise · past due"
+                        : "Review · past due"
                       : row.category === "revision"
-                        ? "Revisions needed"
-                        : "Ready for review"}
+                        ? "Revise"
+                        : "Review"}
                   </span>
                   <small>
                     {row.dueOn
                       ? `Due ${row.dueOn.slice(0, 10)}`
-                      : `${row.waitingDays} days waiting`}
+                      : row.waitingDays === 0
+                        ? "Today"
+                        : row.waitingDays === 1
+                          ? "1 day waiting"
+                          : `${row.waitingDays} days waiting`}
                   </small>
                 </div>
                 <span aria-hidden="true">→</span>
@@ -208,7 +219,7 @@ export function ReviewInbox({
         </ul>
       )}
       {compact && (
-        <Link href="/admin/reviews">Open the full review inbox →</Link>
+        <Link href="/admin/reviews">View all reviews ({items.length}) →</Link>
       )}
     </section>
   );
