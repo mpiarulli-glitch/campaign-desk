@@ -137,7 +137,7 @@ export const PAGES: Capability[] = [
   },
   {
     key: "page.production",
-    label: "Production",
+    label: "Video Production Hub",
     group: "page",
     href: "/admin/production",
     icon: "video",

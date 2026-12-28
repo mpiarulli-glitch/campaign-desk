@@ -22,6 +22,7 @@ const securityHeaders = [
 // a header rather than a meta tag because these pages are client components and
 // the header also covers the JSON their fetches return.
 const MAGIC_LINK_PATHS = [
+  "/shoot/:path*",
   "/road-to-10m/:path*",
   "/api/sales/shared/:path*",
   "/snapshot/:path*",

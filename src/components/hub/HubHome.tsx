@@ -78,7 +78,7 @@ type DeckTarget =
 const DECK_TARGETS: DeckTarget[] = [
   { label: "Forecast", href: "/admin/forecast", keys: ["forecast", "hours", "capacity"] },
   { label: "Email Department Hub", href: "/admin/lifecycle", keys: ["lifecycle", "email department", "clients", "accounts"] },
-  { label: "Production", href: "/admin/production", keys: ["production", "shoot", "shoots"] },
+  { label: "Video Production Hub", href: "/admin/production", keys: ["production", "shoot", "shoots"] },
   { label: "Campaigns", href: "/admin/campaigns", keys: ["campaign", "campaigns", "reviews"] },
   { label: "Onboarding", href: "/admin/onboarding", keys: ["onboarding", "new client"] },
   { label: "Calendar", href: "/admin/calendar", keys: ["calendar", "sends"] },
