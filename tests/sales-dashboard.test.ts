@@ -275,12 +275,13 @@ test("monthly deal and Discovery KPIs use the current Pacific month independent 
 });
 test("call export uses date boundaries and complete cursor pagination without conversation scans", async () => {
   const original = globalThis.fetch;
+  const since = new Date(Date.now() - 86400000).toISOString();
   let requests = 0;
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
     assert.equal(url.pathname, "/conversations/messages/export");
     assert.equal(url.searchParams.get("channel"), "Call");
-    assert.equal(url.searchParams.get("startDate"), "2026-12-18T08:00:00Z");
+    assert.equal(url.searchParams.get("startDate"), since);
     assert.ok(url.searchParams.get("endDate"));
     requests++;
     const message = {
@@ -298,7 +299,7 @@ test("call export uses date boundaries and complete cursor pagination without co
   };
   try {
     const calls = await new SalesGhlClient("test-token").calls(
-      "2026-12-18T08:00:00Z",
+      since,
     );
     assert.equal(calls.length, 2);
     assert.equal(requests, 2);
@@ -377,4 +378,26 @@ test("only complete matching call exports are reused and recovery clears the war
   });
   invalidateSalesCache();
   await assert.rejects(callsWithFallback("this-month", fail));
+});
+
+test("long call reports start with bounded adjacent batches", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const ranges: [number, number][] = [];
+  const since = Date.now() - 55 * 86400000;
+  globalThis.fetch = async input => {
+    const p = new URL(String(input)).searchParams;
+    const start = Date.parse(p.get("startDate")!);
+    const end = Date.parse(p.get("endDate")!);
+    ranges.push([start, end]);
+    assert.ok(end - start <= 3 * 86400000);
+    return Response.json({total: 2, messages: [start, end].map(time => ({
+      id: String(time), direction: "outbound", dateAdded: new Date(time).toISOString()
+    }))});
+  };
+  const calls = await new SalesGhlClient("test").calls(new Date(since).toISOString());
+  assert.equal(ranges.length, 19);
+  assert.equal(calls.length, 20);
+  assert.equal(ranges[0][0], since);
+  for (let i = 1; i < ranges.length; i++) assert.equal(ranges[i][0], ranges[i-1][1]);
 });
