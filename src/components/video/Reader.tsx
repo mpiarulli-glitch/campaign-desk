@@ -233,25 +233,9 @@ export default function Reader({
             </div>
             <div key={index} className={s.words}>
               <small>
-                {current.label} · {current.timing}
+                {current.label}{current.timing && " · " + current.timing}
               </small>
-              {cues && current.hook && (
-                <div className={s.direction}>
-                  {current.framing} · {current.camera}
-                </div>
-              )}
               <p style={{ fontSize: size }}>{current.line}</p>
-              {cues && (
-                <small>
-                  {!current.hook && (
-                    <>
-                      Camera · {current.camera}
-                      <br />
-                    </>
-                  )}
-                  Text · {current.text}
-                </small>
-              )}
             </div>
             <div className={s.row}>
               <button disabled={!index} onClick={() => setIndex(index - 1)}>
