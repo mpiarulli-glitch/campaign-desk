@@ -1,3 +1,4 @@
+import { parseBrief, parsePlan, type Brief, type Plan } from "./video-brief";
 export const fields = {
   client: "Client name",
   item: "Service or product",
@@ -15,6 +16,8 @@ export const fields = {
 export type Offer = Record<keyof typeof fields, string> & {
   kind: "Service" | "Product";
   wpm?: number;
+  brief?: Brief;
+  plan?: Plan;
   edits?: Record<string, string>;
 };
 export type Saved = {
@@ -39,6 +42,13 @@ export function clean(input: Offer): Offer {
   }
   if (input.wpm !== undefined && readSpeeds.includes(input.wpm))
     offer.wpm = input.wpm;
+  if (input.brief && input.plan) {
+    offer.brief = parseBrief(input.brief);
+    offer.plan = parsePlan(
+      input.plan,
+      input.plan.source === "AI" ? "AI" : "Template",
+    );
+  }
   if (input.edits) {
     offer.edits = {};
     for (let i = 0; i < 10; i++)
@@ -295,7 +305,7 @@ export function script(o: Offer) {
   return {
     client: v("client"),
     item,
-    shots,
+    shots: o.plan?.shots ?? shots,
     groups: [
       lines,
       bodies,
@@ -305,21 +315,40 @@ export function script(o: Offer) {
         action,
       ]),
     ].map((rows, g) =>
-      rows.map(([line, camera, text], i) => ({
-        hook: g === 0,
-        angle: g === 0 ? angles[i][0] : "",
-        framing: g === 0 ? angles[i][p ? 1 : 2] : "",
-        line: o.edits?.[["spoken", "body", "cta"][g] + i] || line,
-        camera: g === 0 ? o.edits?.["visual" + i] || camera : camera,
-        text: g === 0 ? o.edits?.["overlay" + i] || text : text,
-        label: ["Hook", "Body", "CTA"][g] + " " + (i + 1),
-        timing:
-          g === 1
-            ? bodyTiming(o.edits?.["body" + i] || line, wpm).label
-            : g === 0
-              ? "5 sec"
-              : "Hold 2 sec after",
-      })),
+      rows.map(([line, camera, text], i) => {
+        const hook = o.plan?.hooks[i];
+        if (o.plan) {
+          if (g === 0) {
+            line = hook!.spoken;
+            camera = hook!.visual;
+            text = hook!.overlay;
+          }
+          if (g === 1) {
+            line = o.plan.bodies[i];
+            camera = o.plan.shots[i + 2];
+            text = o.item;
+          }
+          if (g === 2) {
+            line = o.plan.ctas[i];
+            text = line;
+          }
+        }
+        return {
+          hook: g === 0,
+          angle: g === 0 ? (hook?.title ?? angles[i][0]) : "",
+          framing: g === 0 ? (hook?.framing ?? angles[i][p ? 1 : 2]) : "",
+          line: o.edits?.[["spoken", "body", "cta"][g] + i] || line,
+          camera: g === 0 ? o.edits?.["visual" + i] || camera : camera,
+          text: g === 0 ? o.edits?.["overlay" + i] || text : text,
+          label: ["Hook", "Body", "CTA"][g] + " " + (i + 1),
+          timing:
+            g === 1
+              ? bodyTiming(o.edits?.["body" + i] || line, wpm).label
+              : g === 0
+                ? "5 sec"
+                : "Hold 2 sec after",
+        };
+      }),
     ),
   };
 }

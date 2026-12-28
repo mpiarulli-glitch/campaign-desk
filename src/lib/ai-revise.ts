@@ -29,7 +29,7 @@ function extractHtml(content: string): string {
   return content.trim();
 }
 
-function getProviderConfig() {
+export function getProviderConfig() {
   if (process.env.GROQ_API_KEY) {
     return {
       apiKey: process.env.GROQ_API_KEY,

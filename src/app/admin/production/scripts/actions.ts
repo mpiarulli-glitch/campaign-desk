@@ -41,3 +41,14 @@ export async function feedback(
   }
   return reviews();
 }
+
+import { generateVideo } from "@/lib/video-generate";
+import type { Brief } from "@/lib/video-brief";
+export async function generate(brief: Brief, wpm: number, offline: boolean) {
+  if (!(await can("page.production"))) throw Error("Unauthorized");
+  try {
+    return await generateVideo(brief, wpm, offline);
+  } catch {
+    return null;
+  }
+}

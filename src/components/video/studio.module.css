@@ -348,3 +348,27 @@
     scroll-margin-top: 80px;
   }
 }
+.reason {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.studio .paper button.add {
+  background: none;
+  border: none;
+  color: var(--accent-ink);
+  padding-left: 0;
+}
+.paper p {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin: 6px 0 14px;
+}
+.paper textarea {
+  line-height: 1.5;
+}
+.studio .paper textarea::placeholder,
+.studio .paper input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.85;
+}

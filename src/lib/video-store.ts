@@ -37,9 +37,15 @@ export function saveOffer(input: Offer, id: number, version: number) {
   const row = id
     ? db
         .prepare(
-          "UPDATE video_offers SET offer=?,version=version+1,mask=CASE WHEN json_extract(offer,'$.kind')=? THEN mask ELSE 0 END WHERE id=? AND version=? RETURNING *",
+          "UPDATE video_offers SET offer=?,version=version+1,mask=CASE WHEN json_extract(offer,'$.kind')=? AND json_extract(offer,'$.plan.shots') IS json_extract(?, '$.plan.shots') THEN mask ELSE 0 END WHERE id=? AND version=? RETURNING *",
         )
-        .get(JSON.stringify(offer), offer.kind, id, version)
+        .get(
+          JSON.stringify(offer),
+          offer.kind,
+          JSON.stringify(offer),
+          id,
+          version,
+        )
     : db
         .prepare(
           "INSERT INTO video_offers(token,offer) VALUES(?,?) RETURNING *",

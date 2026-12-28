@@ -17,14 +17,22 @@ import {
   type Saved,
   type Offer,
 } from "@/lib/video-script";
-import { save, remove, feedback } from "@/app/admin/production/scripts/actions";
+import { asBrief } from "@/lib/video-brief";
+import {
+  generate,
+  save,
+  remove,
+  feedback,
+} from "@/app/admin/production/scripts/actions";
 import Reader from "./Reader";
 import s from "./studio.module.css";
 export default function Studio({
   initial,
+  ai,
   notes,
 }: {
   initial: Saved[];
+  ai: boolean;
   notes: Review[];
 }) {
   const [list, setList] = useState(initial),
@@ -36,7 +44,16 @@ export default function Studio({
     [busy, setBusy] = useState(false),
     [view, setView] = useState(false);
   const active = list.find((x) => x.id === selected);
-  const dirty = JSON.stringify(original) !== JSON.stringify(offer);
+  const [brief, setBrief] = useState(() => asBrief(offer));
+  const [baseline, setBaseline] = useState(brief);
+  const [generating, setGenerating] = useState(false);
+  const stale = JSON.stringify(brief) !== JSON.stringify(baseline);
+  const hasScript = !!offer.plan || !!offer.item.trim();
+  const valid =
+    brief.offer.trim() &&
+    brief.audience.trim() &&
+    brief.reasons.every((x) => x.trim());
+  const dirty = stale || JSON.stringify(original) !== JSON.stringify(offer);
   const ready = active && !dirty;
   const form = useRef<HTMLFormElement>(null);
   const preview = useRef<HTMLElement>(null);
@@ -118,6 +135,43 @@ export default function Studio({
   const generated = script({ ...offer, edits: undefined });
   const [h, b, c] = suggestedMix(index).map((n, i) => generated.groups[i][n]);
   const defaults = [h.camera, h.line, h.text, b.line, c.line];
+  async function build(offline = false) {
+    if (!valid || busy) return;
+    if (
+      hasScript &&
+      !confirm(
+        "Replace this draft and its custom wording? Saved client links stay unchanged until you save.",
+      )
+    )
+      return;
+    setBusy(true);
+    setGenerating(true);
+    setMsg("");
+    try {
+      const result = await generate(brief, wpm, offline);
+      if (!result) throw Error();
+      setOffer({
+        ...result,
+        client: result.client || offer.client,
+        notes: offer.notes,
+      });
+      setBaseline(brief);
+      pick(0);
+      setMsg(
+        result.plan?.source === "AI"
+          ? "AI draft · Review before saving"
+          : "Template draft · Review before saving",
+      );
+      requestAnimationFrame(() =>
+        preview.current?.scrollIntoView({ block: "nearest" }),
+      );
+    } catch {
+      setMsg("Couldn’t generate a complete draft. Retry or choose a template.");
+    } finally {
+      setBusy(false);
+      setGenerating(false);
+    }
+  }
   function open(next: Offer, id = 0) {
     if (dirty && !confirm("Discard unsaved edits?")) return;
     setDraft("");
@@ -125,6 +179,8 @@ export default function Studio({
     library.current?.close();
     setQuery("");
     pick(0);
+    setBrief(asBrief(next));
+    setBaseline(asBrief(next));
     setOffer(next);
     setOriginal(next);
     setSelected(id);
@@ -132,17 +188,21 @@ export default function Studio({
     setView(false);
     if (next === blank)
       requestAnimationFrame(() =>
-        form.current?.querySelector("input")?.focus(),
+        form.current?.querySelector("textarea")?.focus(),
       );
   }
   async function commit(deleting = false) {
+    if (!deleting && (stale || !hasScript)) return;
     if (deleting && !confirm("Delete this offer and disable its client link?"))
       return;
     if (
       !deleting &&
       active &&
-      offer.kind !== active.offer.kind &&
-      !confirm("Changing offer type resets the proof checklist. Continue?")
+      JSON.stringify(script(active.offer).shots) !==
+        JSON.stringify(sheet.shots) &&
+      !confirm(
+        "The B-roll shots changed. Saving resets the checklist. Continue?",
+      )
     )
       return;
     setBusy(true);
@@ -152,6 +212,8 @@ export default function Studio({
         if (!(await remove(selected, v))) throw Error();
         setList(list.filter((x) => x.id !== selected));
         setSelected(0);
+        setBrief(asBrief(blank));
+        setBaseline(asBrief(blank));
         setOffer(blank);
         setOriginal(blank);
         setDraft("");
@@ -199,6 +261,7 @@ export default function Studio({
             <button
               key={t}
               aria-pressed={view === !!i}
+              disabled={busy || ((!hasScript || stale) && i === 1)}
               onClick={() => setView(!!i)}
             >
               {t}
@@ -217,6 +280,7 @@ export default function Studio({
         </span>
         {active && (
           <button
+            disabled={busy || stale}
             onClick={() => {
               review.current?.showModal();
               void update(null);
@@ -237,10 +301,10 @@ export default function Studio({
         ) : (
           <button
             className={s.yellow}
-            disabled={busy || !offer.client.trim()}
+            disabled={busy || stale || !hasScript || !offer.client.trim()}
             onClick={() => commit()}
           >
-            {busy ? "Saving…" : "Save offer"}
+            {generating ? "Generating…" : busy ? "Saving…" : "Save offer"}
           </button>
         )}
       </div>
@@ -266,46 +330,150 @@ export default function Studio({
             className={s.paper}
             onSubmit={(e) => {
               e.preventDefault();
-              if (!ready && offer.client.trim()) void commit();
+              if (!busy && !ready && offer.client.trim() && !stale && hasScript)
+                void commit();
             }}
           >
             <fieldset disabled={busy}>
-              <div className={s.bar}>
-                <h2>Offer</h2>
-                <div className={s.segment}>
-                  {["Service", "Product"].map((k) => (
+              <h2>Creative brief</h2>
+              <label>
+                1 · Grand Slam Offer
+                <textarea
+                  rows={6}
+                  maxLength={8000}
+                  value={brief.offer}
+                  onChange={(e) => {
+                    setBrief({ ...brief, offer: e.target.value });
+                    setMsg("");
+                  }}
+                  placeholder="Paste the client name, full bundle, price, free extras, guarantee, deadlines and next step."
+                />
+              </label>
+              <label>
+                2 · Audience / ICP
+                <textarea
+                  rows={2}
+                  maxLength={1200}
+                  value={brief.audience}
+                  onChange={(e) => {
+                    setBrief({ ...brief, audience: e.target.value });
+                    setMsg("");
+                  }}
+                  placeholder="Who is this for? What outcome do they want?"
+                />
+              </label>
+              <label htmlFor="reason-0">3 · Pain point / reason to care</label>
+              {brief.reasons.map((r, i) => (
+                <div key={i} className={s.reason}>
+                  <input
+                    id={"reason-" + i}
+                    aria-label={"Angle " + (i + 1)}
+                    value={r}
+                    maxLength={240}
+                    placeholder="Why does this matter to them?"
+                    onChange={(e) => {
+                      setBrief({
+                        ...brief,
+                        reasons: brief.reasons.map((x, j) =>
+                          i === j ? e.target.value : x,
+                        ),
+                      });
+                      setMsg("");
+                    }}
+                  />
+                  {brief.reasons.length > 1 && (
                     <button
-                      key={k}
                       type="button"
-                      aria-pressed={k === offer.kind}
-                      onClick={() => change("kind", k)}
+                      aria-label={"Remove angle " + (i + 1)}
+                      onClick={() =>
+                        setBrief({
+                          ...brief,
+                          reasons: brief.reasons.filter((_, j) => i !== j),
+                        })
+                      }
                     >
-                      {k}
+                      ×
                     </button>
-                  ))}
+                  )}
                 </div>
+              ))}
+              {brief.reasons.length < 10 && (
+                <button
+                  className={s.add}
+                  type="button"
+                  onClick={() =>
+                    setBrief({ ...brief, reasons: [...brief.reasons, ""] })
+                  }
+                >
+                  ＋ Add angle
+                </button>
+              )}
+              <p>
+                10 visual and spoken hooks across your angles, 3 bodies, 10 CTAs
+                and 6 B-roll shots.
+              </p>
+              <div className={s.bar}>
+                <button
+                  className={s.yellow}
+                  type="button"
+                  disabled={!valid || busy}
+                  onClick={() => build(!ai)}
+                >
+                  {generating
+                    ? "Generating…"
+                    : ai
+                      ? "Generate scripts"
+                      : "Create template draft"}
+                </button>
+                {ai && (
+                  <button
+                    type="button"
+                    disabled={!valid || busy}
+                    onClick={() => build(true)}
+                  >
+                    Use template
+                  </button>
+                )}
               </div>
-              <div className={s.pair}>
-                {input("client")}
-                {input("brand")}
-              </div>
-              {input("item")}
-              <div className={s.pair}>
-                {input("deal")}
-                {input("time")}
-              </div>
-              <h3>Audience & outcome</h3>
-              {input("audience")}
-              <div className={s.pair}>
-                {input("pain")}
-                {input("dream")}
-              </div>
-              <h3>Reasons to act</h3>
-              <div className={s.pair}>
-                {input("bonus")}
-                {input("guarantee")}
-              </div>
-              {input("action")}
+              <p>
+                {ai
+                  ? "AI uses these three inputs and the read pace. Check claims before sharing."
+                  : "AI isn’t configured here. Templates reuse client-safe text directly and use up to 620 characters of the offer. Check wording and terms."}
+              </p>
+              {hasScript && (
+                <details open={!offer.client}>
+                  <summary>
+                    Offer details · {offer.client || "Add client name to save"}
+                  </summary>
+                  {input("client")}
+                  {input("item")}
+                  {!offer.plan && (
+                    <>
+                      <div className={s.segment}>
+                        {["Service", "Product"].map((k) => (
+                          <button
+                            key={k}
+                            type="button"
+                            aria-pressed={offer.kind === k}
+                            onClick={() => change("kind", k)}
+                          >
+                            {k}
+                          </button>
+                        ))}
+                      </div>
+                      {input("brand")}
+                      {input("deal")}
+                      {input("time")}
+                      {input("audience")}
+                      {input("pain")}
+                      {input("dream")}
+                      {input("bonus")}
+                      {input("guarantee")}
+                      {input("action")}
+                    </>
+                  )}
+                </details>
+              )}
               <details>
                 <summary>
                   Internal notes {offer.notes.trim() ? "· Added" : ""}
@@ -321,7 +489,10 @@ export default function Studio({
               </details>
               <div className={s.bar}>
                 {!ready && (
-                  <button className={s.yellow} disabled={!offer.client.trim()}>
+                  <button
+                    className={s.yellow}
+                    disabled={stale || !hasScript || !offer.client.trim()}
+                  >
                     Save offer
                   </button>
                 )}
@@ -358,119 +529,152 @@ export default function Studio({
               </button>
             </fieldset>
           </form>
-          <section
-            ref={preview}
-            className={s.preview}
-            aria-label="Live script preview"
-          >
-            <div className={s.bar}>
-              <h2>Creative angle</h2>
-              <button
-                className={s.jump}
-                onClick={() => form.current?.scrollIntoView()}
-              >
-                Edit offer ↓
-              </button>
-              <span>{index + 1} of 10</span>
-            </div>
-            <p>Try another way to sell the same offer.</p>
-            <div className={s.controls}>
-              <button
-                aria-label="Previous angle"
-                onClick={() => choose(index - 1)}
-              >
-                ‹
-              </button>
-              <select
-                aria-label="Creative angle"
-                value={index}
-                onChange={(e) => choose(Number(e.target.value))}
-              >
-                {angles.map(([name], i) => (
-                  <option key={name} value={i}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-              <button aria-label="Next angle" onClick={() => choose(index + 1)}>
-                ›
-              </button>
-            </div>
-            <div aria-live="polite">
-              <article className={s.frame}>
-                <div className={s.bar}>
-                  <b>Visual hook</b>
-                  <time>0–2 sec</time>
-                </div>
-                <h3>{hook.camera}</h3>
-                <div className={s.shot}>
-                  <svg
-                    width="17"
-                    height="17"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    fill="none"
-                    strokeWidth="1.8"
-                    aria-hidden="true"
-                  >
-                    <rect x="2" y="6" width="14" height="12" rx="3" />
-                    <path d="m16 10 6-3v10l-6-3z" />
-                  </svg>
-                  {hook.framing}
-                </div>
-              </article>
-              <div className={s.voice}>
-                <b>Spoken hook</b>
-                <h3>“{hook.line}”</h3>
-                <span>On screen</span> <strong>{hook.text}</strong>
+          {!hasScript ? (
+            <section className={s.preview} ref={preview}>
+              <h2>Script preview</h2>
+              <p>
+                Fill in the three sections to create your first draft, or try a
+                starter offer.
+              </p>
+              {examples.map((ex) => (
+                <button
+                  type="button"
+                  disabled={busy}
+                  key={ex.kind}
+                  onClick={() => open(ex)}
+                >
+                  {ex.client} · {ex.deal}
+                </button>
+              ))}
+            </section>
+          ) : (
+            <section
+              ref={preview}
+              className={s.preview}
+              inert={busy || stale}
+              aria-label="Live script preview"
+            >
+              <div className={s.bar}>
+                <h2>Creative angle</h2>
+                <button
+                  className={s.jump}
+                  onClick={() => form.current?.scrollIntoView()}
+                >
+                  Edit offer ↓
+                </button>
+                <span>{index + 1} of 10</span>
               </div>
-              <details open>
-                <summary>
-                  {body.label} · {pace.label}
-                  {pace.advice}
-                </summary>
-                <div className={s.bar}>
-                  <span>15–20 sec · {pace.words} words</span>
-                  <label>
-                    Read pace{" "}
-                    <select
-                      disabled={busy}
-                      value={wpm}
-                      onChange={(e) => {
-                        setOffer({ ...offer, wpm: Number(e.target.value) });
-                        setMsg("");
-                      }}
+              <p>
+                {stale
+                  ? "Showing the previous script. Generate again to apply the new brief."
+                  : offer.plan
+                    ? offer.plan.source + " · " + offer.plan.hooks[index].title
+                    : "Try another way to sell the same offer."}
+              </p>
+              <div className={s.controls}>
+                <button
+                  aria-label="Previous angle"
+                  onClick={() => choose(index - 1)}
+                >
+                  ‹
+                </button>
+                <select
+                  aria-label="Creative angle"
+                  value={index}
+                  onChange={(e) => choose(Number(e.target.value))}
+                >
+                  {sheet.groups[0].map(({ angle: name }, i) => (
+                    <option key={name} value={i}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  aria-label="Next angle"
+                  onClick={() => choose(index + 1)}
+                >
+                  ›
+                </button>
+              </div>
+              <div aria-live="polite">
+                <article className={s.frame}>
+                  <div className={s.bar}>
+                    <b>Visual hook</b>
+                    <time>0–2 sec</time>
+                  </div>
+                  <h3>{hook.camera}</h3>
+                  <div className={s.shot}>
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      fill="none"
+                      strokeWidth="1.8"
+                      aria-hidden="true"
                     >
-                      {readSpeeds.map((n) => (
-                        <option key={n} value={n}>
-                          {n} wpm
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      <rect x="2" y="6" width="14" height="12" rx="3" />
+                      <path d="m16 10 6-3v10l-6-3z" />
+                    </svg>
+                    {hook.framing}
+                  </div>
+                </article>
+                <div className={s.voice}>
+                  <b>Spoken hook</b>
+                  <h3>“{hook.line}”</h3>
+                  <span>On screen</span> <strong>{hook.text}</strong>
                 </div>
-                <p>{body.line}</p>
-                <span>CTA · separate take</span>
-                <br />
-                <strong>{cta.line}</strong>
-              </details>
-            </div>
-            <div className={s.bar}>
-              <button disabled={busy} onClick={() => edit.current?.showModal()}>
-                Edit script
-              </button>
-              <button
-                className={s.full}
-                onClick={() => {
-                  setView(true);
-                  window.scrollTo(0, 0);
-                }}
-              >
-                Open shoot sheet →
-              </button>
-            </div>
-            <p>Client links open on this angle. Clients can browse all 10.</p>
-          </section>
+                <details open>
+                  <summary>
+                    {body.label} · {pace.label}
+                    {pace.advice}
+                  </summary>
+                  <div className={s.bar}>
+                    <span>15–20 sec · {pace.words} words</span>
+                    <label>
+                      Read pace{" "}
+                      <select
+                        disabled={busy}
+                        value={wpm}
+                        onChange={(e) => {
+                          setOffer({ ...offer, wpm: Number(e.target.value) });
+                          setMsg("");
+                        }}
+                      >
+                        {readSpeeds.map((n) => (
+                          <option key={n} value={n}>
+                            {n} wpm
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <p>{body.line}</p>
+                  <span>CTA · separate take</span>
+                  <br />
+                  <strong>{cta.line}</strong>
+                </details>
+              </div>
+              <div className={s.bar}>
+                <button
+                  disabled={busy || stale}
+                  onClick={() => edit.current?.showModal()}
+                >
+                  Edit script
+                </button>
+                <button
+                  className={s.full}
+                  onClick={() => {
+                    setView(true);
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  Open shoot sheet →
+                </button>
+              </div>
+              <p>Client links open on this angle. Clients can browse all 10.</p>
+            </section>
+          )}
         </div>
       )}
       <dialog className={s.library} ref={edit}>
@@ -565,8 +769,9 @@ export default function Studio({
           .filter((n) => n.offer_id === selected)
           .map((n) => (
             <article key={n.id}>
-              <strong>{n.author}</strong> · {angles[n.angle][0]} ·{" "}
-              {parts[n.part]} · v{n.version}
+              <strong>{n.author}</strong> ·{" "}
+              {active?.offer.plan?.hooks[n.angle]?.title ?? angles[n.angle][0]}{" "}
+              · {parts[n.part]} · v{n.version}
               <p>{n.message}</p>
               <div className={s.bar}>
                 <button
