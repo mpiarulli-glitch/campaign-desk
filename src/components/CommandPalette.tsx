@@ -18,7 +18,7 @@ const BASE_QUICK_LINKS: Hit[] = [
   { kind: "client", id: "nav-home", title: "MEG Team Hub", subtitle: "Home", href: "/admin/hub" },
   { kind: "client", id: "nav-campaigns", title: "Campaigns", subtitle: "All campaigns", href: "/admin/campaigns" },
   { kind: "client", id: "nav-production", title: "Productions", subtitle: "Scheduler", href: "/admin/production" },
-  { kind: "page", id: "nav-video", title: "Video Production Hub", subtitle: "Videographers and Script Creator", href: "/admin/video" },
+  { kind: "page", id: "nav-video", title: "Video Production Hub", subtitle: "Videographers and Script Library", href: "/admin/video" },
   { kind: "client", id: "nav-forecast", title: "Forecast", subtitle: "Team allocation", href: "/admin/forecast" },
 ];
 

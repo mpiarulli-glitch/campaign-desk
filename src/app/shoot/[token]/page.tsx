@@ -1,3 +1,5 @@
+import { publicReel } from "@/lib/film-store";
+import Takes from "@/components/video/Takes";
 import { notFound } from "next/navigation";
 import { readSheet } from "@/lib/video-store";
 import Reader from "@/components/video/Reader";
@@ -15,6 +17,8 @@ export default async function Page({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
+  const pack = publicReel(token);
+  if (pack) return <Takes {...pack} />;
   const data = readSheet(token);
   if (!data) notFound();
   const { angle } = await searchParams;

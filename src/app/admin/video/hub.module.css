@@ -135,3 +135,17 @@
     margin-bottom: 20px;
   }
 }
+.line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.line .shoot {
+  flex: 1 1 340px;
+}
+.hub .scripts {
+  color: var(--accent-ink);
+  font-weight: 600;
+  padding: 10px 0;
+}

@@ -31,7 +31,7 @@ export default async function Page({
         <nav>
           <Link href="/admin/production">Productions ↗</Link>
           <Link className={s.cta} href="/admin/video/scripts">
-            Script Creator →
+            Script Library →
           </Link>
         </nav>
       </header>
@@ -138,18 +138,25 @@ export default async function Page({
           </p>
         ) : (
           list.map((x) => (
-            <Link
-              className={s.shoot}
-              key={x.id}
-              href={"/admin/production/" + encodeURIComponent(x.id)}
-            >
-              <span>
-                {x.send_date.slice(5)} · {x.send_time || "Time TBD"}
-              </span>
-              <strong>{x.client_name}</strong>
-              <span>{x.name}</span>
-              <em>{x.stage} ↗</em>
-            </Link>
+            <div className={s.line} key={x.id}>
+              <Link
+                className={s.shoot}
+                href={"/admin/production/" + encodeURIComponent(x.id)}
+              >
+                <span>
+                  {x.send_date.slice(5)} · {x.send_time || "Time TBD"}
+                </span>
+                <strong>{x.client_name}</strong>
+                <span>{x.name}</span>
+                <em>{x.stage} ↗</em>
+              </Link>
+              <Link
+                className={s.scripts}
+                href={"/admin/video/scripts?shoot=" + encodeURIComponent(x.id)}
+              >
+                Scripts →
+              </Link>
+            </div>
           ))
         )}
         {list.some((x) => x.stage === "Past date") && (
