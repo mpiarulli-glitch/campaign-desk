@@ -94,6 +94,13 @@ test("sales cache serves fresh GHL data after five minutes and coalesces in-flig
     const fresh = await salesDashboard(range);
     assert.equal(loads, 2);
     assert.notEqual(fresh.syncedAt, first.syncedAt);
+    const users = p.users;
+    p.users = async () => { throw new Error("GHL is rate limiting requests."); };
+    const limited = await salesDashboard(range, true);
+    assert.equal(limited.rateLimited, true);
+    assert.equal(limited.syncedAt, fresh.syncedAt);
+    p.users = users;
+    assert.equal((await salesDashboard(range, true)).rateLimited, undefined);
   } finally {
     Date.now = realNow;
     Object.assign(p, original);
@@ -102,4 +109,11 @@ test("sales cache serves fresh GHL data after five minutes and coalesces in-flig
     process.chdir(cwd);
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("sales retries respect the server delay and back off without a header", async () => {
+  const { retryDelay } = await import("../src/lib/sales/client");
+  assert.equal(retryDelay("12", 0), 12000);
+  assert.equal(retryDelay(null, 1), 4000);
+  assert.equal(retryDelay("invalid", 0), 2000);
 });

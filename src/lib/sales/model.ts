@@ -269,6 +269,7 @@ export type Pipeline = {
 };
 export type SalesData = {
   syncedAt: string;
+  rateLimited?: boolean;
   staleCallsAt?: string;
   observedCalls?: {
     incomplete: boolean;

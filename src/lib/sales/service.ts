@@ -249,6 +249,14 @@ export async function salesDashboard(
   pending.set(key, promise);
   try {
     const data = await promise;
+    if (hit && Date.now() - Date.parse(hit.data.syncedAt) < 1800000 &&
+        data.errors.some(e => e.message.includes("GHL is rate limiting")) &&
+        !data.errors.some(e => /GHL (401|403)/.test(e.message)) &&
+        hit.data.available.appointments && (hit.data.available.calls || hit.data.observedCalls)) {
+      const snapshot = { ...hit.data, rateLimited: true };
+      cache.set(key, { expires: Date.now() + 60000, data: snapshot });
+      return snapshot;
+    }
     if (cache.size >= 16) cache.delete(cache.keys().next().value!);
     cache.set(key, { expires: Date.now() + SALES_CACHE_TTL_MS, data });
     return data;

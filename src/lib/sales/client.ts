@@ -15,6 +15,26 @@ export class IncompleteExport extends Error {
   }
 }
 
+// Space request starts across sales clients, including task scans and retries.
+let queue = Promise.resolve();
+let nextStart = 0;
+function slot() {
+  queue = queue.catch(() => {}).then(async () => {
+    if (nextStart - performance.now() > 10000)
+      throw Object.assign(new Error("GHL is rate limiting requests. Sales will retry automatically."), { status: 429 });
+    while (nextStart > performance.now())
+      await new Promise(resolve => setTimeout(resolve, nextStart - performance.now()));
+    nextStart = performance.now() + 140;
+  });
+  return queue;
+}
+
+export function retryDelay(header: string | null, attempt: number) {
+  const ms = header && /^\d+(\.\d+)?$/.test(header)
+    ? Number(header) * 1000 : Date.parse(header || "") - Date.now();
+  return Math.max(2000 * 2 ** attempt, Number.isFinite(ms) ? ms : 0);
+}
+
 export class SalesGhlClient {
   constructor(private token = readSalesApiKey()) {}
   async get<T>(
@@ -31,6 +51,7 @@ export class SalesGhlClient {
       if (v) url.searchParams.set(k, v);
     });
     for (let attempt = 0; attempt < 3; attempt++) {
+      await slot();
       const response = await fetch(url, {
         headers: {
           Authorization: `Bearer ${this.token}`,
@@ -40,22 +61,19 @@ export class SalesGhlClient {
         cache: "no-store",
         signal: AbortSignal.timeout(20000),
       });
-      if ((response.status === 429 || response.status >= 500) && attempt < 2) {
-        await new Promise((r) =>
-          setTimeout(
-            r,
-            Math.min(
-              5000,
-              Number(response.headers.get("retry-after") || 1) * 1000,
-            ) *
-              (attempt + 1),
-          ),
-        );
+      if (response.status === 429) {
+        const delay = retryDelay(response.headers.get("retry-after"), attempt);
+        nextStart = Math.max(nextStart, performance.now() + delay);
+        if (attempt < 2 && delay <= 10000) continue;
+      } else if (response.status >= 500 && attempt < 2) {
+        await new Promise(resolve => setTimeout(resolve, 1000 * (attempt + 1)));
         continue;
       }
       if (!response.ok) {
         const error = new Error(
-          `GHL ${response.status} on ${path.split("/").slice(0, 3).join("/")}. Check integration scopes and access.`,
+          response.status === 429
+            ? "GHL is rate limiting requests. Sales will retry automatically."
+            : `GHL ${response.status} on ${path.split("/").slice(0, 3).join("/")}. Check integration scopes and access.`,
         ) as Error & { status?: number };
         error.status = response.status;
         throw error;
@@ -257,7 +275,7 @@ export class SalesGhlClient {
         const a = Date.parse(start),
           b = Date.parse(stop);
         if (!(error instanceof IncompleteExport)) throw error;
-        if (!(b - a > 3600000) || splits >= 31 || Date.now() >= deadline) {
+        if (!(b - a > 3600000) || splits >= 8 || Date.now() >= deadline) {
           gaps.push(...error.gaps);
           return error.records;
         }
@@ -282,7 +300,7 @@ export class SalesGhlClient {
       start = stop;
     }
     windows.push([start, end]);
-    const batches = await mapLimit(windows, 4, ([from, to]) => read(from, to));
+    const batches = await mapLimit(windows, 2, ([from, to]) => read(from, to));
     const unique = new Map<string, Call>();
     for (const batch of batches)
       for (const call of batch) unique.set(call.id, call);

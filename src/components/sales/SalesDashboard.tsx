@@ -189,7 +189,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
           range,
           from,
           to,
-          ...(!shareToken && (options.force || retry) ? { refresh: "1" } : {}),
+          ...(!shareToken && options.force ? { refresh: "1" } : {}),
         });
         const r = await fetch(`${apiBase}?${query}`, {
           signal,
@@ -231,8 +231,8 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
         })
       )
         return;
-      void load(controller.signal, { quiet: true, force: !shareToken });
-      fetch(`${apiBase}/tasks${shareToken ? "" : "?refresh=1"}`, {
+      void load(controller.signal, { quiet: true });
+      fetch(`${apiBase}/tasks`, {
         signal: controller.signal,
         cache: "no-store",
       })
@@ -670,6 +670,11 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
             ? "GHL returned an incomplete call history. ≥ shows the minimum confirmed count. A dash means no calls could be confirmed."
             : "Call counts for this period are complete. GHL returned incomplete data outside this period."}
           {" "}Call comparisons and detailed reporting will resume after a complete sync.
+        </div>
+      )}
+      {data?.rateLimited && (
+        <div className="sales-error" role="status">
+          GHL is limiting requests. Showing the dashboard from {date(data.syncedAt)} PT until the next successful sync.
         </div>
       )}
       {data?.errors
