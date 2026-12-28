@@ -270,6 +270,10 @@ export type Pipeline = {
 export type SalesData = {
   syncedAt: string;
   staleCallsAt?: string;
+  observedCalls?: {
+    incomplete: boolean;
+    byRep: Record<string, {dials: number; answers: number}>;
+  };
   range: DateRange;
   rows: SalesRow[];
   pipelines: Pipeline[];
