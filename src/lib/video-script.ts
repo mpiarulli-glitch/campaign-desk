@@ -14,6 +14,7 @@ export const fields = {
 };
 export type Offer = Record<keyof typeof fields, string> & {
   kind: "Service" | "Product";
+  wpm?: number;
   edits?: Record<string, string>;
 };
 export type Saved = {
@@ -36,6 +37,8 @@ export function clean(input: Offer): Offer {
       throw Error("Invalid offer");
     offer[key] = value.trim();
   }
+  if (input.wpm !== undefined && readSpeeds.includes(input.wpm))
+    offer.wpm = input.wpm;
   if (input.edits) {
     offer.edits = {};
     for (let i = 0; i < 10; i++)
@@ -50,6 +53,8 @@ export function clean(input: Offer): Offer {
   }
   return offer;
 }
+export const readSpeeds = [150, 180, 200];
+export const defaultWpm = 180;
 export const blank = clean({
   ...Object.fromEntries(Object.keys(fields).map((k) => [k, ""])),
   kind: "Service",
@@ -86,10 +91,10 @@ export const examples: Offer[] = [
     notes: "",
   },
 ];
-// Estimate just the spoken body at 150 words per minute.
-export function bodyTiming(line: string) {
+// Estimate only the spoken body.
+export function bodyTiming(line: string, wpm = defaultWpm) {
   const words = line.trim().split(/\s+/).filter(Boolean).length;
-  const seconds = (words * 60) / 150;
+  const seconds = (words * 60) / wpm;
   const advice = seconds < 15 ? " · Expand" : seconds > 20 ? " · Trim" : "";
   return {
     words,
@@ -98,8 +103,9 @@ export function bodyTiming(line: string) {
     label: "~" + Number(seconds.toFixed(1)) + " sec",
   };
 }
-function fitBody(...options: string[]) {
-  const distance = (line: string) => Math.abs(bodyTiming(line).seconds - 17.5);
+function fitBody(wpm: number, ...options: string[]) {
+  const distance = (line: string) =>
+    Math.abs(bodyTiming(line, wpm).seconds - 17.5);
   return options.sort((a, b) => distance(a) - distance(b))[0];
 }
 export function script(o: Offer) {
@@ -238,9 +244,12 @@ export function script(o: Offer) {
           time,
         ],
       ];
+  const wpm = o.wpm ?? defaultWpm;
   const bodies = [
     [
       fitBody(
+        wpm,
+        `If you’re looking for ${dream} but keep running into ${pain}, this is for you. We put this offer together for ${who}. At ${brand}, you get our ${item} for ${deal} ${time}. That price includes ${bonus}. And before you ${p ? "order" : "book"}, you can count on ${risk}.`,
         `If you’re looking for ${dream}, here’s a quick look at what we put together for ${who}. At ${brand}, our ${item} comes with ${bonus}. The price is ${deal} ${time}, and you also get ${risk}.`,
         `Want ${dream}? At ${brand}, we’ve put together an offer for ${who}. Get our ${item} for ${deal} ${time}. That price includes ${bonus}, and you also get ${risk}.`,
         `For ${who} who want ${dream}, ${brand} is offering ${item} for ${deal} ${time}. That includes ${bonus} and ${risk}.`,
@@ -250,6 +259,8 @@ export function script(o: Offer) {
     ],
     [
       fitBody(
+        wpm,
+        `When you’re dealing with ${pain}, what you really want is ${dream}. So here’s what we’re offering at ${brand} ${time}. For ${deal}, you get our ${item}. We’ve included ${bonus} in that price, and we also offer ${risk} so you know what to expect.`,
         `If you’ve been dealing with ${pain}, you know how frustrating that can be. That’s why we put together this offer at ${brand}. You get our ${item} for ${deal} ${time}. That price also includes ${bonus}, plus ${risk}.`,
         `Tired of dealing with ${pain}? Here’s how we can help. At ${brand}, you can get our ${item} for ${deal} ${time}. We’ve also included ${bonus}, and you get ${risk}.`,
         `If ${pain} sounds familiar, try our ${item} at ${brand}. For ${deal} ${time}, you also get ${bonus} and ${risk}.`,
@@ -259,6 +270,8 @@ export function script(o: Offer) {
     ],
     [
       fitBody(
+        wpm,
+        `What’s included in the price, and what do you get on top of that? At ${brand}, our ${item} is ${deal} ${time}. We’re including ${bonus} in that price. For ${who} looking for ${dream}, there’s one more part of the offer worth knowing about. You get ${risk}.`,
         `Let me walk you through exactly what you’re getting for ${deal} at ${brand} ${time}. First, there’s our ${item}. We’re also including ${bonus} in that price. And here’s one more thing to know before you ${p ? "order" : "book"}. You get ${risk}.`,
         `Here’s what ${deal} gets you at ${brand} ${time}. You start with our ${item}, and we include ${bonus} in that price. One more thing to know before you ${p ? "order" : "book"}. You get ${risk}.`,
         `At ${brand}, you get our ${item} plus ${bonus} for ${deal} ${time}. Before you ${p ? "order" : "book"}, remember that you also get ${risk}.`,
@@ -302,7 +315,7 @@ export function script(o: Offer) {
         label: ["Hook", "Body", "CTA"][g] + " " + (i + 1),
         timing:
           g === 1
-            ? bodyTiming(o.edits?.["body" + i] || line).label
+            ? bodyTiming(o.edits?.["body" + i] || line, wpm).label
             : g === 0
               ? "5 sec"
               : "Hold 2 sec after",

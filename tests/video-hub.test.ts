@@ -121,7 +121,24 @@ test("body duration excludes the hook, CTA and hold and follows custom edits", a
     ...examples[0],
     edits: { body0: "one two three four five" },
   });
-  assert.equal(edited.groups[1][0].timing, "~2 sec");
+  assert.equal(edited.groups[1][0].timing, "~1.7 sec");
   assert.match(bodyTiming("short").advice, /Expand/);
-  assert.match(bodyTiming("long ".repeat(51)).advice, /Trim/);
+  assert.match(bodyTiming("long ".repeat(61)).advice, /Trim/);
+});
+test("saved pace controls estimates without replacing custom scripts", async () => {
+  const { clean, bodyTiming, readSpeeds } =
+    await import("../src/lib/video-script");
+  const line = "word ".repeat(45).trim();
+  assert.equal(bodyTiming(line).seconds, 15);
+  for (const wpm of readSpeeds) {
+    for (const sample of examples) {
+      const offer = clean({ ...sample, wpm });
+      assert.equal(offer.wpm, wpm);
+      for (const b of script(offer).groups[1])
+        assert.equal(bodyTiming(b.line, wpm).advice, "");
+      const row = script({ ...offer, edits: { body0: line } }).groups[1][0];
+      assert.equal(row.line, line);
+      assert.equal(row.timing, bodyTiming(line, wpm).label);
+    }
+  }
 });

@@ -4,6 +4,8 @@ import { useState, useRef } from "react";
 import {
   blank,
   bodyTiming,
+  defaultWpm,
+  readSpeeds,
   examples,
   fields,
   script,
@@ -44,7 +46,8 @@ export default function Studio({
   const [hook, body, cta] = suggestedMix(index).map(
     (n, i) => sheet.groups[i][n],
   );
-  const pace = bodyTiming(body.line);
+  const wpm = offer.wpm ?? defaultWpm;
+  const pace = bodyTiming(body.line, wpm);
   const link = active ? "/shoot/" + active.token + "?angle=" + (index + 1) : "";
   const matches = list.filter(({ offer: o }) =>
     (o.client + " " + o.item)
@@ -426,7 +429,26 @@ export default function Studio({
                   {body.label} · {pace.label}
                   {pace.advice}
                 </summary>
-                <span>Body target 15–20 sec · {pace.words} words</span>
+                <div className={s.bar}>
+                  <span>15–20 sec · {pace.words} words</span>
+                  <label>
+                    Read pace{" "}
+                    <select
+                      disabled={busy}
+                      value={wpm}
+                      onChange={(e) => {
+                        setOffer({ ...offer, wpm: Number(e.target.value) });
+                        setMsg("");
+                      }}
+                    >
+                      {readSpeeds.map((n) => (
+                        <option key={n} value={n}>
+                          {n} wpm
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <p>{body.line}</p>
                 <span>CTA · separate take</span>
                 <br />
@@ -468,7 +490,7 @@ export default function Studio({
               {i === 3 ? body.label : i === 4 ? cta.label : label}
               {i === 3 && (
                 <span aria-live="polite">
-                  {pace.words} words · {pace.label} at 150 wpm · Target 15–20
+                  {pace.words} words · {pace.label} at {wpm} wpm · Target 15–20
                   sec{pace.advice}
                 </span>
               )}
