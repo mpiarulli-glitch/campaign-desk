@@ -10,10 +10,8 @@ import {
 } from "./model";
 const BASE = "https://services.leadconnectorhq.com";
 class IncompleteExport extends Error {
-  constructor() {
-    super(
-      "Call export was incomplete or changed during sync. Refresh to retry.",
-    );
+  constructor(expected: number, received: number) {
+    super(`Call export was incomplete. GHL reported ${expected} calls in a batch and returned ${received} unique records. Refresh to retry.`);
   }
 }
 
@@ -274,7 +272,22 @@ export class SalesGhlClient {
         return [...merged.values()];
       }
     };
-    return read(since, end);
+    // Never spend the retry budget paging through a month-sized export.
+    // Bound concurrency and merge overlapping endpoints by call ID.
+    const span = 3 * 86400000;
+    const windows: [string, string][] = [];
+    let start = since;
+    while (Date.parse(end) - Date.parse(start) > span) {
+      const stop = new Date(Date.parse(start) + span).toISOString();
+      windows.push([start, stop]);
+      start = stop;
+    }
+    windows.push([start, end]);
+    const batches = await mapLimit(windows, 4, ([from, to]) => read(from, to));
+    const unique = new Map<string, Call>();
+    for (const batch of batches)
+      for (const call of batch) unique.set(call.id, call);
+    return [...unique.values()];
   }
 
   private async callWindow(since: string, endDate: string) {
@@ -314,7 +327,7 @@ export class SalesGhlClient {
         out.set(call.id, call);
       }
       if (!r.nextCursor) {
-        if (out.size !== expectedTotal) throw new IncompleteExport();
+        if (out.size !== expectedTotal) throw new IncompleteExport(expectedTotal, out.size);
         return [...out.values()];
       }
       if (seenCursors.has(r.nextCursor))
