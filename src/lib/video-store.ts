@@ -1,11 +1,22 @@
 import { randomBytes } from "node:crypto";
 import { getDb } from "./db";
-import { clean, script, type Offer, type Saved } from "./video-script";
+import {
+  parts,
+  type Review,
+  clean,
+  script,
+  type Offer,
+  type Saved,
+} from "./video-script";
 function table() {
   const db = getDb();
   db.exec(
     "CREATE TABLE IF NOT EXISTS video_offers (id INTEGER PRIMARY KEY AUTOINCREMENT,token TEXT UNIQUE NOT NULL,offer TEXT NOT NULL,version INTEGER DEFAULT 1,mask INTEGER DEFAULT 0)",
   );
+  db.exec(`CREATE TABLE IF NOT EXISTS video_reviews(
+     id INTEGER PRIMARY KEY AUTOINCREMENT,offer_id INTEGER NOT NULL REFERENCES video_offers(id) ON DELETE CASCADE,
+     angle INTEGER NOT NULL,part INTEGER NOT NULL,author TEXT NOT NULL,message TEXT NOT NULL,
+     resolved INTEGER DEFAULT 0, version INTEGER NOT NULL)`);
   return db;
 }
 type Row = Omit<Saved, "offer"> & { offer: string };
@@ -67,4 +78,45 @@ export function setShot(
     .get(~(1 << i), done ? 1 << i : 0, token, version) as
     { mask: number } | undefined;
   return row?.mask ?? null;
+}
+export function reviews() {
+  return table()
+    .prepare("SELECT * FROM video_reviews ORDER BY resolved,id DESC")
+    .all() as Review[];
+}
+export function postReview(
+  id: number,
+  version: number,
+  angle: number,
+  part: number,
+  author: string,
+  message: string,
+) {
+  if (
+    !Number.isInteger(angle) ||
+    angle < 0 ||
+    angle >= 10 ||
+    !Number.isInteger(part) ||
+    !parts[part] ||
+    !author.trim() ||
+    typeof message !== "string" ||
+    !message.trim() ||
+    message.length > 2000
+  )
+    throw Error("Invalid review");
+  const result = table()
+    .prepare(
+      "INSERT INTO video_reviews(offer_id,angle,part,author,message,version) SELECT id,?,?,?,?,version FROM video_offers WHERE id=? AND version=?",
+    )
+    .run(angle, part, author, message.trim(), id, version);
+  if (!result.changes) throw Error("Stale offer");
+}
+export function resolveReview(id: number, done: boolean) {
+  if (
+    typeof done !== "boolean" ||
+    !table()
+      .prepare("UPDATE video_reviews SET resolved=? WHERE id=?")
+      .run(Number(done), id).changes
+  )
+    throw Error("Review unavailable");
 }

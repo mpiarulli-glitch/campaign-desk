@@ -9,11 +9,18 @@ export const metadata = {
 };
 export default async function Page({
   params,
+  searchParams,
 }: {
+  searchParams: Promise<{ angle?: string }>;
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
   const data = readSheet(token);
   if (!data) notFound();
-  return <Reader {...data} token={token} />;
+  const { angle } = await searchParams;
+  const index =
+    typeof angle === "string" && /^(10|[1-9])$/.test(angle)
+      ? Number(angle) - 1
+      : undefined;
+  return <Reader key={index} initialHook={index} {...data} token={token} />;
 }

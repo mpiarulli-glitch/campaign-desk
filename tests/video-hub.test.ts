@@ -58,3 +58,49 @@ test("client links exclude notes and other offers, save independent checks, and 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("visual angles have distinct shots and compatible mixes", async () => {
+  const { suggestedMix } = await import("../src/lib/video-script");
+  for (const o of examples) {
+    const { groups } = script(o);
+    assert.equal(new Set(groups[0].map((r) => r.camera)).size, 10);
+    assert.equal(new Set(groups[0].map((r) => r.angle)).size, 10);
+    groups[0].forEach((r, i) => {
+      assert.ok(r.framing && r.line && r.text);
+      assert.ok(suggestedMix(i).every((n, g) => groups[g][n]));
+    });
+  }
+});
+test("review notes stay internal across script edits and can be resolved", async () => {
+  const { postReview, reviews, resolveReview } =
+    await import("../src/lib/video-store");
+  const cwd = process.cwd(),
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "video-review-"));
+  try {
+    process.chdir(dir);
+    const a = saveOffer(examples[0], 0, 0)!;
+    postReview(a.id, 1, 4, 0, "Reviewer", "private revision");
+    assert.throws(() => postReview(a.id, 1, 12, 2, "Reviewer", "bad"));
+    const edited = saveOffer(
+      {
+        ...a.offer,
+        edits: { visual4: "Open on the gauge", spoken4: "Watch this." },
+      },
+      a.id,
+      1,
+    )!;
+    const result = readSheet(a.token)!;
+    assert.equal(result.sheet.groups[0][4].camera, "Open on the gauge");
+    assert.equal(result.sheet.groups[0][4].line, "Watch this.");
+    assert.ok(!JSON.stringify(result).includes("private revision"));
+    assert.equal(reviews()[0].version, 1);
+    resolveReview(reviews()[0].id, true);
+    assert.equal(reviews()[0].resolved, 1);
+    removeOffer(a.id, edited.version);
+    assert.equal(reviews().length, 0);
+  } finally {
+    closeDbForTests();
+    process.chdir(cwd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

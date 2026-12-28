@@ -1,6 +1,6 @@
 "use client";
 import { useState, useRef } from "react";
-import type { Sheet } from "@/lib/video-script";
+import { suggestedMix, type Sheet } from "@/lib/video-script";
 import { checkShot } from "@/app/shoot/[token]/actions";
 import s from "./video.module.css";
 export default function Reader({
@@ -9,15 +9,19 @@ export default function Reader({
   mask,
   version,
   onMask,
+  initialHook,
+  onHook,
 }: {
   sheet: Sheet;
   token: string;
   mask: number;
   version: number;
+  initialHook?: number;
+  onHook?: (i: number) => void;
   onMask?: (n: number) => void;
 }) {
-  const [mode, setMode] = useState(0),
-    [mix, setMix] = useState([0, 0, 0]),
+  const [mode, setMode] = useState(initialHook === undefined ? 0 : 2),
+    [mix, setMix] = useState(suggestedMix(initialHook ?? 0)),
     [cues, setCues] = useState(true),
     [index, setIndex] = useState(0),
     [bits, setBits] = useState(mask),
@@ -25,6 +29,11 @@ export default function Reader({
     [msg, setMsg] = useState(""),
     [size, setSize] = useState(36);
   const dialog = useRef<HTMLDialogElement>(null);
+  function changeMix(next: number[]) {
+    setMix(next);
+    onHook?.(next[0]);
+    setMsg("");
+  }
   const rows = sheet.groups.flatMap((group, i) =>
     mode === 2 ? [group[mix[i]]] : group.slice(0, mode === 0 ? 7 : 10),
   );
@@ -36,9 +45,14 @@ export default function Reader({
           sheet.client + " · " + sheet.item,
           ...rows.map((r) =>
             [
-              r.label + " " + r.timing,
-              r.line,
-              ...(cues ? ["Camera: " + r.camera, "Text: " + r.text] : []),
+              [r.label, r.angle, r.framing, r.timing]
+                .filter(Boolean)
+                .join(" · "),
+              ...(cues
+                ? [(r.hook ? "Visual hook (0–2s): " : "Camera: ") + r.camera]
+                : []),
+              r.hook ? "Spoken hook: " + r.line : r.line,
+              ...(cues ? ["On screen: " + r.text] : []),
             ].join("\n"),
           ),
           "Proof B-roll",
@@ -93,21 +107,26 @@ export default function Reader({
                 aria-label={["Hook", "Body", "CTA"][i]}
                 value={mix[i]}
                 onChange={(e) =>
-                  setMix(
-                    mix.map((m, j) => (i === j ? Number(e.target.value) : m)),
+                  changeMix(
+                    i === 0
+                      ? suggestedMix(Number(e.target.value))
+                      : mix.map((m, j) =>
+                          i === j ? Number(e.target.value) : m,
+                        ),
                   )
                 }
               >
                 {group.map((r, j) => (
                   <option key={j} value={j}>
                     {r.label}
+                    {r.angle && " · " + r.angle}
                   </option>
                 ))}
               </select>
             ))}
             <button
               onClick={() =>
-                setMix(
+                changeMix(
                   sheet.groups.map((g) => Math.floor(Math.random() * g.length)),
                 )
               }
@@ -163,13 +182,25 @@ export default function Reader({
         {rows.map((r, i) => (
           <article className={s.card} key={r.label}>
             <small>
-              {r.label} &nbsp; {r.timing}
+              {r.label}
+              {r.angle && " · " + r.angle + " · " + r.framing} &nbsp; {r.timing}
             </small>
+            {cues && r.hook && (
+              <>
+                <div className={s.cue}>Visual hook · 0–2 sec</div>
+                <p>{r.camera}</p>
+                <div className={s.cue}>Spoken hook</div>
+              </>
+            )}
             <p>{r.line}</p>
             {cues && (
               <div>
-                Camera · {r.camera}
-                <br />
+                {!r.hook && (
+                  <>
+                    Camera · {r.camera}
+                    <br />
+                  </>
+                )}
                 On screen · {r.text}
               </div>
             )}
@@ -204,11 +235,20 @@ export default function Reader({
               <small>
                 {current.label} · {current.timing}
               </small>
+              {cues && current.hook && (
+                <div className={s.direction}>
+                  {current.framing} · {current.camera}
+                </div>
+              )}
               <p style={{ fontSize: size }}>{current.line}</p>
               {cues && (
                 <small>
-                  Camera · {current.camera}
-                  <br />
+                  {!current.hook && (
+                    <>
+                      Camera · {current.camera}
+                      <br />
+                    </>
+                  )}
                   Text · {current.text}
                 </small>
               )}

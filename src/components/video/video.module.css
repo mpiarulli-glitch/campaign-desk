@@ -225,3 +225,15 @@
     font-size: 14px;
   }
 }
+.card .cue,
+.direction {
+  color: #4ec5dc;
+  margin-top: 14px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.direction {
+  max-width: 52ch;
+  margin-inline: auto;
+  font-size: 18px;
+}

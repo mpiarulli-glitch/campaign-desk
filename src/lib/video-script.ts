@@ -14,6 +14,7 @@ export const fields = {
 };
 export type Offer = Record<keyof typeof fields, string> & {
   kind: "Service" | "Product";
+  edits?: Record<string, string>;
 };
 export type Saved = {
   id: number;
@@ -34,6 +35,18 @@ export function clean(input: Offer): Offer {
     )
       throw Error("Invalid offer");
     offer[key] = value.trim();
+  }
+  if (input.edits) {
+    offer.edits = {};
+    for (let i = 0; i < 10; i++)
+      for (let j = 0; j < parts.length; j++) {
+        const k = partKey(i, j),
+          value = input.edits[k];
+        if (value === undefined) continue;
+        if (typeof value !== "string" || value.length > 900)
+          throw Error("Invalid edit");
+        if (value.trim()) offer.edits[k] = value.trim();
+      }
   }
   return offer;
 }
@@ -103,38 +116,120 @@ export function script(o: Offer) {
         "Finished result",
         "Team with brand",
       ];
-  const lines = [
-    [`Tired of ${pain}?`, shots[1], pain],
-    [`${who}, this one’s for you.`, "Look into the lens", who],
-    [`${item}. ${deal}. ${time}.`, shots[5], deal],
-    [`Want ${dream}?`, shots[4], dream],
-    [
-      p ? `Watch us make ${item}.` : `Here’s how we tackle ${pain}.`,
-      shots[3],
-      item,
-    ],
-    [`What if you could skip ${pain}?`, "Start with a reaction", pain],
-    [
-      p ? `Before you buy, look at this.` : `Before you book, ask about this.`,
-      shots[2],
-      bonus,
-    ],
-    [`Here’s what ${deal} gets you.`, "Reveal the offer", deal],
-    [`What’s different about ${brand}?`, shots[0], brand],
-    [
-      p ? `Take a closer look at ${item}.` : `Need ${item}? Here’s the plan.`,
-      shots[1],
-      item,
-    ],
-  ];
+  // Each take opens on a visible action, before the presenter speaks.
+  const lines = p
+    ? [
+        [
+          `Tired of ${pain}?`,
+          `Push the disappointing option out of frame. Slide ${item} into the same spot and punch in close.`,
+          `Done with ${pain}?`,
+        ],
+        [
+          `This one’s for you, ${who}.`,
+          `Start with a hand covering the lens. Pull it away to reveal ${item} in use from the buyer’s point of view.`,
+          `For ${who}`,
+        ],
+        [
+          `${deal}. Here’s what you get.`,
+          `Drop a handwritten price card into frame. Tilt up to show exactly what comes with ${item}.`,
+          deal,
+        ],
+        [
+          `Picture this. ${dream}.`,
+          `Open on the most satisfying moment of using ${item}. Freeze at the payoff, then rewind to the start.`,
+          dream,
+        ],
+        [
+          `Watch the last step.`,
+          `Film the finishing touch on ${item} in extreme close-up. Cut wide as the hands leave the frame.`,
+          `How it comes together`,
+        ],
+        [
+          `Which would you pick?`,
+          `Split the screen. Show ${pain} on the left and a real demo of ${item} on the right. Move both sides at once.`,
+          `Side by side`,
+        ],
+        [
+          `There’s more. ${bonus}.`,
+          `Set ${item} down, then slide a second card marked “${bonus}” out from behind it.`,
+          bonus,
+        ],
+        [
+          `Here’s what ${deal} looks like.`,
+          `Shoot straight down. Snap your fingers and jump-cut from an empty surface to the full offer laid out.`,
+          `${item} · ${deal}`,
+        ],
+        [
+          `Can you spot the detail?`,
+          `Start so close that the texture fills the screen. Pull back fast to reveal ${item} with the ${brand} label facing forward.`,
+          brand,
+        ],
+        [
+          `Ready to try ${item} ${time}?`,
+          `Pass ${item} toward the lens until it fills the frame. Match-cut to someone catching it in a different setting.`,
+          time,
+        ],
+      ]
+    : [
+        [
+          `Tired of ${pain}?`,
+          `Open tight on a real sign of ${pain}. Bring a finger into frame to point it out, then cut to the technician’s view.`,
+          `Still dealing with ${pain}?`,
+        ],
+        [
+          `${who}, look right here.`,
+          `Start in the customer’s shoes. Swing the camera from the problem to the first tool used for ${item}.`,
+          `For ${who}`,
+        ],
+        [
+          `Here’s what ${deal} covers.`,
+          `Hold a price card over the lens. Drop it to reveal the crew already performing the ${item}.`,
+          `${item} · ${deal}`,
+        ],
+        [
+          `Want ${dream}?`,
+          `Lock the camera in place. Swipe a hand across the frame to cut from before to after the same job.`,
+          dream,
+        ],
+        [
+          `Watch what happens here.`,
+          `Start mid-action on the most visible step of the ${item}. Speed up the process and stop on the result.`,
+          item,
+        ],
+        [
+          `See the difference?`,
+          `Put real before and after readings or photos side by side. Circle the change with a bright marker.`,
+          `Before / After`,
+        ],
+        [
+          `We also include ${bonus}.`,
+          `Check off ${item} on a clipboard. Peel back a sticky note to uncover the extra “${bonus}”.`,
+          bonus,
+        ],
+        [
+          `What do you get for ${deal}?`,
+          `Film from overhead. Set down a tool for each included step in quick cuts, ending on a ${deal} card.`,
+          deal,
+        ],
+        [
+          `Here’s how ${brand} gets started.`,
+          `Place the camera inside the tool case. Open the lid toward daylight and have the technician reach straight in.`,
+          brand,
+        ],
+        [
+          `Need ${item} ${time}?`,
+          `Circle “${time}” on a calendar. Match-cut the circle to a close-up of the first step on site.`,
+          time,
+        ],
+      ];
   const bodies = [
     [
-      `For ${who} who want ${dream}, ${brand} offers ${item} for ${deal} ${time}. You also get ${bonus}, with ${risk}.`,
+      `For ${who} who want ${dream}, here’s the ${brand} offer ${time}: ${item} for ${deal}. You also get ${bonus}, with ${risk}.`,
       shots[4],
       dream,
     ],
     [
-      `If ${pain} sounds familiar, ${p ? "try" : "schedule"} ${item} with ${brand}. Get closer to ${dream} with ${bonus}. It’s ${deal} ${time}, with ${risk}.`,
+      `If ${pain} sounds familiar, take a look at our ${item}. At ${brand}, we include ${bonus} for ${deal} ${time}. You also get ${risk}.`,
       shots[3],
       bonus,
     ],
@@ -149,9 +244,9 @@ export function script(o: Offer) {
     `Ready? ${action}.`,
     `${action} ${time}.`,
     `Want ${dream}? ${action}.`,
-    `Get ${item} for ${deal}. ${action}.`,
+    `Get our ${item} for ${deal}. ${action}.`,
     `Remember, you get ${bonus}. ${action}.`,
-    `${who}, ${action}.`,
+    `Sound like you? ${action}.`,
     `With ${risk}, why wait? ${action}.`,
     `${p ? "Try" : "Choose"} ${brand}. ${action}.`,
     `Let’s get started. ${action}.`,
@@ -170,9 +265,12 @@ export function script(o: Offer) {
       ]),
     ].map((rows, g) =>
       rows.map(([line, camera, text], i) => ({
-        line,
-        camera,
-        text,
+        hook: g === 0,
+        angle: g === 0 ? angles[i][0] : "",
+        framing: g === 0 ? angles[i][p ? 1 : 2] : "",
+        line: o.edits?.[["spoken", "body", "cta"][g] + i] || line,
+        camera: g === 0 ? o.edits?.["visual" + i] || camera : camera,
+        text: g === 0 ? o.edits?.["overlay" + i] || text : text,
         label: ["Hook", "Body", "CTA"][g] + " " + (i + 1),
         timing: ["5 sec", "", "Hold 2 sec after"][g],
       })),
@@ -180,3 +278,45 @@ export function script(o: Offer) {
   };
 }
 export type Sheet = ReturnType<typeof script>;
+
+export const angles = [
+  ["Problem", "Close-up", "Close-up", 1, 0],
+  ["Audience", "First person", "First person", 0, 6],
+  ["Price reveal", "Tilt up", "Reveal", 2, 2],
+  ["Outcome", "Reverse shot", "Locked frame", 0, 3],
+  ["Process", "Macro", "Time-lapse", 2, 4],
+  ["Proof", "Split screen", "Side by side", 1, 1],
+  ["Bonus", "Tabletop", "Overhead", 2, 5],
+  ["Value", "Overhead", "Overhead", 2, 7],
+  ["Brand", "Pull back", "Inside the case", 0, 8],
+  ["Timing", "Match cut", "Match cut", 1, 9],
+] as const;
+export function suggestedMix(index: number) {
+  const [, , , body, cta] = angles[index];
+  return [index, body, cta];
+}
+export const parts = [
+  "Visual hook",
+  "Spoken hook",
+  "On-screen text",
+  "Body",
+  "CTA",
+] as const;
+export type Review = {
+  id: number;
+  offer_id: number;
+  angle: number;
+  part: number;
+  author: string;
+  message: string;
+  resolved: number;
+  version: number;
+};
+export function partKey(i: number, part: number) {
+  const [, body, cta] = suggestedMix(i);
+  return part === 3
+    ? "body" + body
+    : part === 4
+      ? "cta" + cta
+      : ["visual", "spoken", "overlay"][part] + i;
+}
