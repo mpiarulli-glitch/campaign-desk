@@ -74,9 +74,9 @@ export default function Studio({ initial }: { initial: Saved[] }) {
   return (
     <div className={s.root}>
       <main className={s.wrap}>
-        <Link href="/admin/production">← Video Production Hub</Link>
+        <Link href="/admin/video">← Video Production Hub</Link>
         <div className={s.row}>
-          <h1>Shoot sheets</h1>
+          <h1>Script Creator</h1>
           <button
             className={s.gold}
             disabled={busy}

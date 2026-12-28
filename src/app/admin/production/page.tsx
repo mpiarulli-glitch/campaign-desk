@@ -1649,14 +1649,14 @@ export default function ProductionPage() {
         <div className="page-hero pcon-hero">
           <div>
             <p className="eyebrow">Video department</p>
-            <h1 className="h1">Video Production Hub</h1>
+            <h1 className="h1">Productions</h1>
             <p className="muted" style={{ margin: "8px 0 0", lineHeight: 1.6 }}>
               Book shoots, see which clients need one, and confirm the dates
               clients pick.
             </p>
           </div>
           <div className="pd-head-actions">
-            <Link className="btn btn-ghost" href="/admin/production/scripts">Shoot sheets</Link>
+            <Link className="btn btn-ghost" href="/admin/video">Video Production Hub</Link>
             {isAdmin ? (
               <button className="btn btn-ghost" onClick={() => { closePanels(); setPanel({ kind: "settings" }); }}>
                 Settings
