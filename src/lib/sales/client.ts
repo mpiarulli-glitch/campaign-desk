@@ -9,9 +9,9 @@ import {
   type Pipeline,
 } from "./model";
 const BASE = "https://services.leadconnectorhq.com";
-class IncompleteExport extends Error {
-  constructor(expected: number, received: number) {
-    super(`Call export was incomplete. GHL reported ${expected} calls in a batch and returned ${received} unique records. Refresh to retry.`);
+export class IncompleteExport extends Error {
+  constructor(readonly records: Call[], readonly gaps: { start: string; end: string }[]) {
+    super("Call export was incomplete. GHL returned fewer unique records than expected.");
   }
 }
 
@@ -247,6 +247,7 @@ export class SalesGhlClient {
     // Freeze the upper bound across all retries. Adjacent queries share
     // their boundary, so an inclusive endpoint can return the same ID twice.
     const end = new Date().toISOString();
+    const gaps: IncompleteExport["gaps"] = [];
     let splits = 0;
     const deadline = Date.now() + 30000;
     const read = async (start: string, stop: string): Promise<Call[]> => {
@@ -255,17 +256,15 @@ export class SalesGhlClient {
       } catch (error) {
         const a = Date.parse(start),
           b = Date.parse(stop);
-        if (
-          !(error instanceof IncompleteExport) ||
-          !(b - a > 3600000) ||
-          splits >= 31 ||
-          Date.now() >= deadline
-        )
-          throw error;
+        if (!(error instanceof IncompleteExport)) throw error;
+        if (!(b - a > 3600000) || splits >= 31 || Date.now() >= deadline) {
+          gaps.push(...error.gaps);
+          return error.records;
+        }
         splits++;
         const middle = new Date(Math.floor((a + b) / 2)).toISOString();
         const left = await read(start, middle);
-        if (Date.now() >= deadline) throw error;
+
         const right = await read(middle, stop);
         const merged = new Map(left.map((call) => [call.id, call]));
         for (const call of right) merged.set(call.id, call);
@@ -287,6 +286,7 @@ export class SalesGhlClient {
     const unique = new Map<string, Call>();
     for (const batch of batches)
       for (const call of batch) unique.set(call.id, call);
+    if (gaps.length) throw new IncompleteExport([...unique.values()], gaps);
     return [...unique.values()];
   }
 
@@ -327,7 +327,7 @@ export class SalesGhlClient {
         out.set(call.id, call);
       }
       if (!r.nextCursor) {
-        if (out.size !== expectedTotal) throw new IncompleteExport(expectedTotal, out.size);
+        if (out.size !== expectedTotal) throw new IncompleteExport([...out.values()], [{start: since, end: endDate}]);
         return [...out.values()];
       }
       if (seenCursors.has(r.nextCursor))

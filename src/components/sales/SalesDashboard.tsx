@@ -441,19 +441,26 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
     a.click();
     URL.revokeObjectURL(url);
   }
+  const observed = mapped && rows.length ? data?.observedCalls : undefined;
+  const callValue = (key: "dials" | "answers") => {
+    if (!observed) return num(current[key]);
+    const count = rows.reduce((sum, row) => sum + observed.byRep[row.rep.slug][key], 0);
+    if (observed.incomplete && !count) return "—";
+    return (observed.incomplete ? "≥ " : "") + num(count);
+  };
   const cards = [
     {
       label: "Outbound dials",
-      value: num(current.dials),
+      value: callValue("dials"),
       detail: "Outbound calling activity",
-      ok: available?.calls && mapped,
+      ok: (available?.calls || !!observed) && mapped,
       key: "dials" as const,
     },
     {
       label: "Answered calls",
-      value: num(current.answers),
-      detail: `${rate(current.answers, current.dials)} answer rate`,
-      ok: available?.calls && mapped,
+      value: callValue("answers"),
+      detail: observed ? "Answered outbound calls" : `${rate(current.answers, current.dials)} answer rate`,
+      ok: (available?.calls || !!observed) && mapped,
       key: "answers" as const,
     },
     {
@@ -657,7 +664,16 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
           The next sync will retry automatically.
         </div>
       )}
+      {observed && (
+        <div className="sales-error" role="status">
+          {observed.incomplete
+            ? "GHL returned an incomplete call history. ≥ shows the minimum confirmed count. A dash means no calls could be confirmed."
+            : "Call counts for this period are complete. GHL returned incomplete data outside this period."}
+          {" "}Call comparisons and detailed reporting will resume after a complete sync.
+        </div>
+      )}
       {data?.errors
+        .filter(e => !observed || e.source !== "calls")
         .filter(
           (e, i, all) => all.findIndex((x) => x.message === e.message) === i,
         )
@@ -707,7 +723,9 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
                 </div>
                 <strong>{c.ok ? c.value : "—"}</strong>
                 <p>{c.ok ? c.detail : "Data unavailable"}</p>
-                {c.ok && c.key !== "openValue" ? (
+                {observed && (c.key === "dials" || c.key === "answers") ? (
+                  <span className="sales-muted">{observed.incomplete ? "Partial data" : "Comparison unavailable"}</span>
+                ) : c.ok && c.key !== "openValue" ? (
                   <Delta
                     current={
                       c.key === "booked"

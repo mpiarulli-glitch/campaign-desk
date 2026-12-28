@@ -8,7 +8,7 @@ import {
 } from "./agreements";
 import { buildRepFunnel } from "./funnel";
 import { salesPipelines, salesOpenDeals } from "./pipelines";
-import { SalesGhlClient } from "./client";
+import { IncompleteExport, SalesGhlClient } from "./client";
 import {
   ROSTER,
   CONTRACT_LENGTH_FIELD_NAME,
@@ -224,6 +224,19 @@ export function metrics(
     agreementSignRate: agreements.signRate,
   };
 }
+// Only the two headline cards may show observed counts. Keep incomplete
+// exports out of the verified cache, rep metrics, deltas and downloads.
+export function observedCallCounts(error: IncompleteExport, range: DateRange, reps: Rep[]) {
+  const incomplete = error.gaps.some(g => Date.parse(g.start) < Date.parse(range.end) &&
+    Date.parse(g.end) >= Date.parse(range.start));
+  const byRep = Object.fromEntries(reps.map(rep => {
+    const records = error.records.filter(c => c.direction === "outbound" &&
+      inRange(c.dateAdded, range.start, range.end) && repForCall(c, [rep]));
+    return [rep.slug, {dials: records.length, answers: records.filter(answered).length}];
+  }));
+  return { incomplete, byRep };
+}
+
 export async function salesDashboard(
   range: DateRange,
   force = false,
@@ -281,6 +294,7 @@ async function load(range: DateRange): Promise<SalesData> {
   const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
   let documents: AgreementDocument[] | null = null;
   let documentsScopeMissing = false;
+  let observedCalls: SalesData["observedCalls"];
   const [deals, pipelines, callResult, appointments, strategyAppointments] =
     await Promise.all([
       source("opportunities", () => client.opportunities(), []),
@@ -291,7 +305,10 @@ async function load(range: DateRange): Promise<SalesData> {
           callsWithFallback(
             JSON.stringify([range, since, reps.map((r) => [r.slug, r.userId])]),
             () => client.calls(since),
-          ),
+          ).catch(error => {
+            if (error instanceof IncompleteExport) observedCalls = observedCallCounts(error, range, reps);
+            throw error;
+          }),
         { calls: [] as Call[], staleCallsAt: undefined },
       ),
       source(
@@ -550,6 +567,7 @@ async function load(range: DateRange): Promise<SalesData> {
     }),
     syncedAt: new Date().toISOString(),
     staleCallsAt,
+    observedCalls,
     range,
     rows: reps.map((rep) => ({
       rep,

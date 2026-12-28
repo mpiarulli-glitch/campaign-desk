@@ -401,3 +401,27 @@ test("long call reports start with bounded adjacent batches", async (t) => {
   assert.equal(ranges[0][0], since);
   for (let i = 1; i < ranges.length; i++) assert.equal(ranges[i][0], ranges[i-1][1]);
 });
+
+test("a short batch exposes only observed counts scoped to rep and date", async t => {
+  const { IncompleteExport } = await import("../src/lib/sales/client");
+  const { observedCallCounts } = await import("../src/lib/sales/service");
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const now = new Date();
+  const range = dateRange("Today", null, null, now);
+  const row = {id:"1", dateAdded:now.toISOString(), direction:"outbound", userId:rep.userId!, status:"completed"};
+  globalThis.fetch = async () => Response.json({total: 6, messages:[
+    row,row,{...row,id:"2",direction:"inbound"},{...row,id:"3",userId:"another"},
+    {...row,id:"4",dateAdded:range.previousStart},
+  ]});
+  const client = new SalesGhlClient("test");
+  await assert.rejects(client.calls(new Date(+now-60000).toISOString()), err => {
+    assert.ok(err instanceof IncompleteExport);
+    const result = observedCallCounts(err,range,[rep]);
+    assert.equal(result.incomplete,true);
+    assert.deepEqual(result.byRep[rep.slug],{dials:1,answers:1});
+    const prior = new IncompleteExport(err.records,[{start:range.previousStart,end:new Date(Date.parse(range.start)-1).toISOString()}]);
+    assert.equal(observedCallCounts(prior,range,[rep]).incomplete,false);
+    return true;
+  });
+});
