@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState, useRef } from "react";
 import {
   blank,
+  bodyTiming,
   examples,
   fields,
   script,
@@ -43,6 +44,7 @@ export default function Studio({
   const [hook, body, cta] = suggestedMix(index).map(
     (n, i) => sheet.groups[i][n],
   );
+  const pace = bodyTiming(body.line);
   const link = active ? "/shoot/" + active.token + "?angle=" + (index + 1) : "";
   const matches = list.filter(({ offer: o }) =>
     (o.client + " " + o.item)
@@ -420,8 +422,14 @@ export default function Studio({
                 <span>On screen</span> <strong>{hook.text}</strong>
               </div>
               <details open>
-                <summary>Suggested body & CTA</summary>
+                <summary>
+                  {body.label} · {pace.label}
+                  {pace.advice}
+                </summary>
+                <span>Body target 15–20 sec · {pace.words} words</span>
                 <p>{body.line}</p>
+                <span>CTA · separate take</span>
+                <br />
                 <strong>{cta.line}</strong>
               </details>
             </div>
@@ -458,6 +466,12 @@ export default function Studio({
           return (
             <label key={key}>
               {i === 3 ? body.label : i === 4 ? cta.label : label}
+              {i === 3 && (
+                <span aria-live="polite">
+                  {pace.words} words · {pace.label} at 150 wpm · Target 15–20
+                  sec{pace.advice}
+                </span>
+              )}
               <textarea
                 rows={i === 3 ? 4 : 2}
                 maxLength={900}

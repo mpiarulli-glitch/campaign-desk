@@ -86,6 +86,22 @@ export const examples: Offer[] = [
     notes: "",
   },
 ];
+// Estimate just the spoken body at 150 words per minute.
+export function bodyTiming(line: string) {
+  const words = line.trim().split(/\s+/).filter(Boolean).length;
+  const seconds = (words * 60) / 150;
+  const advice = seconds < 15 ? " · Expand" : seconds > 20 ? " · Trim" : "";
+  return {
+    words,
+    seconds,
+    advice,
+    label: "~" + Number(seconds.toFixed(1)) + " sec",
+  };
+}
+function fitBody(...options: string[]) {
+  const distance = (line: string) => Math.abs(bodyTiming(line).seconds - 17.5);
+  return options.sort((a, b) => distance(a) - distance(b))[0];
+}
 export function script(o: Offer) {
   const v = (k: keyof typeof fields) => o[k] || "[" + fields[k] + "]";
   const p = o.kind === "Product",
@@ -224,17 +240,29 @@ export function script(o: Offer) {
       ];
   const bodies = [
     [
-      `For ${who} who want ${dream}, here’s the ${brand} offer ${time}: ${item} for ${deal}. You also get ${bonus}, with ${risk}.`,
+      fitBody(
+        `If you’re looking for ${dream}, here’s a quick look at what we put together for ${who}. At ${brand}, our ${item} comes with ${bonus}. The price is ${deal} ${time}, and you also get ${risk}.`,
+        `Want ${dream}? At ${brand}, we’ve put together an offer for ${who}. Get our ${item} for ${deal} ${time}. That price includes ${bonus}, and you also get ${risk}.`,
+        `For ${who} who want ${dream}, ${brand} is offering ${item} for ${deal} ${time}. That includes ${bonus} and ${risk}.`,
+      ),
       shots[4],
       dream,
     ],
     [
-      `If ${pain} sounds familiar, take a look at our ${item}. At ${brand}, we include ${bonus} for ${deal} ${time}. You also get ${risk}.`,
+      fitBody(
+        `If you’ve been dealing with ${pain}, you know how frustrating that can be. That’s why we put together this offer at ${brand}. You get our ${item} for ${deal} ${time}. That price also includes ${bonus}, plus ${risk}.`,
+        `Tired of dealing with ${pain}? Here’s how we can help. At ${brand}, you can get our ${item} for ${deal} ${time}. We’ve also included ${bonus}, and you get ${risk}.`,
+        `If ${pain} sounds familiar, try our ${item} at ${brand}. For ${deal} ${time}, you also get ${bonus} and ${risk}.`,
+      ),
       shots[3],
       bonus,
     ],
     [
-      `Here’s what’s included at ${brand}. ${item}, plus ${bonus}, for ${deal} ${time}. Our goal is ${dream}. And you get ${risk}.`,
+      fitBody(
+        `Let me walk you through exactly what you’re getting for ${deal} at ${brand} ${time}. First, there’s our ${item}. We’re also including ${bonus} in that price. And here’s one more thing to know before you ${p ? "order" : "book"}. You get ${risk}.`,
+        `Here’s what ${deal} gets you at ${brand} ${time}. You start with our ${item}, and we include ${bonus} in that price. One more thing to know before you ${p ? "order" : "book"}. You get ${risk}.`,
+        `At ${brand}, you get our ${item} plus ${bonus} for ${deal} ${time}. Before you ${p ? "order" : "book"}, remember that you also get ${risk}.`,
+      ),
       shots[5],
       risk,
     ],
@@ -272,7 +300,12 @@ export function script(o: Offer) {
         camera: g === 0 ? o.edits?.["visual" + i] || camera : camera,
         text: g === 0 ? o.edits?.["overlay" + i] || text : text,
         label: ["Hook", "Body", "CTA"][g] + " " + (i + 1),
-        timing: ["5 sec", "", "Hold 2 sec after"][g],
+        timing:
+          g === 1
+            ? bodyTiming(o.edits?.["body" + i] || line).label
+            : g === 0
+              ? "5 sec"
+              : "Hold 2 sec after",
       })),
     ),
   };

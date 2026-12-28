@@ -104,3 +104,24 @@ test("review notes stay internal across script edits and can be resolved", async
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("body duration excludes the hook, CTA and hold and follows custom edits", async () => {
+  const { bodyTiming } = await import("../src/lib/video-script");
+  for (const offer of [...examples, blank]) {
+    const [hooks, bodies, ctas] = script(offer).groups;
+    for (const row of bodies) {
+      const { seconds, label } = bodyTiming(row.line);
+      assert.ok(seconds >= 15 && seconds <= 20, row.line);
+      assert.equal(row.timing, label);
+    }
+    assert.equal(hooks[0].timing, "5 sec");
+    assert.equal(ctas[0].timing, "Hold 2 sec after");
+  }
+  const edited = script({
+    ...examples[0],
+    edits: { body0: "one two three four five" },
+  });
+  assert.equal(edited.groups[1][0].timing, "~2 sec");
+  assert.match(bodyTiming("short").advice, /Expand/);
+  assert.match(bodyTiming("long ".repeat(51)).advice, /Trim/);
+});
