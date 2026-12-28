@@ -9,6 +9,14 @@ import {
   type Pipeline,
 } from "./model";
 const BASE = "https://services.leadconnectorhq.com";
+class IncompleteExport extends Error {
+  constructor() {
+    super(
+      "Call export was incomplete or changed during sync. Refresh to retry.",
+    );
+  }
+}
+
 export class SalesGhlClient {
   constructor(private token = readSalesApiKey()) {}
   async get<T>(
@@ -238,11 +246,42 @@ export class SalesGhlClient {
     return batches.flat();
   }
   async calls(since: string) {
+    // Freeze the upper bound across all retries. Adjacent queries share
+    // their boundary, so an inclusive endpoint can return the same ID twice.
+    const end = new Date().toISOString();
+    let splits = 0;
+    const deadline = Date.now() + 30000;
+    const read = async (start: string, stop: string): Promise<Call[]> => {
+      try {
+        return await this.callWindow(start, stop);
+      } catch (error) {
+        const a = Date.parse(start),
+          b = Date.parse(stop);
+        if (
+          !(error instanceof IncompleteExport) ||
+          !(b - a > 3600000) ||
+          splits >= 31 ||
+          Date.now() >= deadline
+        )
+          throw error;
+        splits++;
+        const middle = new Date(Math.floor((a + b) / 2)).toISOString();
+        const left = await read(start, middle);
+        if (Date.now() >= deadline) throw error;
+        const right = await read(middle, stop);
+        const merged = new Map(left.map((call) => [call.id, call]));
+        for (const call of right) merged.set(call.id, call);
+        return [...merged.values()];
+      }
+    };
+    return read(since, end);
+  }
+
+  private async callWindow(since: string, endDate: string) {
     // Export every call directly; conversation-by-conversation reads can take minutes
     // and miss records whose conversation search index is not current.
     const out = new Map<string, Call>();
     const seenCursors = new Set<string>();
-    const endDate = new Date().toISOString();
     let cursor = "";
     let expectedTotal: number | undefined;
     for (let page = 0; page < 1000; page++) {
@@ -275,10 +314,7 @@ export class SalesGhlClient {
         out.set(call.id, call);
       }
       if (!r.nextCursor) {
-        if (out.size !== expectedTotal)
-          throw new Error(
-            "Call export was incomplete or changed during sync. Refresh to retry.",
-          );
+        if (out.size !== expectedTotal) throw new IncompleteExport();
         return [...out.values()];
       }
       if (seenCursors.has(r.nextCursor))

@@ -40,6 +40,38 @@ import {
   setWonValue,
   type WonRecord,
 } from "./store";
+// Only completed exports enter this bounded, process-local cache. Recompute
+// rep metrics from the verified rows instead of reusing another rep's totals.
+const verifiedCalls = new Map<string, { at: number; calls: Call[] }>();
+export async function callsWithFallback(
+  key: string,
+  fetchCalls: () => Promise<Call[]>,
+) {
+  const at = Date.now();
+  try {
+    const calls = await fetchCalls();
+    verifiedCalls.delete(key);
+    if (verifiedCalls.size >= 8)
+      verifiedCalls.delete(verifiedCalls.keys().next().value!);
+    verifiedCalls.set(key, { at, calls });
+    return { calls, staleCallsAt: undefined };
+  } catch (error) {
+    const prior = verifiedCalls.get(key);
+    const status = (error as { status?: number })?.status;
+    if (
+      !prior ||
+      Date.now() - prior.at >= 86400000 ||
+      status === 401 ||
+      status === 403
+    )
+      throw error;
+    return {
+      calls: prior.calls,
+      staleCallsAt: new Date(prior.at).toISOString(),
+    };
+  }
+}
+
 const cache = new Map<string, { expires: number; data: SalesData }>();
 const pending = new Map<string, Promise<SalesData>>();
 export function salesConfig() {
@@ -249,11 +281,19 @@ async function load(range: DateRange): Promise<SalesData> {
   const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
   let documents: AgreementDocument[] | null = null;
   let documentsScopeMissing = false;
-  const [deals, pipelines, calls, appointments, strategyAppointments] =
+  const [deals, pipelines, callResult, appointments, strategyAppointments] =
     await Promise.all([
       source("opportunities", () => client.opportunities(), []),
       source("pipelines", () => client.pipelines(), []),
-      source("calls", () => client.calls(since), []),
+      source(
+        "calls",
+        () =>
+          callsWithFallback(
+            JSON.stringify([range, since, reps.map((r) => [r.slug, r.userId])]),
+            () => client.calls(since),
+          ),
+        { calls: [] as Call[], staleCallsAt: undefined },
+      ),
       source(
         "appointments",
         async () => {
@@ -306,6 +346,7 @@ async function load(range: DateRange): Promise<SalesData> {
         [],
       ),
     ]);
+  const { calls, staleCallsAt } = callResult;
   try {
     documents = await client.documents(range.previousStart, range.end);
   } catch (e) {
@@ -508,6 +549,7 @@ async function load(range: DateRange): Promise<SalesData> {
       return funnel;
     }),
     syncedAt: new Date().toISOString(),
+    staleCallsAt,
     range,
     rows: reps.map((rep) => ({
       rep,
@@ -573,6 +615,7 @@ async function load(range: DateRange): Promise<SalesData> {
 export function invalidateSalesCache() {
   taskCache = null;
   cache.clear();
+  verifiedCalls.clear();
 }
 
 let taskCache: { tasks: Task[]; syncedAt: string; expires: number } | null =

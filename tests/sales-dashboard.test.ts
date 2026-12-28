@@ -319,3 +319,62 @@ test("incomplete call exports are unavailable instead of silently returning lowe
     globalThis.fetch = original;
   }
 });
+test("incomplete call exports retry smaller windows and count a boundary call once", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  const ranges: string[][] = [];
+  const since = new Date(Date.now() - 86400000).toISOString();
+  globalThis.fetch = async (input) => {
+    const params = new URL(String(input)).searchParams;
+    ranges.push([params.get("startDate")!, params.get("endDate")!]);
+    const ids = [["partial"], ["early", "boundary"], ["boundary", "late"]][
+      ranges.length - 1
+    ];
+    return Response.json({
+      total: 2,
+      messages: ids.map((id) => ({
+        id,
+        dateAdded: since,
+        direction: "outbound",
+      })),
+    });
+  };
+  const result = await new SalesGhlClient("test").calls(since);
+  assert.deepEqual(
+    result.map((r) => r.id),
+    ["early", "boundary", "late"],
+  );
+  assert.equal(ranges[0][0], ranges[1][0]);
+  assert.equal(ranges[1][1], ranges[2][0]);
+  assert.equal(ranges[2][1], ranges[0][1]);
+});
+
+test("only complete matching call exports are reused and recovery clears the warning", async (t) => {
+  const { callsWithFallback, invalidateSalesCache } =
+    await import("../src/lib/sales/service");
+  t.after(invalidateSalesCache);
+  const fail = async () => {
+    throw new Error("incomplete");
+  };
+  const calls: Call[] = [
+    { id: "a", dateAdded: new Date().toISOString(), direction: "outbound" },
+  ];
+  await callsWithFallback("this-month", async () => calls);
+  await assert.rejects(callsWithFallback("other-range", fail));
+  const stale = await callsWithFallback("this-month", fail);
+  assert.ok(stale.staleCallsAt);
+  assert.deepEqual(stale.calls, calls);
+  await assert.rejects(
+    callsWithFallback("this-month", async () => {
+      throw Object.assign(new Error("unauthorized"), { status: 401 });
+    }),
+  );
+  assert.deepEqual(await callsWithFallback("this-month", async () => []), {
+    calls: [],
+    staleCallsAt: undefined,
+  });
+  invalidateSalesCache();
+  await assert.rejects(callsWithFallback("this-month", fail));
+});

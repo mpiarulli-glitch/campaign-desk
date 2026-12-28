@@ -269,6 +269,7 @@ export type Pipeline = {
 };
 export type SalesData = {
   syncedAt: string;
+  staleCallsAt?: string;
   range: DateRange;
   rows: SalesRow[];
   pipelines: Pipeline[];

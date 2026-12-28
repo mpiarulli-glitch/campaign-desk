@@ -637,7 +637,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
             {loading
               ? "Syncing live sources…"
               : data
-                ? `${data.errors.length ? "Last sync attempt" : "Last synced"} ${date(data.syncedAt)} PT · Auto-syncs every 5m`
+                ? `${data.errors.length || data.staleCallsAt ? "Last sync attempt" : "Last synced"} ${date(data.syncedAt)} PT · Auto-syncs every 5m`
                 : "Not synced"}
           </span>
           <button disabled={loading} onClick={() => setRetry((n) => n + 1)}>
@@ -649,6 +649,12 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
         <div className="sales-error" role="alert">
           {error}{" "}
           <button onClick={() => setRetry((n) => n + 1)}>Try again</button>
+        </div>
+      )}
+      {data?.staleCallsAt && (
+        <div className="sales-error" role="status">
+          <strong>Call data delayed.</strong> Showing verified calls through {date(data.staleCallsAt)} PT.
+          The next sync will retry automatically.
         </div>
       )}
       {data?.errors
