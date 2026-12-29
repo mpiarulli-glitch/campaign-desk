@@ -4,19 +4,20 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ReviewQueueItem } from "@/lib/review-queue";
 export function ReviewInbox({
+  compact = false,
   currentId,
   revision,
   beforeNavigate,
   disabled = false,
 }: {
+  compact?: boolean;
   currentId?: string;
   revision?: string;
   beforeNavigate?: () => Promise<boolean>;
   disabled?: boolean;
 }) {
   const router = useRouter();
-  const [team, setTeam] = useState(false);
-  const [queue, setItems] = useState<ReviewQueueItem[]>([]);
+  const [items, setItems] = useState<ReviewQueueItem[]>([]);
   const [loaded, setLoaded] = useState(false),
     [allowed, setAllowed] = useState(true),
     [error, setError] = useState("");
@@ -83,10 +84,6 @@ export function ReviewInbox({
     router.push(href);
     setBusy(false);
   };
-  const mine = queue.filter(
-    (row) => row.assignedToMe && row.category === "review",
-  );
-  const items = team ? queue : mine;
   if (currentId) {
     const reviews = items.filter((row) => row.category === "review");
     const current = reviews.findIndex((row) => row.id === currentId);
@@ -120,30 +117,23 @@ export function ReviewInbox({
       </div>
     );
   }
-  const shown = !team
-    ? mine
-    : items.filter(
-        (row) =>
-          filter === "all" ||
-          (filter === "overdue" ? row.overdue : row.category === filter),
-      );
+  const shown = items.filter(
+    (row) =>
+      filter === "all" ||
+      (filter === "overdue" ? row.overdue : row.category === filter),
+  );
   return (
     <section
       className="review-inbox card card-pad"
       aria-label="Your review inbox"
     >
       <header>
-        <div
-          className="review-inbox-filters"
-          role="group"
-          aria-label="Review scope"
-        >
-          <button aria-pressed={!team} onClick={() => setTeam(false)}>
-            Assigned to me {loaded && mine.length}
-          </button>
-          <button aria-pressed={team} onClick={() => setTeam(true)}>
-            Team
-          </button>
+        <div>
+          <p className="eyebrow">Your next actions</p>
+          <h2 className="h2">Review inbox</h2>
+          <p className="muted">
+            Reviews and revisions you can access, with overdue work first.
+          </p>
         </div>
         <button
           type="button"
@@ -153,48 +143,44 @@ export function ReviewInbox({
           Refresh
         </button>
       </header>
-      {team && (
-        <div
-          className="review-inbox-filters"
-          role="group"
-          aria-label="Filter review inbox"
-        >
-          {[
-            ["all", "All"],
-            ["review", "Needs review"],
-            ["revision", "Revisions"],
-            ["overdue", "Overdue"],
-          ].map(([key, label]) => (
-            <button
-              type="button"
-              key={key}
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
-            >
-              {label}{" "}
-              <strong>
-                {
-                  items.filter(
-                    (row) =>
-                      key === "all" ||
-                      (key === "overdue" ? row.overdue : row.category === key),
-                  ).length
-                }
-              </strong>
-            </button>
-          ))}
-        </div>
-      )}
+      <div
+        className="review-inbox-filters"
+        role="group"
+        aria-label="Filter review inbox"
+      >
+        {[
+          ["all", "All"],
+          ["review", "Needs review"],
+          ["revision", "Revisions"],
+          ["overdue", "Overdue"],
+        ].map(([key, label]) => (
+          <button
+            type="button"
+            key={key}
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+          >
+            {label}{" "}
+            <strong>
+              {
+                items.filter(
+                  (row) =>
+                    key === "all" ||
+                    (key === "overdue" ? row.overdue : row.category === key),
+                ).length
+              }
+            </strong>
+          </button>
+        ))}
+      </div>
       {error && <p role="alert">{error}</p>}
       {!loaded ? (
         <p role="status">Loading your reviews…</p>
       ) : !shown.length ? (
-        <p className="muted">
-          {team ? "No reviews in this view." : "No reviews assigned to you."}
-        </p>
+        <p className="muted">No reviews in this view.</p>
       ) : (
         <ul>
-          {shown.map((row) => (
+          {shown.slice(0, compact ? 5 : undefined).map((row) => (
             <li key={row.id}>
               <Link href={row.href}>
                 <div>
@@ -220,6 +206,9 @@ export function ReviewInbox({
             </li>
           ))}
         </ul>
+      )}
+      {compact && (
+        <Link href="/admin/reviews">Open the full review inbox →</Link>
       )}
     </section>
   );

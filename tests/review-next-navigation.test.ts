@@ -39,7 +39,6 @@ test("Next review waits for draft protection, skips revision work, and refuses n
   const row = (id: string, category: string) => ({
     id,
     title: id,
-    assignedToMe: id !== "someone-else",
     client: id,
     category,
     href: `/review/${id}`,
@@ -53,7 +52,6 @@ test("Next review waits for draft protection, skips revision work, and refuses n
       items: [
         row("current", "review"),
         row("revision-only", "revision"),
-        row("someone-else", "review"),
         row("next-assigned", "review"),
       ],
     });

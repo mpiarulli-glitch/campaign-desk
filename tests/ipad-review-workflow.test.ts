@@ -140,7 +140,6 @@ test("review queue excludes other accounts and approved work and orders actual o
     overdue = make(mine, "needs_revisions_internal", "2026-12-01");
   make(other, "internal_review", "2026-12-01");
   make(mine, "approved", "2026-12-01");
-  db.prepare("UPDATE campaigns SET internal_review_assignee = 'Kristine Turner' WHERE id IN (?, ?)").run(review.id, overdue.id);
   const items = reviewQueue(
     { role: "forecast", person: "kristine_turner" },
     null,
@@ -150,8 +149,6 @@ test("review queue excludes other accounts and approved work and orders actual o
     items.map((row) => row.id),
     [overdue.id, review.id],
   );
-  assert.deepEqual(items.filter(i => i.assignedToMe).map(i => i.id), [review.id]);
-  assert.equal(reviewQueue({role:"admin",person:null},null).some(i => i.assignedToMe),false);
   assert.equal(items[0].overdue, true);
   assert.equal(items[1].overdue, false);
   assert.equal(items[0].category, "revision");
