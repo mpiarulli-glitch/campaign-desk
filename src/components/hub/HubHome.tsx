@@ -102,9 +102,7 @@ function usePacificClock(): string {
       setLabel(
         new Intl.DateTimeFormat("en-US", {
           timeZone: "America/Los_Angeles",
-          weekday: "short",
-          hour: "numeric",
-          minute: "2-digit",
+          weekday: "long", month: "long", day: "numeric",
         }).format(new Date())
       );
     };
@@ -208,6 +206,8 @@ export function HubHome({
 }) {
   const router = useRouter();
   const clock = usePacificClock();
+  const [editingLinks,setEditingLinks]=useState(false);
+  const [showFilters,setShowFilters]=useState(false);
   const [command, setCommand] = useState("");
   const [reply, setReply] = useState("");
   const [running, setRunning] = useState(false);
@@ -816,65 +816,51 @@ export function HubHome({
 
   return (
     <div className="deck hub-home">
-      <header className="hub-head">
-        <div className="hub-head-copy">
-          <p className="deck-kicker">
-            <span className="deck-live" aria-hidden />
-            Marketing Empire
-            {clock ? <span className="deck-clock">{clock} PT</span> : null}
-          </p>
-          <div className="hub-head-row">
-            <h1>Today</h1>
-            <p className="hub-hours">
-              <b>{coreRead}</b>
-              <span>hours this week</span>
-            </p>
-          </div>
-          {plan ? <>
-          <p className="hub-brief">{formatTrackedHours(todayHours)}h tracked today · {agenda.filter(t=>t.meeting).length} meetings · {agenda.filter(t=>!t.meeting).length} tasks</p>
-          {agenda.length>0 && <details open={agenda.length<=4}><summary style={{cursor:"pointer"}}>My schedule</summary>
-          {agenda.map((t,i)=><p key={i} style={{margin:"6px 0"}}><strong>{t.time||"Anytime"}</strong> · {t.meeting?"Meeting":"Task"} · {t.name}</p>)}</details>}
-          </> : <p className="hub-brief">{hoursRead.status==="loading"?"Loading schedule…":"Schedule unavailable"}</p>}
-        </div>
-        <div className="hub-head-tools">
-          <form className="deck-command" onSubmit={(e) => void runCommand(e)}>
-            <label htmlFor="deck-command">Open</label>
-            <div className="deck-command-row">
-              <input
-                id="deck-command"
-                value={command}
-                onChange={(e) => setCommand(e.target.value)}
-                placeholder="Forecast, lifecycle, Swing Inn…"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button type="submit" disabled={running || !command.trim()}>
-                {running ? "…" : "Open"}
-              </button>
-            </div>
-          </form>
-          {reply ? <p className="deck-reply" role="status">{reply}</p> : null}
-          <div className="deck-quick">
-            {DECK_TARGETS.filter(t=>shortcuts.includes(t.label)).map((t) => (
-              <button key={t.label} type="button" onClick={() => openTarget(t)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <details><summary style={{cursor:"pointer",marginTop:10}}>Edit shortcuts</summary>
-            {DECK_TARGETS.filter(t=>!["Onboarding","Website Ops"].includes(t.label)).map(t=><label key={t.label} style={{display:"block",padding:5}}>
-              <input type="checkbox" checked={shortcuts.includes(t.label)} onChange={e=>{
-                const next=e.target.checked?[...shortcuts,t.label]:shortcuts.filter(x=>x!==t.label);
-                choose(next);try{localStorage.setItem(prefKey,JSON.stringify(next))}catch{setReply("Changes only apply for this visit.")}
-              }}/> {t.label}</label>)}
-          </details>
+      <header className="day-heading">
+        <div><h1>Today</h1><span>{clock}</span></div>
+        <div className="day-hours">
+          <div><strong>{plan ? formatTrackedHours(todayHours) + "h" : "—"}</strong>Today</div>
+          <div><strong>{coreRead}{hoursRead.status === "ready" && "h"}</strong>This week</div>
         </div>
       </header>
-
-      {isAdmin && !!home?.syncAlerts?.length && <details role="status" style={{margin:"12px 0"}}>
-        <summary style={{cursor:"pointer",color:"var(--danger)"}}>Sync issues · {home.syncAlerts.length}</summary>
-        {home.syncAlerts.map(subject=><p key={subject}>{subject} · Check connection and refresh.</p>)}
-      </details>}
+      <div className="day-layout">
+        <section className="day-panel">
+          <div className="day-line"><h2>Schedule</h2><Link href="/admin/forecast">View Forecast →</Link></div>
+          {!plan ? <p>{hoursRead.status === "loading" ? "Loading schedule…" : "Schedule unavailable"}</p> :
+            !agenda.length ? <p>Nothing scheduled for today.</p> :
+            <div className="day-agenda">{agenda.map((item,i)=>{
+              const [hour,minute]=(item.time||"").split(":");
+              return <div className="day-slot" key={i}>
+                <time>{hour ? (Number(hour)%12||12)+":"+minute+(Number(hour)<12?" AM":" PM") : "Anytime"}</time>
+                <span>{item.name}</span>
+                <small className={item.meeting?"day-meeting":""}>{item.meeting?"Meeting":"Task"}</small>
+              </div>
+            })}</div>}
+        </section>
+        <section className="day-panel">
+          <div className="day-line"><h2>Shortcuts</h2>
+            <button type="button" aria-label="Edit shortcuts" aria-expanded={editingLinks} onClick={()=>setEditingLinks(!editingLinks)}>{editingLinks?"Done":"Edit"}</button>
+          </div>
+          {editingLinks ? <div className="day-options">
+            {DECK_TARGETS.filter(t=>!["Onboarding","Website Ops"].includes(t.label)).map(t=><label key={t.label}>
+              <input type="checkbox" checked={shortcuts.includes(t.label)} onChange={e=>{
+                const next=e.target.checked?[...shortcuts,t.label]:shortcuts.filter(x=>x!==t.label);
+                choose(next);
+                try{localStorage.setItem(prefKey,JSON.stringify(next))}catch{setReply("Changes only apply for this visit.")}
+              }}/> {t.label}</label>)}
+          </div> : <>
+            <div className="day-links">
+              {DECK_TARGETS.filter(t=>shortcuts.includes(t.label)).map(t=>
+                <button key={t.label} type="button" onClick={()=>openTarget(t)}>{t.label}<span aria-hidden>›</span></button>)}
+            </div>
+            <form className="day-search" onSubmit={(e)=>void runCommand(e)}>
+              <input value={command} onChange={e=>setCommand(e.target.value)} aria-label="Open a client or page" placeholder="Find a client or page" />
+              <button disabled={running||!command.trim()}>{running?"…":"Open"}</button>
+            </form>
+          </>}
+          {reply && <p role="status">{reply}</p>}
+        </section>
+      </div>
       <section className="hub-launcher" aria-labelledby="hub-todo-launch">
         <div className="hub-launcher-top">
           <div>
@@ -882,6 +868,7 @@ export function HubHome({
             <p>{visible.length} in this view{home?.lastCompleteSync ? " · Last full sync "+new Date(home.lastCompleteSync).toLocaleString():home?.syncedAt?" · Last task update "+new Date(home.syncedAt).toLocaleString():""}</p>
           </div>
           <div className="hub-launcher-actions">
+            <button type="button" className="hub-text" aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}>{showFilters?"Hide filters":filtersActive?"Filters •":"Filters"}</button>
             <button type="button" className="hub-text" onClick={() => void refreshTodos()} disabled={refreshing}>
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
@@ -891,9 +878,13 @@ export function HubHome({
           </div>
         </div>
         {homeError ? <p className="hub-row-note">{homeError}</p> : null}
-        {renderFilters(true)}
+        {showFilters && renderFilters(true)}
       </section>
 
+      {isAdmin && !!home?.syncAlerts?.length && <details className="hub-fold day-sync">
+        <summary>Sync issues ({home.syncAlerts.length})</summary>
+        {home.syncAlerts.map(subject=><p key={subject}>{subject} · Check connection and refresh.</p>)}
+      </details>}
       {isAdmin ? (
         <details className="hub-fold">
           <summary>Assign a Basecamp to-do</summary>
