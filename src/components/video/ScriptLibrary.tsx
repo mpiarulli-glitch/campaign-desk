@@ -19,6 +19,15 @@ import {
 import { Prompter } from "./Takes";
 import s from "./library.module.css";
 
+const instructions = `Format the finished scripts for the Script Library. Return plain text only. Start each ad with Ad 1: Unique title, then Ad 2: Another title, and so on. Give each clip its own line. Repeat labels as needed. Use only these labels:
+Visual hook: What to show
+Hook: Opening words
+Body: Main spoken words
+CTA: Closing words
+B-roll: Extra shot
+Overlay: Words on screen
+Only put words the client says in Hook, Body and CTA. Keep shared clips identical across ads. Leave out unused labels. If operating the Hub, choose the specified client and shoot, paste all ads together, check the preview and save once.`;
+
 function titles(clips: Clip[]) {
   return [...new Set(clips.flatMap((c) => c.ads))];
 }
@@ -61,6 +70,12 @@ export default function ScriptLibrary({
   const [index, pick] = useState(0),
     [editing, edit] = useState(false),
     [value, write] = useState("");
+  const filming = useRef<HTMLDialogElement>(null);
+  const [copyHelp, setCopyHelp] = useState("");
+  const remaining = (active?.clips || [])
+    .filter((c) => c.state !== "Got it" && c.kind !== "Overlay")
+    .sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind));
+  const next = remaining[0];
   const clip = active?.clips[index];
   const list = items.filter((r) =>
     (r.client + " " + r.shoot + " " + titles(r.clips).join(" "))
@@ -77,6 +92,7 @@ export default function ScriptLibrary({
   }
   function add() {
     warn("");
+    setCopyHelp("");
     show([]);
     modal.current?.showModal();
   }
@@ -156,7 +172,7 @@ export default function ScriptLibrary({
       <Link href="/admin/video">← Video Production Hub</Link>
       <header>
         <h1>Script Library</h1>
-        <Link href="/admin/video/scripts/previous">Previous creator</Link>
+
         <button className={s.primary} disabled={busy} onClick={add}>
           ＋ Add scripts
         </button>
@@ -192,6 +208,7 @@ export default function ScriptLibrary({
                 : "Your saved shoots will appear here."}
             </p>
           )}
+          <Link href="/admin/video/scripts/previous">Older scripts</Link>
         </aside>
         {!active ? (
           <section className={s.empty}>
@@ -225,10 +242,149 @@ export default function ScriptLibrary({
                 <h2>{active.client}</h2>
               </div>
               <span>
-                {count(active.clips)} of {active.clips.length} captured
+                {
+                  active.clips.filter(
+                    (c) => c.kind !== "Overlay" && c.state === "Got it",
+                  ).length
+                }{" "}
+                filmed
               </span>
             </div>
-            <progress max={active.clips.length} value={count(active.clips)} />
+            <progress
+              aria-label="Filming progress"
+              max={active.clips.filter((c) => c.kind !== "Overlay").length}
+              value={
+                active.clips.filter((c) => c.kind !== "Overlay").length -
+                remaining.length
+              }
+            />
+            <div className={s.row}>
+              {next ? (
+                <button
+                  className={s.primary}
+                  onClick={() => {
+                    warn("");
+                    filming.current?.showModal();
+                  }}
+                >
+                  {remaining.length ===
+                  active.clips.filter((c) => c.kind !== "Overlay").length
+                    ? "Start filming"
+                    : "Keep filming"}
+                </button>
+              ) : (
+                <strong>Filming complete ✓</strong>
+              )}
+              <span>{remaining.length} clips left to film across all ads</span>
+            </div>
+            <dialog
+              ref={filming}
+              onCancel={(e) => {
+                if (busy) e.preventDefault();
+              }}
+            >
+              <header>
+                <h2>{active.client}</h2>
+                <button
+                  disabled={busy}
+                  onClick={() => filming.current?.close()}
+                >
+                  Exit
+                </button>
+              </header>
+              {next ? (
+                <div key={active.clips.indexOf(next)} aria-live="polite">
+                  <small>
+                    {next.kind} · {remaining.length} left{" "}
+                    {next.state === "Retake" && "· Retake"}
+                  </small>
+                  <p>{next.ads.join(" / ")}</p>
+                  <strong>
+                    {spoken(next.kind) ? "Say this" : "Film this"}
+                  </strong>
+                  <div className={s.line}>{next.text}</div>
+                  {openNotes(next) > 0 && (
+                    <p>
+                      Team feedback ·{" "}
+                      {next.notes
+                        .filter((n) => !n.done)
+                        .map((n) => n.message)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  <footer className={s.row}>
+                    {spoken(next.kind) && (
+                      <Prompter takes={[next]} label="Read full screen" />
+                    )}
+                    <button
+                      className={s.primary}
+                      disabled={busy}
+                      onClick={() =>
+                        change({
+                          type: "state",
+                          index: active.clips.indexOf(next),
+                          value: "Got it",
+                        })
+                      }
+                    >
+                      {busy
+                        ? "Saving…"
+                        : remaining.length === 1
+                          ? "Filmed ✓ Finish"
+                          : "Filmed ✓ Next clip"}
+                    </button>
+                  </footer>
+                </div>
+              ) : (
+                <p>All clips filmed! You can close this window.</p>
+              )}
+              {error && <p role="alert">{error}</p>}
+            </dialog>
+            <details>
+              <summary>Client teleprompter and sharing</summary>
+              <div className={s.row}>
+                {url ? (
+                  <>
+                    <Link href={url} target="_blank">
+                      Client view ↗
+                    </Link>
+                    <button
+                      disabled={busy}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(
+                            location.origin + url,
+                          );
+                          notify("Client link copied");
+                        } catch {
+                          notify("Open Client view and copy its address.");
+                        }
+                      }}
+                    >
+                      Copy client link
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        confirm("Disable this client link?") &&
+                        change({ type: "revoke" })
+                      }
+                    >
+                      Disable link
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    disabled={busy}
+                    onClick={() => change({ type: "share" })}
+                  >
+                    Enable client link
+                  </button>
+                )}
+                <span>All spoken takes only · updates on save</span>
+              </div>
+            </details>
+            <h3>Review clips</h3>
             <div className={s.row}>
               <select
                 aria-label="Filter by ad"
@@ -254,47 +410,6 @@ export default function ScriptLibrary({
                 ))}
               </select>
               <Prompter takes={lines} />
-            </div>
-            <div className={s.row}>
-              {url ? (
-                <>
-                  <Link href={url} target="_blank">
-                    Client view ↗
-                  </Link>
-                  <button
-                    disabled={busy}
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(
-                          location.origin + url,
-                        );
-                        notify("Client link copied");
-                      } catch {
-                        notify("Open Client view and copy its address.");
-                      }
-                    }}
-                  >
-                    Copy client link
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() =>
-                      confirm("Disable this client link?") &&
-                      change({ type: "revoke" })
-                    }
-                  >
-                    Disable link
-                  </button>
-                </>
-              ) : (
-                <button
-                  disabled={busy}
-                  onClick={() => change({ type: "share" })}
-                >
-                  Enable client link
-                </button>
-              )}
-              <span>All spoken takes only · updates on save</span>
             </div>
             <p role="status">{error || message}</p>
             {!visible.length && <p>No takes match this filter.</p>}
@@ -363,7 +478,7 @@ export default function ScriptLibrary({
         }}
       >
         <header>
-          <h2>{preview.length ? "Review takes" : "Add scripts"}</h2>
+          <h2>{preview.length ? "Check your clips" : "Add scripts"}</h2>
           <button
             aria-label="Close"
             disabled={busy}
@@ -375,7 +490,7 @@ export default function ScriptLibrary({
         {!preview.length ? (
           <>
             <label>
-              Client
+              1. Pick a client
               <select
                 value={client}
                 onChange={(e) => {
@@ -392,13 +507,13 @@ export default function ScriptLibrary({
               </select>
             </label>
             <label>
-              Shoot
+              2. Pick a shoot
               <select
                 value={booking}
                 disabled={!client}
                 onChange={(e) => setBooking(e.target.value)}
               >
-                <option value="">Name a shoot without booking</option>
+                <option value="">New shoot</option>
                 {bookings
                   .filter((b) => b.client_id === client)
                   .map((b) => (
@@ -418,7 +533,7 @@ export default function ScriptLibrary({
               />
             </label>
             <div className={s.row}>
-              <strong>Finished scripts</strong>
+              <strong>3. Paste all your ads at once</strong>
               <button
                 onClick={() => {
                   if (!raw || confirm("Replace pasted text with the example?"))
@@ -429,10 +544,26 @@ export default function ScriptLibrary({
               </button>
             </div>
             <p>
-              Start each ad with Ad 1: Title. Label each line Hook, Body, CTA,
-              Visual hook, Overlay or B-roll followed by a colon. Repeat as
-              needed.
+              Each labeled line becomes a clip. We group matching clips so you
+              only film them once.
             </p>
+            <details>
+              <summary>Get instructions for your bot</summary>
+              <p style={{ whiteSpace: "pre-line" }}>{instructions}</p>
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(instructions);
+                    setCopyHelp("Copied");
+                  } catch {
+                    setCopyHelp("Select the text above and copy it.");
+                  }
+                }}
+              >
+                Copy instructions
+              </button>{" "}
+              <span role="status">{copyHelp}</span>
+            </details>
             <textarea
               aria-label="Finished scripts"
               rows={10}
@@ -446,14 +577,14 @@ export default function ScriptLibrary({
               className={s.primary}
               onClick={split}
             >
-              Preview takes →
+              Check clips →
             </button>
           </>
         ) : (
           <>
             <p>
               {clients.find((c) => c.id === client)?.name} ·{" "}
-              {titles(preview).length} ads · {preview.length} unique takes ·{" "}
+              {titles(preview).length} ads · {preview.length} clips ·{" "}
               {preview.filter((c) => spoken(c.kind)).length} spoken
             </p>
             <p>
@@ -470,7 +601,7 @@ export default function ScriptLibrary({
             ))}
             <footer className={s.row}>
               <button disabled={busy} onClick={() => show([])}>
-                Back to paste
+                Go back
               </button>
               <button disabled={busy} className={s.primary} onClick={save}>
                 Save scripts

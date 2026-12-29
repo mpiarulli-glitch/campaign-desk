@@ -203,3 +203,14 @@
     min-height: 44px;
   }
 }
+.library summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 12px 0;
+  color: var(--accent-ink);
+}
+.line {
+  font-size: clamp(21px, 3vw, 30px);
+  line-height: 1.4;
+  margin: 12px 0 24px;
+}
