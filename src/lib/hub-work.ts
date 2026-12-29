@@ -1,3 +1,4 @@
+import {clearFailure,recordFailure} from "./failures";
 import { ASSIGNED_CAMPAIGN_ACCOUNT, assignedCampaignIds, assignedClientIds } from "./campaign-account-scope";
 // Home "My work": a local cache of Basecamp to-dos, classified against the
 // contracted email and automation work already on the desk, with read-only
@@ -2024,7 +2025,31 @@ export function persistHubSync(input: { drafts: Draft[]; sweptProjectIds: string
   return { stored: input.drafts.length, removed };
 }
 
-export async function syncHubTodos(input?: {
+async function retryRead<T>(fn:()=>Promise<T>):Promise<T>{
+ try{return await fn()}catch(e){
+   if(!/timed? ?out|network|fetch failed|ECONNRESET|50[0234]/i.test(String(e)))throw e;
+   await new Promise(resolve=>setTimeout(resolve,800));
+   return fn();
+ }
+}
+function syncKey(person:string|null){return "hub-sync:"+ (person||"owner")}
+function syncState(person:string|null){
+ const row=getDb().prepare("SELECT value FROM app_settings WHERE key=?").get(syncKey(person)) as {value:string}|undefined;
+ return row?JSON.parse(row.value) as {success?:string;error?:string}:null;
+}
+export async function syncHubTodos(input?:Parameters<typeof readProjects>[0]){
+ if(input?.clients||input?.loadAssignments||input?.loadProjectTodos)return readProjects(input);
+ const person=input?.person??null;
+ const result=await readProjects(input).catch(()=>({ok:false,stored:0,removed:0,error:"Basecamp refresh failed."}));
+ const subject="Basecamp · "+(person||"owner");
+ const stamp=new Date().toISOString();
+ const state=result.ok?{success:stamp}:{success:syncState(person)?.success,error:result.error};
+ getDb().prepare("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at").run(syncKey(person),JSON.stringify(state),stamp);
+ if(result.ok)clearFailure("sync",subject);
+ else recordFailure({kind:"sync",subject,detail:result.error||"Sync failed",hint:"Refresh Basecamp in the Hub. Check the connection if this continues."});
+ return result;
+}
+async function readProjects(input?: {
   person?: string | null;
   clients?: Array<{ id: string; name: string; projectId: string }>;
   loadAssignments?: (person: string) => Promise<HubSyncAssignment[]>;
@@ -2074,16 +2099,18 @@ export async function syncHubTodos(input?: {
     });
 
   let assignments: HubSyncAssignment[] = [];
-  if (person) assignments = await loadAssignments(person);
+  if (person) assignments = await retryRead(()=>loadAssignments(person));
+  let missed=0;
   const projects: Array<{ projectId: string; todos: HubSyncTodo[] }> = [];
   for (const client of clients) {
     try {
-      const loaded = await loadProjectTodos(client.projectId);
+      const loaded = await retryRead(()=>loadProjectTodos(client.projectId));
       projects.push({
         projectId: client.projectId,
         todos: [...loaded.open, ...loaded.completed],
       });
     } catch {
+      missed++;
       // A failed project is left as it was. An empty error must not wipe it.
     }
   }
@@ -2095,6 +2122,7 @@ export async function syncHubTodos(input?: {
     profiles: assigneeProfiles(),
   });
   const saved = persistHubSync(collected);
+  if(missed)return {ok:false,...saved,error:missed+" Basecamp projects could not refresh. Their saved tasks are still shown."};
   return { ok: true, ...saved };
 }
 
@@ -2167,6 +2195,8 @@ export function readHubHome(viewer: HubViewer, now = new Date()) {
   }
   return {
     syncedAt: latestTodoSyncAt(),
+    lastCompleteSync:syncState(viewer.person)?.success,
+    syncWarning:syncState(viewer.person)?.error,
     lead,
     viewer: viewer.person,
     people: PEOPLE.map((person) => ({ slug: person.slug, label: person.label })),

@@ -48,6 +48,8 @@ type CampaignRow = {
   created_at: string;
   updated_at: string;
   approved_at: string | null;
+  latest_feedback?: string;
+  basecamp_due_on?: string;
   open_comments: number;
   internal_revision_authors?: string;
   email_count?: number;
@@ -453,9 +455,13 @@ function CampaignRowView({
     setRenaming(false);
   }
 
+  const due = c.basecamp_due_on?.slice(0,10);
+  const todayPT = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"}).format(new Date());
+  const daysUntilDue = due ? (Date.parse(due)-Date.parse(todayPT))/86400000 : Infinity;
+  const needsAttention = due && daysUntilDue<=1 && !c.archived_at && !["sent","approved","scheduled","archived"].includes(c.status);
   const notes: string[] = [];
   if (c.presentation === "automation") notes.push("Automation");
-  if (c.open_comments > 0) {
+  if (c.open_comments > 0 && !c.latest_feedback) {
     notes.push(
       `${c.open_comments} open comment${c.open_comments === 1 ? "" : "s"}`
     );
@@ -520,14 +526,20 @@ function CampaignRowView({
         ) : (
           <span className="clist-name" title={c.title}>{c.title}</span>
         )}
+        {c.latest_feedback && <span className="clist-note" style={{overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"}} title={c.latest_feedback}>Feedback · {c.latest_feedback}</span>}
         {notes.length ? <span className="clist-note">{notes.join(" · ")}</span> : null}
       </span>
       <span className="clist-status">
         <StatusBadge status={c.status} approvedChannel={c.approved_channel} />
         <span className={`clist-waiting is-${waitingParty(c.status, c.approved_channel)}`}>
-          {waitingPartyLabel(waitingParty(c.status, c.approved_channel))}
-          {c.open_comments > 0 ? ` · ${c.open_comments} open` : ""}
+          {["internal_review","revisions_made"].includes(c.status)
+            ? c.review_assignee ? "With "+c.review_assignee.replaceAll("_"," ").replace(/\b\w/g,letter=>letter.toUpperCase()) : "Unassigned"
+            : ["needs_changes","needs_revisions_internal"].includes(c.status)
+            ? "Revisions · "+(c.email_owner||"Unassigned")
+            : c.status==="in_review" ? "Waiting on "+(c.client_name||"client") : waitingPartyLabel(waitingParty(c.status, c.approved_channel))}
+
         </span>
+        {needsAttention && <span className="deadline-note" title={due}>{daysUntilDue===0 ? "Due today" : daysUntilDue===1 ? "Due tomorrow" : "Overdue · "+new Date(due+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"})}</span>}
         {queueNote ? <span className="clist-status-note">{queueNote}</span> : null}
       </span>
       <span className="clist-owner">
@@ -614,6 +626,7 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [sort, setSort] = useState<SortState | null>(null);
+  const [moreFilters, setMoreFilters] = useState(false);
   const [waitingFilter, setWaitingFilter] = useState<"all" | WaitingParty>("all");
   const [filter, setFilter] = useState<"active" | "archived">("active");
   const [statusFilter, setStatusFilter] = useState<ListStatusFilter>("all");
@@ -1116,6 +1129,15 @@ export default function AdminPage() {
                 onChange={chooseOwner}
               />
             </label>
+            <button type="button" className="extra-toggle" aria-expanded={moreFilters} onClick={()=>setMoreFilters(!moreFilters)}>
+              {moreFilters?"Fewer filters":"More filters"}{typeFilter!=="all"||datePreset!=="any"||filter==="archived"?" •":""}
+            </button>
+            {filtersOn ? (
+              <button type="button" className="clist-clear" onClick={clearFilters}>
+                Clear
+              </button>
+            ) : null}
+            {moreFilters && <div className="extra-fields">
             <label className="clist-field">
               <span>Type</span>
               <select
@@ -1155,11 +1177,7 @@ export default function AdminPage() {
             >
               Archived
             </button>
-            {filtersOn ? (
-              <button type="button" className="clist-clear" onClick={clearFilters}>
-                Clear
-              </button>
-            ) : null}
+            </div>}
           </div>
           )}
 

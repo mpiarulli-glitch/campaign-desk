@@ -156,7 +156,7 @@ test("approval card content CCs Sylvia with a real mention", async (t) => {
   });
 
   const result = await basecamp.sendApprovalToDeliverables({
-    projectId: "proj-1",
+    projectId: "12345678",
     campaignTitle: "Welcome Series",
     buildContent: (contactMention, ccMention) =>
       clientApprovalMessageHtml(

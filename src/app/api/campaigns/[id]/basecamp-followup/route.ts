@@ -1,3 +1,4 @@
+import {reminder} from "@/lib/pending-reminder";
 import { campaignAccountAllowed } from "@/lib/campaign-account-scope";
 import { NextResponse } from "next/server";
 import { isAdminAuthenticated, reviewUrl, sessionUserSlug } from "@/lib/auth";
@@ -152,4 +153,13 @@ export async function POST(_request: Request, { params }: Params) {
     followupLastAt: updated?.basecamp_followup_last_at ?? null,
     email,
   });
+}
+
+
+export async function PATCH(request:Request,{params}:Params){
+ const {id}=await params;
+ if(!(await isAdminAuthenticated())||!(await campaignAccountAllowed(id))||!(await sessionUserSlug()))return NextResponse.json({error:"Unauthorized"},{status:403});
+ const body=await request.json();
+ if(typeof body.enable!=="boolean"&&body.check!==true)return NextResponse.json({error:"Choose a reminder setting."},{status:400});
+ return NextResponse.json(reminder(id,body.enable));
 }

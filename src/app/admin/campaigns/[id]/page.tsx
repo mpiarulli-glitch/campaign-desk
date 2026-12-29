@@ -64,6 +64,7 @@ function countMonthOptions(createdAt?: string, selected?: string | null): string
   if (selected && /^\d{4}-\d{2}$/.test(selected)) keys.add(selected);
   return [...keys].sort();
 }
+import {Reminder} from "@/components/lifecycle/Reminder";
 import { FollowUpButton } from "@/components/lifecycle/FollowUpButton";
 import { AssetContentFields } from "@/components/AssetContentFields";
 import { GoogleDocImport } from "@/components/GoogleDocImport";
@@ -142,6 +143,7 @@ type Comment = {
 };
 
 type Version = {
+  html_content?: string;
   id: string;
   email_id?: string | null;
   note: string;
@@ -3640,6 +3642,14 @@ export default function AdminCampaignPage() {
                       </span>
                       <span>{formatAppDateTime(v.created_at)}</span>
                     </div>
+                    {v.html_content && (emailForVersion || (!v.email_id && emails.length===1)) && <details>
+                      <summary style={{cursor:"pointer"}}>Compare with current version</summary>
+                      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+                      {[v.html_content, (v.variant==="b"?(emailForVersion||emails[0]).html_content_b:(emailForVersion||emails[0]).html_content)||""].map((html,i)=>
+                        <div key={i} style={{minWidth:0}}><strong>{i?"Current":"Saved"}</strong>
+                        <iframe title={i?"Current version":"Saved version"} sandbox="" referrerPolicy="no-referrer" style={{width:"100%",height:520,background:"white",border:0}} srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: data:;">`+html}/></div>)}
+                      </div>
+                    </details>}
                   </div>
                 );
               })
@@ -4030,6 +4040,7 @@ export default function AdminCampaignPage() {
                         Open card
                       </a>
                     ) : null}
+                    {basecampApproval?.cardUrl && status==="in_review" && <Reminder key={id+basecampApproval.followupCount} id={id}/>}
                     {basecampApproval?.cardUrl ? (
                       <FollowUpButton
                         campaignId={id}

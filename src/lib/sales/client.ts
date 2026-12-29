@@ -52,7 +52,8 @@ export class SalesGhlClient {
     });
     for (let attempt = 0; attempt < 3; attempt++) {
       await slot();
-      const response = await fetch(url, {
+      let response:Response;
+      try {response = await fetch(url, {
         headers: {
           Authorization: `Bearer ${this.token}`,
           Version: version,
@@ -61,6 +62,11 @@ export class SalesGhlClient {
         cache: "no-store",
         signal: AbortSignal.timeout(20000),
       });
+      } catch(error) {
+        if(attempt>=1)throw error;
+        await new Promise(resolve=>setTimeout(resolve,1000));
+        continue;
+      }
       if (response.status === 429) {
         const delay = retryDelay(response.headers.get("retry-after"), attempt);
         nextStart = Math.max(nextStart, performance.now() + delay);

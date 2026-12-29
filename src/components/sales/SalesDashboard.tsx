@@ -197,6 +197,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
         });
         const body = await r.json();
         if (!r.ok) throw new Error(body.error || "Unable to sync sales data.");
+        setError("");
         setData(body);
         lastSyncedAtRef.current = Date.parse(body.syncedAt) || Date.now();
       } catch (e) {
@@ -658,6 +659,9 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
           <button onClick={() => setRetry((n) => n + 1)}>Try again</button>
         </div>
       )}
+      {!!data?.delayedSources?.length && !data.rateLimited && <div className="sales-error" role="status">
+        Delayed · {data.delayedSources.join(", ")}. Showing the last successful sync from {date(data.syncedAt)} PT. Retrying automatically.
+      </div>}
       {data?.staleCallsAt && (
         <div className="sales-error" role="status">
           <strong>Call data delayed.</strong> Showing verified calls through {date(data.staleCallsAt)} PT.

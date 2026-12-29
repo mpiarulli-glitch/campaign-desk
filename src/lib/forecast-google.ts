@@ -309,7 +309,11 @@ export async function pullGoogleMeetings(
   }
 
   const { timeMin, timeMax } = rangeIso(fromYmd, toYmdExclusive);
-  const listed = await listPrimaryEvents(person, timeMin, timeMax);
+  let listed = await listPrimaryEvents(person, timeMin, timeMax);
+  if(!listed.ok && /network|fetch failed|timed? ?out|50[0234]/i.test(listed.error||"")){
+    await new Promise(resolve=>setTimeout(resolve,900));
+    listed=await listPrimaryEvents(person,timeMin,timeMax);
+  }
   if (!listed.ok) {
     return { ok: false, error: listed.error, ...empty };
   }
@@ -469,6 +473,7 @@ export function googleStatusFor(
   email: string | null;
   name: string | null;
   error: string | null;
+  lastSuccess:string|null;
   canConnect: boolean;
 } | null {
   if (!forecastGoogleEnabled(person)) return null;
@@ -478,6 +483,7 @@ export function googleStatusFor(
   return {
     configured,
     connected,
+    lastSuccess:connected ? conn?.last_pulled_at||null:null,
     email: connected ? conn?.google_email || null : null,
     name: connected ? conn?.google_name || null : null,
     error: !configured

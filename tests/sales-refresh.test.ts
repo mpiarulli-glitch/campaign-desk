@@ -99,6 +99,12 @@ test("sales cache serves fresh GHL data after five minutes and coalesces in-flig
     const limited = await salesDashboard(range, true);
     assert.equal(limited.rateLimited, true);
     assert.equal(limited.syncedAt, fresh.syncedAt);
+    p.users = async () => { throw new Error("GHL 503 on /users"); };
+    const delayed = await salesDashboard(range,true);
+    assert.equal(delayed.syncedAt,fresh.syncedAt);
+    assert.deepEqual(delayed.delayedSources,["users"]);
+    p.users = async () => { throw new Error("GHL 403 on /users"); };
+    assert.equal((await salesDashboard(range,true)).delayedSources,undefined);
     p.users = users;
     assert.equal((await salesDashboard(range, true)).rateLimited, undefined);
   } finally {

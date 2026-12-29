@@ -10,9 +10,9 @@ import { OWNER_SLUG } from "@/lib/people";
 import {
   formatTrackedHours,
   trackedHoursFromForecast,
-  trackedHoursSentence,
+
 } from "@/lib/tracked-hours";
-import { currentWeek } from "@/lib/week";
+
 
 type Section = "resources" | "sops" | "training" | "sentiment";
 type Sop = { id: string; title: string; category: string };
@@ -51,6 +51,9 @@ type HubTodo = {
 
 type HomePayload = {
   syncedAt: string | null;
+  lastCompleteSync?:string;
+  syncWarning?:string;
+  syncAlerts?:string[];
   lead?: boolean;
   viewer?: string | null;
   people?: Array<{ slug: string; label: string }>;
@@ -58,18 +61,11 @@ type HomePayload = {
   error?: string;
 };
 
-function greeting(now = new Date()): string {
-  const hour = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Los_Angeles",
-    hour: "2-digit",
-    hourCycle: "h23",
-  })
-    .formatToParts(now)
-    .find((part) => part.type === "hour")?.value;
-  const h = Number(hour || "0");
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-}
-
+type DailyPlan = {
+ tasks?: {task_date:string;kind:string;completed:number;notes:string;client:string;start_time:string}[];
+ syncItems?: {date:string;kind:string;title:string;startTime:string|null;source:string;hours:number}[];
+ loggedByDate?: Record<string,number>; syncTrackedHours?: number;
+};
 type DeckTarget =
   | { label: string; href: string; keys: string[] }
   | { label: string; section: Section; keys: string[] };
@@ -106,9 +102,7 @@ function usePacificClock(): string {
       setLabel(
         new Intl.DateTimeFormat("en-US", {
           timeZone: "America/Los_Angeles",
-          weekday: "short",
-          hour: "numeric",
-          minute: "2-digit",
+          weekday: "long", month: "long", day: "numeric",
         }).format(new Date())
       );
     };
@@ -212,6 +206,8 @@ export function HubHome({
 }) {
   const router = useRouter();
   const clock = usePacificClock();
+  const [editingLinks,setEditingLinks]=useState(false);
+  const [showFilters,setShowFilters]=useState(false);
   const [command, setCommand] = useState("");
   const [reply, setReply] = useState("");
   const [running, setRunning] = useState(false);
@@ -238,7 +234,16 @@ export function HubHome({
   const [commentDraft, setCommentDraft] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowNote, setRowNote] = useState<Record<string, string>>({});
+  const [plan,setPlan]=useState<DailyPlan|null>(null);
+  const [shortcuts,choose]=useState(QUICK.map(t=>t.label));
   const hoursSlug = person || OWNER_SLUG;
+  const prefKey="hub-shortcuts:"+hoursSlug;
+  useEffect(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem(prefKey)||"null");
+      choose(Array.isArray(saved)?saved:QUICK.map(t=>t.label));
+    } catch { choose(QUICK.map(t=>t.label)); }
+  },[prefKey]);
   const viewerSlug = home?.viewer || person || (isAdmin ? OWNER_SLUG : "");
   const lead = Boolean(home?.lead || isAdmin);
   const [filterAccount, setFilterAccount] = useState<string | null>(null);
@@ -277,10 +282,11 @@ export function HubHome({
   useEffect(() => {
     let cancelled = false;
     setHoursRead({ status: "loading" });
-    fetch(`/api/forecast/${encodeURIComponent(hoursSlug)}?week=${currentWeek()}`)
+    fetch(`/api/forecast/${encodeURIComponent(hoursSlug)}?week=${pacificWeek().start}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { loggedByDate?: Record<string, number>; syncTrackedHours?: number } | null) => {
+      .then((d: DailyPlan|null) => {
         if (cancelled) return;
+        setPlan(d);
         const hours = trackedHoursFromForecast(d);
         setHoursRead(hours == null ? { status: "unavailable" } : { status: "ready", hours });
       })
@@ -300,11 +306,11 @@ export function HubHome({
     }
     const data = (await res.json()) as HomePayload;
     setHome(data);
-    setHomeError(data.todos?.length ? "" : data.error || "");
+    setHomeError(data.error || data.syncWarning || "");
   }
 
   useEffect(() => {
-    void loadHome();
+    void loadHome().catch(()=>setHomeError("Could not refresh Basecamp."));
   }, []);
 
   useEffect(() => {
@@ -319,16 +325,13 @@ export function HubHome({
   const latestPost = posts[0] || null;
   const featuredCourse = courses[0] || null;
   const courseCount = courses.length;
-  const firstName = person ? person.split("_")[0].replace(/^\w/, (c) => c.toUpperCase()) : "Michael";
-
-  const briefing = useMemo(() => {
-    const who = firstName || "there";
-    const bits = [`${greeting()}, ${who}. The house is online.`];
-    if (hoursRead.status === "ready") bits.push(trackedHoursSentence(hoursRead.hours));
-    if (sops.length) bits.push(`${sops.length} SOP${sops.length === 1 ? "" : "s"} on file.`);
-    bits.push("Name a system, or a client, and I'll open it.");
-    return bits.join(" ");
-  }, [firstName, hoursRead, sops.length]);
+  const todayKey=pacificYmd();
+  const syncedToday=(plan?.syncItems||[]).filter(x=>x.date===todayKey);
+  const todayHours=(plan?.loggedByDate?.[todayKey]||0)+syncedToday.filter(x=>x.source==="actual").reduce((n,x)=>n+x.hours,0);
+  const agenda=[
+    ...(plan?.tasks||[]).filter(t=>t.task_date===todayKey && !t.completed).map(t=>({time:t.start_time, name:t.notes||t.client,meeting:t.kind==="meeting"})),
+    ...syncedToday.filter(x=>x.source==="estimate").map(x=>({time:x.startTime,name:x.title,meeting:x.kind==="event"}))
+  ].sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
 
   function openTarget(target: DeckTarget) {
     setReply(`Opening ${target.label}.`);
@@ -600,8 +603,8 @@ export function HubHome({
       const data = res.ok ? ((await res.json()) as HomePayload) : null;
       if (!data) setHomeError("Couldn't refresh Basecamp.");
       else {
-        setHome(data);
-        setHomeError(data.todos?.length ? "" : data.error || "");
+        setHome(prev=>({...data,syncAlerts:prev?.syncAlerts}));
+        setHomeError(data.error || data.syncWarning || "");
       }
     } catch {
       setHomeError("Couldn't refresh Basecamp.");
@@ -813,60 +816,59 @@ export function HubHome({
 
   return (
     <div className="deck hub-home">
-      <header className="hub-head">
-        <div className="hub-head-copy">
-          <p className="deck-kicker">
-            <span className="deck-live" aria-hidden />
-            Marketing Empire
-            {clock ? <span className="deck-clock">{clock} PT</span> : null}
-          </p>
-          <div className="hub-head-row">
-            <h1>
-              {greeting()}
-              {firstName ? `, ${firstName}` : ""}.
-            </h1>
-            <p className="hub-hours">
-              <b>{coreRead}</b>
-              <span>tracked</span>
-            </p>
-          </div>
-          <p className="hub-brief">{briefing}</p>
-        </div>
-        <div className="hub-head-tools">
-          <form className="deck-command" onSubmit={(e) => void runCommand(e)}>
-            <label htmlFor="deck-command">Open</label>
-            <div className="deck-command-row">
-              <input
-                id="deck-command"
-                value={command}
-                onChange={(e) => setCommand(e.target.value)}
-                placeholder="Forecast, lifecycle, Swing Inn…"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button type="submit" disabled={running || !command.trim()}>
-                {running ? "…" : "Open"}
-              </button>
-            </div>
-          </form>
-          {reply ? <p className="deck-reply" role="status">{reply}</p> : null}
-          <div className="deck-quick">
-            {QUICK.map((t) => (
-              <button key={t.label} type="button" onClick={() => openTarget(t)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
+      <header className="day-heading">
+        <div><h1>Today</h1><span>{clock}</span></div>
+        <div className="day-hours">
+          <div><strong>{plan ? formatTrackedHours(todayHours) + "h" : "—"}</strong>Today</div>
+          <div><strong>{coreRead}{hoursRead.status === "ready" && "h"}</strong>This week</div>
         </div>
       </header>
-
+      <div className="day-layout">
+        <section className="day-panel">
+          <div className="day-line"><h2>Schedule</h2><Link href="/admin/forecast">View Forecast →</Link></div>
+          {!plan ? <p>{hoursRead.status === "loading" ? "Loading schedule…" : "Schedule unavailable"}</p> :
+            !agenda.length ? <p>Nothing scheduled for today.</p> :
+            <div className="day-agenda">{agenda.map((item,i)=>{
+              const [hour,minute]=(item.time||"").split(":");
+              return <div className="day-slot" key={i}>
+                <time>{hour ? (Number(hour)%12||12)+":"+minute+(Number(hour)<12?" AM":" PM") : "Anytime"}</time>
+                <span>{item.name}</span>
+                <small className={item.meeting?"day-meeting":""}>{item.meeting?"Meeting":"Task"}</small>
+              </div>
+            })}</div>}
+        </section>
+        <section className="day-panel">
+          <div className="day-line"><h2>Shortcuts</h2>
+            <button type="button" aria-label="Edit shortcuts" aria-expanded={editingLinks} onClick={()=>setEditingLinks(!editingLinks)}>{editingLinks?"Done":"Edit"}</button>
+          </div>
+          {editingLinks ? <div className="day-options">
+            {DECK_TARGETS.filter(t=>!["Onboarding","Website Ops"].includes(t.label)).map(t=><label key={t.label}>
+              <input type="checkbox" checked={shortcuts.includes(t.label)} onChange={e=>{
+                const next=e.target.checked?[...shortcuts,t.label]:shortcuts.filter(x=>x!==t.label);
+                choose(next);
+                try{localStorage.setItem(prefKey,JSON.stringify(next))}catch{setReply("Changes only apply for this visit.")}
+              }}/> {t.label}</label>)}
+          </div> : <>
+            <div className="day-links">
+              {DECK_TARGETS.filter(t=>shortcuts.includes(t.label)).map(t=>
+                <button key={t.label} type="button" onClick={()=>openTarget(t)}>{t.label}<span aria-hidden>›</span></button>)}
+            </div>
+            <form className="day-search" onSubmit={(e)=>void runCommand(e)}>
+              <input value={command} onChange={e=>setCommand(e.target.value)} aria-label="Open a client or page" placeholder="Find a client or page" />
+              <button disabled={running||!command.trim()}>{running?"…":"Open"}</button>
+            </form>
+          </>}
+          {reply && <p role="status">{reply}</p>}
+        </section>
+      </div>
       <section className="hub-launcher" aria-labelledby="hub-todo-launch">
         <div className="hub-launcher-top">
           <div>
             <h2 id="hub-todo-launch">Basecamp To-Dos</h2>
-            <p>{visible.length} in this view. Filters open the list.</p>
+            <p>{visible.length} in this view{home?.lastCompleteSync ? " · Last full sync "+new Date(home.lastCompleteSync).toLocaleString():home?.syncedAt?" · Last task update "+new Date(home.syncedAt).toLocaleString():""}</p>
           </div>
           <div className="hub-launcher-actions">
+            <button type="button" className="hub-text" aria-expanded={showFilters} onClick={()=>setShowFilters(!showFilters)}>{showFilters?"Hide filters":filtersActive?"Filters •":"Filters"}</button>
             <button type="button" className="hub-text" onClick={() => void refreshTodos()} disabled={refreshing}>
               {refreshing ? "Refreshing…" : "Refresh"}
             </button>
@@ -876,9 +878,13 @@ export function HubHome({
           </div>
         </div>
         {homeError ? <p className="hub-row-note">{homeError}</p> : null}
-        {renderFilters(true)}
+        {showFilters && renderFilters(true)}
       </section>
 
+      {isAdmin && !!home?.syncAlerts?.length && <details className="hub-fold day-sync">
+        <summary>Sync issues ({home.syncAlerts.length})</summary>
+        {home.syncAlerts.map(subject=><p key={subject}>{subject} · Check connection and refresh.</p>)}
+      </details>}
       {isAdmin ? (
         <details className="hub-fold">
           <summary>Assign a Basecamp to-do</summary>

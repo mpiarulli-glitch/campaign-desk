@@ -14,6 +14,7 @@ import { getDb, nowIso, type AppFailure } from "./db";
 import { nanoid } from "nanoid";
 
 export type FailureKind =
+  | "sync"
   | "email"
   | "basecamp_card"
   | "basecamp_card_move"

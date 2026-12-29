@@ -1,3 +1,4 @@
+import { recordFailure, clearFailure } from "@/lib/failures";
 import { NextRequest, NextResponse } from "next/server";
 import { can } from "@/lib/auth";
 import { dateRange } from "@/lib/sales/model";
@@ -18,14 +19,32 @@ export async function GET(request: NextRequest) {
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }
+  const demo = salesDemoEnabled();
+  const alert = () =>
+    recordFailure({
+      kind: "sync",
+      subject: "GoHighLevel sales",
+      detail: "One or more sales sources could not refresh.",
+      hint: "Check Sales for affected sources and the last successful update.",
+    });
   try {
-    return NextResponse.json(
-      salesDemoEnabled()
-        ? salesDemoDashboard(range)
-        : await salesDashboard(range, q.get("refresh") === "1"),
-      { headers: { "Cache-Control": "private, no-store" } },
-    );
+    const data = demo
+      ? salesDemoDashboard(range)
+      : await salesDashboard(range, q.get("refresh") === "1");
+    if (!demo) {
+      if (
+        data.errors.length ||
+        data.staleCallsAt ||
+        data.delayedSources?.length
+      )
+        alert();
+      else clearFailure("sync", "GoHighLevel sales");
+    }
+    return NextResponse.json(data, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch {
+    if (!demo) alert();
     return NextResponse.json(
       { error: "Sales sync failed. Check server configuration and try again." },
       { status: 503 },

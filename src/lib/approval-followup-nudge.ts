@@ -46,14 +46,15 @@ export function daysWaiting(waitingSince: string, asOfIso: string): number {
 }
 
 export function waitingSinceFor(campaign: Campaign): string {
-  if (campaign.status === "internal_review") {
+  if (["internal_review","revisions_made"].includes(campaign.status)) {
+    if(campaign.status==="revisions_made")return campaign.updated_at;
     return campaign.internal_review_sent_at || campaign.updated_at;
   }
   return campaign.basecamp_approval_sent_at || campaign.updated_at;
 }
 
 export function approvalFollowupKind(status: string): ApprovalFollowupKind | null {
-  if (status === "internal_review") return "internal";
+  if (status === "internal_review" || status==="revisions_made") return "internal";
   if (status === "in_review") return "external";
   return null;
 }
