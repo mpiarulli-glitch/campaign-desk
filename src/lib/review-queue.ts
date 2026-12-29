@@ -5,11 +5,12 @@ import {
 } from "./campaigns";
 import {
   attachClientAccountManager,
+  resolvedReviewAssignee,
   campaignsVisibleToViewer,
   type CampaignListViewer,
 } from "./campaign-review-queue";
 import { scopeCampaignsToAccount } from "./campaign-account-scope";
-import type { CampaignKindScope } from "./people";
+import { PEOPLE, OWNER_SLUG, type CampaignKindScope } from "./people";
 export type ReviewQueueItem = {
   id: string;
   title: string;
@@ -20,6 +21,7 @@ export type ReviewQueueItem = {
   overdue: boolean;
   dueOn: string | null;
   waitingDays: number;
+  assignedToMe?: boolean;
 };
 export function reviewQueue(
   session: CampaignListViewer,
@@ -40,6 +42,18 @@ export function reviewQueue(
     month: "2-digit",
     day: "2-digit",
   }).format(now);
+  const viewer =
+    session?.person || (session?.role === "admin" ? OWNER_SLUG : "");
+  const normalize = (value: string) =>
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[. ]+/g, "_")
+      .replace(/^christine_turner$/, "kristine_turner");
+  const label = PEOPLE.find((person) => person.slug === viewer)?.label;
+  const aliases = new Set(
+    [viewer, label].filter(Boolean).map((value) => normalize(value!)),
+  );
   return visible
     .filter((row) =>
       [
@@ -51,6 +65,9 @@ export function reviewQueue(
     )
     .map((row) => ({
       id: row.id,
+      assignedToMe:
+        ["internal_review", "revisions_made"].includes(row.status) &&
+        aliases.has(normalize(resolvedReviewAssignee(row))),
       title: row.title,
       client: row.client_name || "Unassigned client",
       href: ["internal_review", "revisions_made"].includes(row.status)

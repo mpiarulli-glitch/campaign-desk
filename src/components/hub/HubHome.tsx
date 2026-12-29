@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { ReviewInbox } from "@/components/reviews/ReviewInbox";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -861,7 +860,6 @@ export function HubHome({
         </div>
       </header>
 
-      <ReviewInbox compact />
       <section className="hub-launcher" aria-labelledby="hub-todo-launch">
         <div className="hub-launcher-top">
           <div>
