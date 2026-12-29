@@ -1,0 +1,151 @@
+.hub {
+  max-width: 1160px;
+  margin: auto;
+  padding: clamp(16px, 3vw, 40px);
+  line-height: 1.45;
+  --line: color-mix(in srgb, currentColor 13%, transparent);
+  --wash: color-mix(in srgb, currentColor 3%, transparent);
+  --accent: #4ec5dc;
+}
+.hub header,
+.hub nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.hub header {
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+.hub header:first-child {
+  margin-bottom: 36px;
+}
+.hub h1,
+.hub h2 {
+  letter-spacing: -0.035em;
+  margin: 0;
+  font-weight: 650;
+  font-size: clamp(25px, 3vw, 35px);
+}
+.hub h2 {
+  font-size: 20px;
+}
+.hub small {
+  letter-spacing: 0.14em;
+  font-size: 11px;
+  font-weight: 700;
+}
+.hub a {
+  text-decoration: none;
+  color: inherit;
+}
+.hub header a {
+  padding: 10px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-weight: 600;
+}
+.hub header .cta {
+  background: #ffbf00;
+  color: black;
+}
+.hub span,
+.hub p {
+  opacity: 0.72;
+  font-size: 14px;
+}
+.hub p a,
+.hub a:hover {
+  text-decoration: underline;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.hub section {
+  min-width: 0;
+  padding: clamp(14px, 2vw, 24px);
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  margin-bottom: 18px;
+}
+.stats b {
+  display: block;
+  font-size: 32px;
+  letter-spacing: -0.04em;
+}
+.scroll {
+  overflow-x: auto;
+}
+.table {
+  min-width: 665px;
+}
+.table > a,
+.table > div,
+.shoot {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr 1.2fr 2fr;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+.table span {
+  display: block;
+  font-size: 13px;
+}
+.table a[aria-current],
+.table a:hover,
+.shoot:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  text-decoration: none;
+}
+.shoot {
+  grid-template-columns: 1fr 2fr 1.5fr 1fr;
+  margin-top: 8px;
+}
+.shoot em {
+  font-style: normal;
+  font-weight: 600;
+  text-align: right;
+}
+@media (max-width: 720px) {
+  .stats,
+  .shoot {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .stats {
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .stats section {
+    margin: 0;
+  }
+  .hub nav {
+    gap: 6px;
+  }
+  .hub header a {
+    padding: 10px;
+  }
+  .hub header:first-child {
+    margin-bottom: 20px;
+  }
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.line .shoot {
+  flex: 1 1 340px;
+}
+.hub .scripts {
+  color: var(--accent-ink);
+  font-weight: 600;
+  padding: 10px 0;
+}

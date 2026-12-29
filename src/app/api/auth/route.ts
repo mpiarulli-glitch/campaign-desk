@@ -44,7 +44,13 @@ export async function GET() {
   const visibleDepartments = who ? visibleSnapshotDepartments(who) : null;
   return NextResponse.json({
     authenticated: Boolean(session),
-    pages: pages.map((p) => {
+    pages: pages.flatMap((p) => {
+      if (p.key === "page.production") {
+        return [
+          { key: p.key, href: p.href, label: p.label, icon: p.icon },
+          { key: "video-hub", href: "/admin/video", label: "Video Production Hub", icon: "camera" },
+        ];
+      }
       if (campaignKind === "blog" && p.key === "page.campaigns") {
         return { key: p.key, href: p.href, label: "Blogs", icon: "doc" };
       }

@@ -1,0 +1,374 @@
+.studio {
+  max-width: 1320px;
+  margin: auto;
+  padding: clamp(14px, 3vw, 40px);
+  color: var(--text);
+  font:
+    14px/1.5 var(--font-inter),
+    sans-serif;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.back,
+.tools a {
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.bar,
+.tools,
+.controls,
+.segment,
+.shot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bar {
+  justify-content: space-between;
+}
+.studio > header {
+  margin: 14px 0 20px;
+}
+.studio h1,
+.studio h2,
+.studio h3 {
+  margin: 0;
+  letter-spacing: -0.035em;
+  line-height: 1.24;
+}
+.studio h1 {
+  font-size: clamp(28px, 3vw, 36px);
+  margin-right: auto;
+}
+.studio h2 {
+  font-size: 21px;
+}
+.paper h3,
+.library h3 {
+  font-size: 17px;
+  margin: 22px 0 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.tools {
+  background: var(--surface-veil);
+  backdrop-filter: blur(24px);
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  margin-bottom: 18px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.tools span,
+.preview span,
+.library span {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.tools span {
+  margin-right: auto;
+}
+.studio
+  :is(.tools, .paper, .preview, .library, header)
+  :is(button, input, textarea, select) {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 42px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.studio :is(.tools, .paper, .preview, .library, header) button {
+  font-weight: 600;
+  cursor: pointer;
+}
+.studio :is(.tools, .paper, .preview, .library, header) button:hover {
+  border-color: var(--accent-ink);
+}
+.studio :is(.tools, .paper, .preview, .library, header) button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.studio button.yellow.yellow {
+  color: #191302;
+  background: #ffbf00;
+  border-color: transparent;
+}
+.studio button.delete.delete {
+  color: var(--danger);
+  border-color: transparent;
+}
+.studio .segment {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--bg-soft);
+}
+.studio .segment button[aria-pressed] {
+  border: 0;
+  background: transparent;
+  min-height: 34px;
+  padding: 6px 12px;
+  color: var(--text-muted);
+}
+.studio .segment button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 5px #0002;
+  border-radius: 8px;
+}
+.columns {
+  display: grid;
+  grid-template-columns: 1.13fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+.paper,
+.preview,
+.library {
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 20px;
+  padding: clamp(16px, 2vw, 28px);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.paper fieldset {
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: none;
+}
+.paper label,
+.library label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 12px;
+  min-width: 0;
+}
+.studio :is(.paper, .library) :is(input, textarea, select) {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  font-size: 15px;
+  font-weight: 400;
+  resize: vertical;
+}
+.studio :is(.paper, .library, .preview) :is(input, textarea, select):focus {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 1px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.studio :is(.paper, .preview) details {
+  margin: 16px 0;
+}
+.studio :is(.paper, .preview) summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.preview {
+  position: sticky;
+  top: 96px;
+}
+.preview p,
+.library p {
+  color: var(--text-body);
+  margin: 6px 0 16px;
+  white-space: pre-wrap;
+}
+.preview > p:last-child {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+.controls {
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.studio .controls button[type],
+.studio .controls button[aria-label] {
+  font-size: 24px;
+  padding: 0 15px;
+}
+.controls select {
+  flex: 1;
+}
+.frame {
+  border-radius: 16px;
+  background: linear-gradient(135deg, #0d333a, #0c181e 80%);
+  color: white;
+  padding: 22px;
+  box-shadow: inset 0 0 0 1px #79cfd51a;
+}
+.frame b,
+.voice b {
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #76e1f2;
+}
+.frame time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #d7eff3;
+}
+.frame h3 {
+  font-size: clamp(20px, 2vw, 25px);
+  line-height: 1.35;
+  margin: 22px 0;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  color: white;
+}
+.shot {
+  font-size: 13px;
+  color: #b1d8de;
+  gap: 6px;
+}
+.voice {
+  padding: 18px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.voice b {
+  color: var(--accent-ink);
+}
+.voice h3 {
+  font-size: 21px;
+  margin: 6px 0 12px;
+}
+.voice strong {
+  margin-left: 6px;
+}
+.studio .preview button.full {
+  background: var(--ink);
+  color: var(--on-ink);
+  flex: 1;
+}
+.library {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(460px, 94vw);
+  max-height: 86dvh;
+  overflow: auto;
+  box-shadow: 0 24px 90px #0003;
+}
+.library::backdrop {
+  background: #02081285;
+  backdrop-filter: blur(5px);
+}
+.library > button,
+.library span {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-top: 9px;
+}
+.library span {
+  font-weight: 400;
+  margin-top: 3px;
+}
+.library article {
+  border-top: 1px solid var(--border);
+  padding: 16px 0;
+  margin-top: 14px;
+}
+.library > input {
+  margin-bottom: 12px;
+}
+@container (max-width:840px) {
+  .columns {
+    grid-template-columns: 1fr;
+  }
+  .preview {
+    position: static;
+  }
+  .tools {
+    position: static;
+  }
+  .paper {
+    order: 1;
+  }
+  .studio h1 {
+    width: 100%;
+  }
+  .preview details {
+    margin: 12px 0;
+  }
+  .frame h3 {
+    margin: 14px 0;
+  }
+  .studio :is(.paper, .library) :is(input, textarea, select) {
+    font-size: 16px;
+  }
+}
+@container (max-width:460px) {
+  .pair {
+    display: block;
+  }
+  .tools span {
+    width: 100%;
+    order: 4;
+  }
+  .bar,
+  .tools {
+    gap: 6px;
+  }
+  .studio :is(.tools, .paper, .preview, .library, header) button {
+    font-size: 13px;
+    padding: 9px;
+  }
+  .frame {
+    padding: 16px;
+  }
+}
+.jump {
+  display: none;
+}
+@container (max-width:840px) {
+  .jump {
+    display: inline-block;
+  }
+  .paper,
+  .preview {
+    scroll-margin-top: 80px;
+  }
+}
+.reason {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.studio .paper button.add {
+  background: none;
+  border: none;
+  color: var(--accent-ink);
+  padding-left: 0;
+}
+.paper p {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin: 6px 0 14px;
+}
+.paper textarea {
+  line-height: 1.5;
+}
+.studio .paper textarea::placeholder,
+.studio .paper input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.85;
+}
