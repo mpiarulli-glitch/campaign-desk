@@ -10,9 +10,9 @@ import { OWNER_SLUG } from "@/lib/people";
 import {
   formatTrackedHours,
   trackedHoursFromForecast,
-  trackedHoursSentence,
+
 } from "@/lib/tracked-hours";
-import { currentWeek } from "@/lib/week";
+
 
 type Section = "resources" | "sops" | "training" | "sentiment";
 type Sop = { id: string; title: string; category: string };
@@ -51,6 +51,9 @@ type HubTodo = {
 
 type HomePayload = {
   syncedAt: string | null;
+  lastCompleteSync?:string;
+  syncWarning?:string;
+  syncAlerts?:string[];
   lead?: boolean;
   viewer?: string | null;
   people?: Array<{ slug: string; label: string }>;
@@ -58,18 +61,11 @@ type HomePayload = {
   error?: string;
 };
 
-function greeting(now = new Date()): string {
-  const hour = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Los_Angeles",
-    hour: "2-digit",
-    hourCycle: "h23",
-  })
-    .formatToParts(now)
-    .find((part) => part.type === "hour")?.value;
-  const h = Number(hour || "0");
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-}
-
+type DailyPlan = {
+ tasks?: {task_date:string;kind:string;completed:number;notes:string;client:string;start_time:string}[];
+ syncItems?: {date:string;kind:string;title:string;startTime:string|null;source:string;hours:number}[];
+ loggedByDate?: Record<string,number>; syncTrackedHours?: number;
+};
 type DeckTarget =
   | { label: string; href: string; keys: string[] }
   | { label: string; section: Section; keys: string[] };
@@ -238,7 +234,16 @@ export function HubHome({
   const [commentDraft, setCommentDraft] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowNote, setRowNote] = useState<Record<string, string>>({});
+  const [plan,setPlan]=useState<DailyPlan|null>(null);
+  const [shortcuts,choose]=useState(QUICK.map(t=>t.label));
   const hoursSlug = person || OWNER_SLUG;
+  const prefKey="hub-shortcuts:"+hoursSlug;
+  useEffect(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem(prefKey)||"null");
+      choose(Array.isArray(saved)?saved:QUICK.map(t=>t.label));
+    } catch { choose(QUICK.map(t=>t.label)); }
+  },[prefKey]);
   const viewerSlug = home?.viewer || person || (isAdmin ? OWNER_SLUG : "");
   const lead = Boolean(home?.lead || isAdmin);
   const [filterAccount, setFilterAccount] = useState<string | null>(null);
@@ -277,10 +282,11 @@ export function HubHome({
   useEffect(() => {
     let cancelled = false;
     setHoursRead({ status: "loading" });
-    fetch(`/api/forecast/${encodeURIComponent(hoursSlug)}?week=${currentWeek()}`)
+    fetch(`/api/forecast/${encodeURIComponent(hoursSlug)}?week=${pacificWeek().start}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { loggedByDate?: Record<string, number>; syncTrackedHours?: number } | null) => {
+      .then((d: DailyPlan|null) => {
         if (cancelled) return;
+        setPlan(d);
         const hours = trackedHoursFromForecast(d);
         setHoursRead(hours == null ? { status: "unavailable" } : { status: "ready", hours });
       })
@@ -300,11 +306,11 @@ export function HubHome({
     }
     const data = (await res.json()) as HomePayload;
     setHome(data);
-    setHomeError(data.todos?.length ? "" : data.error || "");
+    setHomeError(data.error || data.syncWarning || "");
   }
 
   useEffect(() => {
-    void loadHome();
+    void loadHome().catch(()=>setHomeError("Could not refresh Basecamp."));
   }, []);
 
   useEffect(() => {
@@ -319,16 +325,13 @@ export function HubHome({
   const latestPost = posts[0] || null;
   const featuredCourse = courses[0] || null;
   const courseCount = courses.length;
-  const firstName = person ? person.split("_")[0].replace(/^\w/, (c) => c.toUpperCase()) : "Michael";
-
-  const briefing = useMemo(() => {
-    const who = firstName || "there";
-    const bits = [`${greeting()}, ${who}. The house is online.`];
-    if (hoursRead.status === "ready") bits.push(trackedHoursSentence(hoursRead.hours));
-    if (sops.length) bits.push(`${sops.length} SOP${sops.length === 1 ? "" : "s"} on file.`);
-    bits.push("Name a system, or a client, and I'll open it.");
-    return bits.join(" ");
-  }, [firstName, hoursRead, sops.length]);
+  const todayKey=pacificYmd();
+  const syncedToday=(plan?.syncItems||[]).filter(x=>x.date===todayKey);
+  const todayHours=(plan?.loggedByDate?.[todayKey]||0)+syncedToday.filter(x=>x.source==="actual").reduce((n,x)=>n+x.hours,0);
+  const agenda=[
+    ...(plan?.tasks||[]).filter(t=>t.task_date===todayKey && !t.completed).map(t=>({time:t.start_time, name:t.notes||t.client,meeting:t.kind==="meeting"})),
+    ...syncedToday.filter(x=>x.source==="estimate").map(x=>({time:x.startTime,name:x.title,meeting:x.kind==="event"}))
+  ].sort((a,b)=>(a.time||"99").localeCompare(b.time||"99"));
 
   function openTarget(target: DeckTarget) {
     setReply(`Opening ${target.label}.`);
@@ -600,8 +603,8 @@ export function HubHome({
       const data = res.ok ? ((await res.json()) as HomePayload) : null;
       if (!data) setHomeError("Couldn't refresh Basecamp.");
       else {
-        setHome(data);
-        setHomeError(data.todos?.length ? "" : data.error || "");
+        setHome(prev=>({...data,syncAlerts:prev?.syncAlerts}));
+        setHomeError(data.error || data.syncWarning || "");
       }
     } catch {
       setHomeError("Couldn't refresh Basecamp.");
@@ -821,16 +824,17 @@ export function HubHome({
             {clock ? <span className="deck-clock">{clock} PT</span> : null}
           </p>
           <div className="hub-head-row">
-            <h1>
-              {greeting()}
-              {firstName ? `, ${firstName}` : ""}.
-            </h1>
+            <h1>Today</h1>
             <p className="hub-hours">
               <b>{coreRead}</b>
-              <span>tracked</span>
+              <span>hours this week</span>
             </p>
           </div>
-          <p className="hub-brief">{briefing}</p>
+          {plan ? <>
+          <p className="hub-brief">{formatTrackedHours(todayHours)}h tracked today · {agenda.filter(t=>t.meeting).length} meetings · {agenda.filter(t=>!t.meeting).length} tasks</p>
+          {agenda.length>0 && <details open={agenda.length<=4}><summary style={{cursor:"pointer"}}>My schedule</summary>
+          {agenda.map((t,i)=><p key={i} style={{margin:"6px 0"}}><strong>{t.time||"Anytime"}</strong> · {t.meeting?"Meeting":"Task"} · {t.name}</p>)}</details>}
+          </> : <p className="hub-brief">{hoursRead.status==="loading"?"Loading schedule…":"Schedule unavailable"}</p>}
         </div>
         <div className="hub-head-tools">
           <form className="deck-command" onSubmit={(e) => void runCommand(e)}>
@@ -851,20 +855,31 @@ export function HubHome({
           </form>
           {reply ? <p className="deck-reply" role="status">{reply}</p> : null}
           <div className="deck-quick">
-            {QUICK.map((t) => (
+            {DECK_TARGETS.filter(t=>shortcuts.includes(t.label)).map((t) => (
               <button key={t.label} type="button" onClick={() => openTarget(t)}>
                 {t.label}
               </button>
             ))}
           </div>
+          <details><summary style={{cursor:"pointer",marginTop:10}}>Edit shortcuts</summary>
+            {DECK_TARGETS.filter(t=>!["Onboarding","Website Ops"].includes(t.label)).map(t=><label key={t.label} style={{display:"block",padding:5}}>
+              <input type="checkbox" checked={shortcuts.includes(t.label)} onChange={e=>{
+                const next=e.target.checked?[...shortcuts,t.label]:shortcuts.filter(x=>x!==t.label);
+                choose(next);try{localStorage.setItem(prefKey,JSON.stringify(next))}catch{setReply("Changes only apply for this visit.")}
+              }}/> {t.label}</label>)}
+          </details>
         </div>
       </header>
 
+      {isAdmin && !!home?.syncAlerts?.length && <details role="status" style={{margin:"12px 0"}}>
+        <summary style={{cursor:"pointer",color:"var(--danger)"}}>Sync issues · {home.syncAlerts.length}</summary>
+        {home.syncAlerts.map(subject=><p key={subject}>{subject} · Check connection and refresh.</p>)}
+      </details>}
       <section className="hub-launcher" aria-labelledby="hub-todo-launch">
         <div className="hub-launcher-top">
           <div>
             <h2 id="hub-todo-launch">Basecamp To-Dos</h2>
-            <p>{visible.length} in this view. Filters open the list.</p>
+            <p>{visible.length} in this view{home?.lastCompleteSync ? " · Last full sync "+new Date(home.lastCompleteSync).toLocaleString():home?.syncedAt?" · Last task update "+new Date(home.syncedAt).toLocaleString():""}</p>
           </div>
           <div className="hub-launcher-actions">
             <button type="button" className="hub-text" onClick={() => void refreshTodos()} disabled={refreshing}>

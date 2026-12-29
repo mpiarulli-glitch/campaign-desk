@@ -74,6 +74,7 @@ type Task = PlanFields & {
   basecamp_project_id: string;
   basecamp_event_id: string;
   kind?: "work" | "meeting";
+  from_google?:number;
   actual_hours: number;
   basecamp_time_entry_id: string;
   tracked_seconds: number;
@@ -84,6 +85,7 @@ type Task = PlanFields & {
 
 type Data = {
   person: string;
+  ownForecast?:boolean;
   canPlanEmail: boolean;
   clientLogs: Array<{date:string;client:string;hours:number}>;
   label: string;
@@ -115,6 +117,9 @@ type Data = {
   }>;
   google?: {
     configured: boolean;
+    canConnect:boolean;
+    lastSuccess:string|null;
+    error:string|null;
     connected: boolean;
   } | null;
 };
@@ -3390,6 +3395,7 @@ export default function PersonForecastPage() {
   // Not a nested component: those remount on every parent render (the running
   // timer ticks once a second) and wipe in-progress name edits.
   function listTaskRow(t: Task) {
+    const isGoogleOverlay=Boolean(t.from_google);
     const clientField = (
       <input
         key={`${t.id}-client`}
@@ -3410,7 +3416,7 @@ export default function PersonForecastPage() {
         className="notes"
         rows={1}
         title={
-          isForecastMeeting(t)
+          isGoogleOverlay ? "Imported from Google Calendar" : isForecastMeeting(t)
             ? "Booked from a Basecamp meeting"
             : t.basecamp_todo_id
               ? "Linked to a Basecamp todo"
@@ -3637,7 +3643,10 @@ export default function PersonForecastPage() {
                 {undoingPlan ? "Undoing…" : "Undo plan"}
               </button>
             ) : null}
-            {data?.google ? (
+            {data?.google?.canConnect && data.google.configured && !data.google.connected && <a className="btn btn-ghost btn-sm" href="/api/google/me/connect?next=forecast">Connect Google Calendar</a>}
+            {data?.google?.connected && data.google.lastSuccess && <small>Calendar synced {new Date(data.google.lastSuccess).toLocaleString()}</small>}
+            {data?.google?.connected && data.google.error && <small role="alert">Calendar delayed. Check your connection.</small>}
+            {data?.google?.connected ? (
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -3645,7 +3654,7 @@ export default function PersonForecastPage() {
                 disabled={syncingGoogle || loading}
                 title="Pull this week's meetings from Google Calendar again."
               >
-                {syncingGoogle ? "Resyncing…" : "Resync Google Calendar"}
+                {syncingGoogle ? "Resyncing…" : "Refresh Google Calendar"}
               </button>
             ) : null}
             {/* Both syncs live in the queue sidebar on the calendar, next to the
@@ -3829,7 +3838,7 @@ export default function PersonForecastPage() {
 
             {data && data.person===person && data.week===week && <Planner<Task> actions={planActions} isToday={view==="today"} key={person+week} person={person} week={week} today={today}
             tasks={data.tasks} now={nowMs} sync={data.syncItems||[]} logs={data.clientLogs||[]} clients={pickerClients}
-            canEmail={data.canPlanEmail} refresh={async w=>{if(w===week)await load(w,{silent:true});else setWeek(w)}}
+            own={data.ownForecast} canEmail={data.canPlanEmail} refresh={async w=>{if(w===week)await load(w,{silent:true});else setWeek(w)}}
             move={async (id,date)=>{if(!await moveTask(id,date)) throw new Error("Could not move that task.")}} timer={toggleTimer} complete={toggleCompleted}
             log={task=>{setLogAskMode("manual");setLogDates(d=>({...d,[task.id]:task.task_date}));setLogAsk(task.id)}}
 />}

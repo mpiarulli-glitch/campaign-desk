@@ -136,6 +136,7 @@ function blank(date: string): Choice {
 }
 
 export function Planner<T extends Row>({
+  own,
   actions,
   isToday,
   person,
@@ -153,6 +154,7 @@ export function Planner<T extends Row>({
   complete,
   log,
 }: {
+  own?:boolean;
   actions: React.Ref<(task: T) => void>;
   isToday: boolean;
   person: string;
@@ -425,6 +427,28 @@ export function Planner<T extends Row>({
       (a, b) =>
         ranks[a.importance || "medium"] - ranks[b.importance || "medium"],
     )[0];
+  const [automatic,enable]=useState(false);
+  const [carryReport,report]=useState("");
+  const preference="forecast-carry:"+person;
+  const checked=useRef("");
+  const reload=useRef(refresh);
+  useEffect(()=>{reload.current=refresh},[refresh]);
+  useEffect(()=>{try{enable(localStorage.getItem(preference)==="on")}catch{}},[preference]);
+  const currentWeek=days.includes(today);
+  useEffect(()=>{
+    if(!automatic||!own||!currentWeek||checked.current===today)return;
+    checked.current=today;
+    void fetch("/api/forecast/"+encodeURIComponent(person),{
+      method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({carryToday:today})
+    }).then(async res=>{
+      if(!res.ok) throw Error();
+      const {moved}=await res.json();
+      if(moved){report("Moved "+moved+" unfinished tasks to today.");await reload.current(week)}
+    }).catch(()=>{checked.current="";report("Carryover failed. Refresh to retry.")});
+  },[automatic,own,currentWeek,person,today,week]);
+  const dailyLimit=[0,6].includes(new Date(baseDay+"T12:00:00Z").getUTCDay())?0:capacity;
+  const completedWork=tasks.filter(t=>t.task_date===baseDay&&t.completed&&!isForecastMeeting(t));
+  const unlogged=completedWork.filter(t=>!t.actual_hours&&!t.basecamp_time_entry_id);
   const budget = planned(baseDay);
   const finished =
     tasks
@@ -435,6 +459,16 @@ export function Planner<T extends Row>({
       .reduce((n, x) => n + x.hours, 0);
   return (
     <>
+      <details style={{margin:"8px 0"}}>
+        <summary style={{cursor:"pointer"}}>{dateLabel(baseDay)} · {hours(Math.abs(dailyLimit-budget))} {budget>dailyLimit?"over":"free"} · {hours(completedWork.reduce((n,t)=>n+t.hours,0))} estimated / {hours(completedWork.reduce((n,t)=>n+t.actual_hours,0))} logged on finished tasks
+        {unlogged.length>0 && <strong className="fp-danger"> · {unlogged.length} missing time</strong>}</summary>
+        {unlogged.map(t=><p key={t.id}>{t.notes} · <button onClick={()=>log(t)}>Log time</button></p>)}
+        {own && <label><input type="checkbox" checked={automatic} onChange={e=>{
+          const on=e.target.checked;
+          try{localStorage.setItem(preference,on?"on":"off");enable(on);report("")}catch{report("Could not save this preference.")}
+        }}/> When I open this week, move untouched work from the last workday to today. Meetings and tasks with time stay put.</label>}
+      </details>
+      {carryReport && <p role="status">{carryReport}</p>}
       <div className="fp-strip">
         {isToday && days.includes(today) && (
           <button

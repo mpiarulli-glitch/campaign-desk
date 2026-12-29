@@ -270,6 +270,7 @@ export type Pipeline = {
 export type SalesData = {
   syncedAt: string;
   rateLimited?: boolean;
+  delayedSources?:string[];
   staleCallsAt?: string;
   observedCalls?: {
     incomplete: boolean;

@@ -2,7 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { approvalActivityParts, followupActivityParts } from "@/lib/activity-copy";
+import {
+  approvalActivityParts,
+  followupActivityParts,
+} from "@/lib/activity-copy";
 import {
   ACTIVITY_HIDDEN_IDS_KEY,
   ACTIVITY_READ_IDS_KEY,
@@ -60,7 +63,8 @@ export function ActivityBell() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/activity");
+      const res = await fetch("/api/activity?mine=1", { cache: "no-store" });
+      if (res.status >= 500) return;
       const data = res.ok ? await res.json() : { activity: [] };
       setAccount(typeof data.viewer === "string" ? data.viewer : null);
       setItems(Array.isArray(data.activity) ? data.activity : []);
@@ -132,17 +136,53 @@ export function ActivityBell() {
     });
   }
 
+  const [sleeping, snooze] = useState<Record<string, number>>({});
+  const snoozeKey = accountActivityKey("bell-later", account);
+  useEffect(() => {
+    function read() {
+      try {
+        snooze(JSON.parse(localStorage.getItem(snoozeKey) || "{}") || {});
+      } catch {
+        snooze({});
+      }
+    }
+    read();
+    const tick = setInterval(read, POLL_MS);
+    return () => clearInterval(tick);
+  }, [snoozeKey]);
+  const seen = new Set<string>();
   const visible = items
+    .filter((item) => {
+      const key = activityItemKey(item);
+      const signature =
+        item.kind === "feedback"
+          ? JSON.stringify([
+              item.campaign_id,
+              item.email_title,
+              item.actor,
+              item.body,
+              item.quote_text,
+              item.at,
+              item.attachment_count,
+            ])
+          : key;
+      if (seen.has(signature) || sleeping[key] > Date.now() || item.resolved)
+        return false;
+      seen.add(signature);
+      return true;
+    })
     .filter((item) => !hiddenIds.has(activityItemKey(item)))
     .slice(0, LIMIT);
+  const groups = new Map<string, typeof visible>();
+  for (const item of visible) {
+    const name = item.client_name || "No client";
+    groups.set(name, [...(groups.get(name) || []), item]);
+  }
   const unreadKeys = visible
     .map(activityItemKey)
     .filter((key) => !readIds.has(key));
   const unread = ready ? unreadKeys.length : 0;
-  const label =
-    unread > 0
-      ? `Activity, ${unread} unread`
-      : "Activity";
+  const label = unread > 0 ? `Activity, ${unread} unread` : "Activity";
 
   return (
     <div ref={wrapRef} className="app-bell-wrap">
@@ -179,62 +219,117 @@ export function ActivityBell() {
             <p className="app-notif-empty">No client activity yet.</p>
           ) : (
             <div className="app-notif-list">
-              {visible.map((item) => {
-                const key = activityItemKey(item);
-                const isRead = readIds.has(key);
-                const approval =
-                  item.kind === "approved" ? approvalActivityParts(item) : null;
-                const followup =
-                  item.kind === "followup" ? followupActivityParts(item) : null;
-                return (
-                  <Link
-                    key={key}
-                    href={`/admin/campaigns/${item.campaign_id}`}
-                    className={
-                      isRead ? "app-notif-item is-read" : "app-notif-item"
-                    }
-                    onClick={() => {
-                      markRead(key);
-                      setOpen(false);
-                    }}
-                  >
-                    <span
-                      aria-hidden
-                      className="activity-dot"
-                      style={{
-                        background:
-                          item.kind === "approved"
-                            ? "#16a34a"
-                            : item.kind === "followup"
-                              ? "#d97706"
-                              : "#2563eb",
-                      }}
-                    />
-                    <span className="app-notif-text">
-                      <span className="app-notif-line">
-                        {item.kind === "approved" && approval ? (
-                          <>
-                            <strong>{approval.actor}</strong> {approval.rest}
-                            {item.star_rating ? ` (${item.star_rating}★)` : ""}
-                          </>
-                        ) : item.kind === "followup" && followup ? (
-                          <>
-                            <strong>{followup.actor}</strong> {followup.rest}
-                          </>
-                        ) : (
-                          <>
-                            <strong>{item.actor || "Reviewer"}</strong>
-                            {item.body ? `: ${item.body}` : " left feedback"}
-                          </>
-                        )}
-                      </span>
-                      <span className="app-notif-meta">
-                        {item.campaign_title} · {relativeActivityTime(item.at)}
-                      </span>
-                    </span>
-                  </Link>
-                );
-              })}
+              {Array.from(groups, ([client, rows]) => (
+                <section key={client}>
+                  <strong style={{ display: "block", padding: "10px 14px 0" }}>
+                    {client}
+                  </strong>
+                  {rows.map((item) => {
+                    const key = activityItemKey(item);
+                    const isRead = readIds.has(key);
+                    const approval =
+                      item.kind === "approved"
+                        ? approvalActivityParts(item)
+                        : null;
+                    const followup =
+                      item.kind === "followup"
+                        ? followupActivityParts(item)
+                        : null;
+                    return (
+                      <div key={key}>
+                        <Link
+                          href={`/admin/campaigns/${item.campaign_id}`}
+                          className={
+                            isRead ? "app-notif-item is-read" : "app-notif-item"
+                          }
+                          onClick={() => {
+                            markRead(key);
+                            setOpen(false);
+                          }}
+                        >
+                          <span
+                            aria-hidden
+                            className="activity-dot"
+                            style={{
+                              background:
+                                item.kind === "approved"
+                                  ? "#16a34a"
+                                  : item.kind === "followup"
+                                    ? "#d97706"
+                                    : "#2563eb",
+                            }}
+                          />
+                          <span className="app-notif-text">
+                            <span className="app-notif-line">
+                              {item.kind === "approved" && approval ? (
+                                <>
+                                  <strong>{approval.actor}</strong>{" "}
+                                  {approval.rest}
+                                  {item.star_rating
+                                    ? ` (${item.star_rating}★)`
+                                    : ""}
+                                </>
+                              ) : item.kind === "followup" && followup ? (
+                                <>
+                                  <strong>{followup.actor}</strong>{" "}
+                                  {followup.rest}
+                                </>
+                              ) : (
+                                <>
+                                  <strong>{item.actor || "Reviewer"}</strong>
+                                  {item.body
+                                    ? `: ${item.body}`
+                                    : " left feedback"}
+                                </>
+                              )}
+                            </span>
+                            <span className="app-notif-meta">
+                              {item.campaign_title} ·{" "}
+                              {relativeActivityTime(item.at)}
+                            </span>
+                          </span>
+                        </Link>
+                        <div
+                          style={{
+                            display: "flex",
+                            gap: 16,
+                            padding: "0 14px 10px",
+                          }}
+                        >
+                          <button
+                            className="hub-text"
+                            onClick={() => {
+                              const later = {
+                                ...sleeping,
+                                [key]: Date.now() + 3600000,
+                              };
+                              snooze(later);
+                              try {
+                                localStorage.setItem(
+                                  snoozeKey,
+                                  JSON.stringify(later),
+                                );
+                              } catch {}
+                            }}
+                          >
+                            Snooze 1h
+                          </button>
+                          <button
+                            className="hub-text"
+                            onClick={() => {
+                              const updated = new Set(hiddenIds).add(key);
+                              setHiddenIds(updated);
+                              saveActivityIdSet(hiddenKey, updated);
+                            }}
+                          >
+                            Handled
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </section>
+              ))}
             </div>
           )}
           <Link

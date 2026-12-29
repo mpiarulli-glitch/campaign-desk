@@ -1,3 +1,6 @@
+import {recordFailure,clearFailure} from "@/lib/failures";
+import {carryOpenWork} from "@/lib/forecast-carry";
+import {todayYmd} from "@/lib/cadence";
 import {canPlanEmail} from "@/lib/forecast-planner";
 import {plannerFields,loggedClients} from "@/lib/forecast-work";
 import { asPerson, hasConnection, listProjectTodolists } from "@/lib/basecamp";
@@ -49,7 +52,10 @@ export async function GET(request: Request, { params }: Params) {
   // Best-effort: a Google failure must not blank the week. Throttled so the
   // silent refetches after a checkbox tick do not hammer Calendar.
   if (forecastGoogleEnabled(person)) {
-    await pullGoogleMeetingsForWeek(person, week).catch(() => null);
+    const result=await pullGoogleMeetingsForWeek(person, week).catch(() => null);
+    const subject="Google Calendar · "+person;
+    if(!result?.ok)recordFailure({kind:"sync",subject,detail:"Meeting sync failed. Saved meetings are still shown.",hint:"Check the Google Calendar connection in Forecast."});
+    else if(!result.skipped)clearFailure("sync",subject);
   }
   const tasks = listTasksForPersonWeek(person, week);
   const taskHours = tasks.reduce((sum, t) => sum + t.hours, 0);
@@ -69,6 +75,7 @@ export async function GET(request: Request, { params }: Params) {
     label: personLabel(person),
     week,
     tasks: tasks.map(task => ({...task,...fields.get(task.id)})),
+    ownForecast:self===person,
     canPlanEmail: canPlanEmail(self, person),
     clientLogs: loggedClients(person, week),
     hours,
@@ -96,6 +103,13 @@ export async function PATCH(request: Request, { params }: Params) {
     return NextResponse.json({ error: "Unknown person" }, { status: 404 });
   }
   const body = await request.json().catch(() => ({}));
+
+  if (body.carryToday) {
+    if (await sessionUserSlug() !== person) return NextResponse.json({error:"Only your own tasks can be moved."},{status:403});
+    const date=todayYmd();
+    if(body.carryToday!==date)return NextResponse.json({error:"Refresh the date."},{status:409});
+    return NextResponse.json({moved:carryOpenWork(person,date)});
+  }
 
   // { taskDate, order: [id, ...] } rearranges that day's list, and will move a
   // named task onto this date if it currently lives on another.

@@ -391,7 +391,7 @@ export function listOpenApprovalCampaigns(owner?: string): Campaign[] {
     .prepare(
       `SELECT * FROM campaigns
         WHERE archived_at IS NULL
-          AND status IN ('internal_review', 'in_review')
+          AND status IN ('internal_review', 'revisions_made', 'in_review')
           AND ${rowOmitsArchivedClient("client_id", "client_name")}
           ${owner ? "AND " + activityOwnerClause(owner) : ""}
         ORDER BY updated_at ASC`

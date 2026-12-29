@@ -25,6 +25,7 @@ type Failure = {
 };
 
 const KIND_LABEL: Record<string, string> = {
+  sync:"Sync delayed",
   email: "Email not sent",
   basecamp_card: "Card not created",
   basecamp_card_move: "Card not moved",

@@ -1,4 +1,5 @@
 import { campaignClientWriteAllowed, scopeCampaignsToAccount } from "@/lib/campaign-account-scope";
+import {getDb} from "@/lib/db";
 import { NextResponse } from "next/server";
 import {
   canOrSync,
@@ -65,6 +66,7 @@ export async function GET(request: Request) {
 
   const emailSends = listEmailScheduledInstants();
   const managers = listClientAccountManagers();
+  const feedback=getDb().prepare("SELECT substr(body,1,140) AS excerpt FROM comments WHERE campaign_id=? AND resolved=0 AND trim(body)!='' ORDER BY created_at DESC LIMIT 1");
   const emailOwners = listEmailOwnersByClient();
   const now = new Date().toISOString();
   const session = await getSession();
@@ -95,6 +97,7 @@ export async function GET(request: Request) {
     void client_account_manager;
     return {
       ...campaign,
+      latest_feedback: (feedback.get(c.id) as {excerpt:string}|undefined)?.excerpt,
       open_comments: countOpenComments(c.id),
       email_count: countEmails(c.id),
       email_kinds: listEmailKinds(c.id),

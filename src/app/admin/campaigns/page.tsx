@@ -48,6 +48,8 @@ type CampaignRow = {
   created_at: string;
   updated_at: string;
   approved_at: string | null;
+  latest_feedback?: string;
+  basecamp_due_on?: string;
   open_comments: number;
   internal_revision_authors?: string;
   email_count?: number;
@@ -520,12 +522,18 @@ function CampaignRowView({
         ) : (
           <span className="clist-name" title={c.title}>{c.title}</span>
         )}
+        {c.latest_feedback && <span className="clist-note" style={{overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"}} title={c.latest_feedback}>Feedback · {c.latest_feedback}</span>}
         {notes.length ? <span className="clist-note">{notes.join(" · ")}</span> : null}
       </span>
       <span className="clist-status">
+        {!["sent","approved","scheduled","archived"].includes(c.status) && c.basecamp_due_on && c.basecamp_due_on.slice(0,10)<=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Los_Angeles"}).format(new Date(Date.now()+86400000)) && <strong style={{color:"var(--danger)"}}>At risk · Due {c.basecamp_due_on.slice(0,10)}</strong>}
         <StatusBadge status={c.status} approvedChannel={c.approved_channel} />
         <span className={`clist-waiting is-${waitingParty(c.status, c.approved_channel)}`}>
-          {waitingPartyLabel(waitingParty(c.status, c.approved_channel))}
+          {["internal_review","revisions_made"].includes(c.status)
+            ? "Review · "+(c.review_assignee?.replaceAll("_"," ")||"Unassigned")
+            : ["needs_changes","needs_revisions_internal"].includes(c.status)
+            ? "Revisions · "+(c.email_owner||"Unassigned")
+            : c.status==="in_review" ? "Waiting on "+(c.client_name||"client") : waitingPartyLabel(waitingParty(c.status, c.approved_channel))}
           {c.open_comments > 0 ? ` · ${c.open_comments} open` : ""}
         </span>
         {queueNote ? <span className="clist-status-note">{queueNote}</span> : null}

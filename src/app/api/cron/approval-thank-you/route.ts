@@ -1,3 +1,4 @@
+import {runPendingReminders} from "@/lib/pending-reminder";
 import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "crypto";
 import { isAdminAuthenticated } from "@/lib/auth";
@@ -51,6 +52,7 @@ async function handle(request: Request) {
       (failed.length ? `, ${failed.length} failed` : "")
   );
 
+  if(!dryRun&&!asOf&&request.method==="POST")await runPendingReminders();
   return NextResponse.json(result);
 }
 
