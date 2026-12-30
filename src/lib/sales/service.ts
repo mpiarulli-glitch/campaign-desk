@@ -8,6 +8,8 @@ import {
 } from "./agreements";
 import { buildRepFunnel } from "./funnel";
 import { salesPipelines, salesOpenDeals } from "./pipelines";
+import { callHistory } from "./call-history";
+import { salesConnectionStatus } from "./connection";
 import { IncompleteExport, SalesGhlClient } from "./client";
 import {
   ROSTER,
@@ -46,16 +48,22 @@ const verifiedCalls = new Map<string, { at: number; calls: Call[] }>();
 export async function callsWithFallback(
   key: string,
   fetchCalls: () => Promise<Call[]>,
+  range?: DateRange,
+  hasDelayedHistory?: () => boolean,
 ) {
   const at = Date.now();
   try {
     const calls = await fetchCalls();
+    if (hasDelayedHistory?.()) return { calls, staleCallsAt: undefined };
     verifiedCalls.delete(key);
     if (verifiedCalls.size >= 8)
       verifiedCalls.delete(verifiedCalls.keys().next().value!);
     verifiedCalls.set(key, { at, calls });
     return { calls, staleCallsAt: undefined };
   } catch (error) {
+    // Preserve fresh current totals when only comparison history is missing.
+    if(range && error instanceof IncompleteExport && !error.gaps.some(g =>
+      Date.parse(g.start)<Date.parse(range.end) && Date.parse(g.end)>=Date.parse(range.start))) throw error;
     const prior = verifiedCalls.get(key);
     const status = (error as { status?: number })?.status;
     if (
@@ -303,6 +311,7 @@ async function load(range: DateRange): Promise<SalesData> {
   const calendarEnd = [range.end, upcomingEnd, meetingMonthEnd].sort().at(-1)!;
   let documents: AgreementDocument[] | null = null;
   let documentsScopeMissing = false;
+  let delayedCallHistoryAt: string | undefined;
   let observedCalls: SalesData["observedCalls"];
   const [deals, pipelines, callResult, appointments, strategyAppointments] =
     await Promise.all([
@@ -313,7 +322,14 @@ async function load(range: DateRange): Promise<SalesData> {
         () =>
           callsWithFallback(
             JSON.stringify([range, since, reps.map((r) => [r.slug, r.userId])]),
-            () => client.calls(since),
+            async () => {
+              const history = callHistory(salesConnectionStatus().updatedAt ?? "environment");
+              const rows = await client.calls(since, history);
+              delayedCallHistoryAt = history.delayedAt;
+              return rows;
+            },
+            range,
+            () => !!delayedCallHistoryAt,
           ).catch(error => {
             if (error instanceof IncompleteExport) observedCalls = observedCallCounts(error, range, reps);
             throw error;
@@ -576,6 +592,7 @@ async function load(range: DateRange): Promise<SalesData> {
     }),
     syncedAt: new Date().toISOString(),
     staleCallsAt,
+    delayedCallHistoryAt,
     observedCalls,
     range,
     rows: reps.map((rep) => ({

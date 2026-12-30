@@ -1,3 +1,4 @@
+import type {History} from "./call-history";
 import { readSalesApiKey } from "./connection";
 import {
   isContractLengthFieldName,
@@ -11,7 +12,7 @@ import {
 const BASE = "https://services.leadconnectorhq.com";
 export class IncompleteExport extends Error {
   constructor(readonly records: Call[], readonly gaps: { start: string; end: string }[]) {
-    super("Call export was incomplete. GHL returned fewer unique records than expected.");
+    super("Call export was incomplete. Unique call count differed from the export total.");
   }
 }
 
@@ -267,33 +268,46 @@ export class SalesGhlClient {
     });
     return batches.flat();
   }
-  async calls(since: string) {
+  async calls(since: string, history?: History) {
     // Freeze the upper bound across all retries. Adjacent queries share
     // their boundary, so an inclusive endpoint can return the same ID twice.
     const end = new Date().toISOString();
     const gaps: IncompleteExport["gaps"] = [];
     let splits = 0;
     const deadline = Date.now() + 30000;
-    const read = async (start: string, stop: string): Promise<Call[]> => {
-      try {
-        return await this.callWindow(start, stop);
-      } catch (error) {
-        const a = Date.parse(start),
-          b = Date.parse(stop);
-        if (!(error instanceof IncompleteExport)) throw error;
-        if (!(b - a > 3600000) || splits >= 8 || Date.now() >= deadline) {
-          gaps.push(...error.gaps);
-          return error.records;
+    const read = async (
+      start: string,
+      stop: string,
+      missing: IncompleteExport["gaps"],
+    ): Promise<Call[]> => {
+      const cached = history?.read(start, stop);
+      if (cached && !cached.split && cached.fresh) return cached.calls;
+      const a = Date.parse(start),
+        b = Date.parse(stop);
+      if (!cached?.split) {
+        try {
+          const rows = await this.callWindow(start, stop);
+          history?.save(start, stop, rows);
+          return rows;
+        } catch (error) {
+          if (!(error instanceof IncompleteExport)) throw error;
+          if (b - a <= 3600000 || splits >= 8 || Date.now() >= deadline) {
+            missing.push(...error.gaps);
+            return error.records;
+          }
+          splits++;
+          history?.save(start, stop, null);
         }
-        splits++;
-        const middle = new Date(Math.floor((a + b) / 2)).toISOString();
-        const left = await read(start, middle);
-
-        const right = await read(middle, stop);
-        const merged = new Map(left.map((call) => [call.id, call]));
-        for (const call of right) merged.set(call.id, call);
-        return [...merged.values()];
       }
+      const middle = new Date(Math.floor((a + b) / 2)).toISOString();
+      const before = missing.length;
+      const left = await read(start, middle, missing);
+      const right = await read(middle, stop, missing);
+      const merged = new Map(left.map((call) => [call.id, call]));
+      for (const call of right) merged.set(call.id, call);
+      const rows = [...merged.values()];
+      if (missing.length === before) history?.save(start, stop, rows);
+      return rows;
     };
     // Never spend the retry budget paging through a month-sized export.
     // Bound concurrency and merge overlapping endpoints by call ID.
@@ -305,8 +319,30 @@ export class SalesGhlClient {
       windows.push([start, stop]);
       start = stop;
     }
+    if (history) {
+      // Give the last few days stable boundaries too. Only today's tail
+      // and the most recently closed hour need a live read every refresh.
+      for (const size of [86400000, 3600000]) {
+        const cut = new Date(
+          Math.floor(Date.parse(end) / size) * size,
+        ).toISOString();
+        if (Date.parse(cut) > Date.parse(start) && cut < end) {
+          windows.push([start, cut]);
+          start = cut;
+        }
+      }
+    }
     windows.push([start, end]);
-    const batches = await mapLimit(windows, 2, ([from, to]) => read(from, to));
+    const batches = await mapLimit(windows, 2, async ([from, to]) => {
+      const missing: IncompleteExport["gaps"] = [];
+      const rows = await read(from, to, missing);
+      if (missing.length) {
+        const prior = history?.fallback(from, to);
+        if (prior) return prior;
+        gaps.push(...missing);
+      }
+      return rows;
+    });
     const unique = new Map<string, Call>();
     for (const batch of batches)
       for (const call of batch) unique.set(call.id, call);

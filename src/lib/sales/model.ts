@@ -272,6 +272,7 @@ export type SalesData = {
   rateLimited?: boolean;
   delayedSources?:string[];
   staleCallsAt?: string;
+  delayedCallHistoryAt?: string;
   observedCalls?: {
     incomplete: boolean;
     byRep: Record<string, {dials: number; answers: number}>;
