@@ -668,12 +668,17 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
           The next sync will retry automatically.
         </div>
       )}
+      {data?.delayedCallHistoryAt && (
+        <div className="sales-muted" role="status">
+          Some call history was last verified {date(data.delayedCallHistoryAt)} PT. Retrying on the next sync.
+        </div>
+      )}
       {observed && (
-        <div className="sales-error" role="status">
+        <div className={observed.incomplete ? "sales-error" : "sales-muted"} role="status">
           {observed.incomplete
             ? "GHL returned an incomplete call history. ≥ shows the minimum confirmed count. A dash means no calls could be confirmed."
-            : "Call counts for this period are complete. GHL returned incomplete data outside this period."}
-          {" "}Call comparisons and detailed reporting will resume after a complete sync.
+            : "Current call counts verified. Historical gaps will retry on the next sync."}
+          {" "}Comparisons and call details are paused.
         </div>
       )}
       {data?.rateLimited && (
