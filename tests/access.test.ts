@@ -128,7 +128,7 @@ test("the app shell no longer decides the nav for itself", () => {
     path.join("src/components/AppShell.tsx"),
     "utf8"
   );
-  assert.match(shell, /session\.pages\.map/, "the sidebar must come from the server");
+  assert.match(shell, /session\.pages\.(?:map|flatMap)\(/, "the sidebar must come from the server");
   assert.doesNotMatch(shell, /const ADMIN_NAV/, "no nav array in the shell");
   assert.doesNotMatch(shell, /const FORECAST_NAV/, "no nav array in the shell");
   assert.doesNotMatch(shell, /canSeeOwnerTools/, "no access rule in the shell");

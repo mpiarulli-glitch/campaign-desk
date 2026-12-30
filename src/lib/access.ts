@@ -152,6 +152,10 @@ export const PAGES: Capability[] = [
     blurb: "Their own week of work and hours.",
   },
   {
+    key: "page.funnels", label: "Funnels", group: "page", href: "/admin/funnels", icon: "funnel",
+    blurb: "Preview landing pages and manage conversion tests.",
+  },
+  {
     key: "page.website",
     label: "Website Ops",
     group: "page",
@@ -361,6 +365,7 @@ export function defaultAllowed(key: string, who: AccessSubject): boolean {
 
     // Web team by name, not "every admin". Cassidy and Jack stay off until
     // the owner grants page.website on /admin/access.
+    case "page.funnels":
     case "page.website":
       return Boolean(person) && hasWebsiteOpsAccess(person!);
 

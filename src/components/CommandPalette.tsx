@@ -55,6 +55,7 @@ function quickLinksForSession(session: {
   const links: Hit[] = [BASE_QUICK_LINKS[0]];
   if (!session?.impersonating) links.push(NOTES_QUICK_LINK);
   if (hasOwnerToolsAccess(session)) links.push(CALENDAR_QUICK_LINK);
+  if (session?.capabilities?.["page.funnels"]) links.push({ kind: "page", id: "nav-funnels", title: "Funnels", subtitle: "Landing pages and CRO", href: "/admin/funnels" });
   links.push(...BASE_QUICK_LINKS.slice(1));
   return links;
 }
