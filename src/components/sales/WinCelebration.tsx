@@ -18,7 +18,7 @@ type Shown = {
 };
 
 const POLL_MS = 15_000;
-const SHOW_MS = 7_000;
+const SHOW_MS = 12_000;
 const money = (v: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -152,16 +152,39 @@ function Fireworks({ until }: { until: number }) {
   return <canvas ref={canvas} className="win-fireworks" aria-hidden="true" />;
 }
 
+function CountUp({ value, animate }: { value: number; animate: boolean }) {
+  const [shown, setShown] = useState(animate ? 0 : value);
+  useEffect(() => {
+    if (!animate) {
+      setShown(value);
+      return;
+    }
+    const started = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - started) / 1200);
+      const eased = 1 - (1 - t) ** 3;
+      setShown(Math.round(value * eased));
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [animate, value]);
+  return <>{money(shown)}</>;
+}
+
 export function WinCelebration({
   rows,
   apiBase = "/api/sales",
   onWin,
+  onCelebrate,
   previewSignal,
   fullContract,
 }: {
   rows: SalesRow[];
   apiBase?: string;
   onWin: () => void;
+  onCelebrate?: (win: Shown) => void;
   previewSignal: number;
   fullContract: boolean;
 }) {
@@ -173,6 +196,8 @@ export function WinCelebration({
   const seen = useRef(new Set<string>());
   const onWinRef = useRef(onWin);
   onWinRef.current = onWin;
+  const onCelebrateRef = useRef(onCelebrate);
+  onCelebrateRef.current = onCelebrate;
   for (const r of rows)
     if (r.rep.userId) names.current.set(r.rep.userId, r.rep.name);
 
@@ -248,7 +273,12 @@ export function WinCelebration({
 
   const current = queue[0];
   useEffect(() => {
+    document.body.classList.toggle("sales-win-open", Boolean(current));
+    return () => document.body.classList.remove("sales-win-open");
+  }, [current]);
+  useEffect(() => {
     if (!current) return;
+    onCelebrateRef.current?.(current);
     setUntil(Date.now() + SHOW_MS);
     const t = setTimeout(() => setQueue((q) => q.slice(1)), SHOW_MS);
     return () => clearTimeout(t);
@@ -271,15 +301,18 @@ export function WinCelebration({
           {current.preview ? "Celebration preview" : "New deal closed"}
         </span>
         <strong>{current.name}</strong>
-        <span className="win-line">just closed a deal!</span>
+        <span className="win-line">just closed a deal</span>
         {current.value > 0 && (
           <>
             <em>
-              {money(
-                fullContract && current.months
-                  ? current.value * current.months
-                  : current.value,
-              )}
+              <CountUp
+                value={
+                  fullContract && current.months
+                    ? current.value * current.months
+                    : current.value
+                }
+                animate={!reducedMotion}
+              />
             </em>
             {current.months && (
               <span className="win-contract">
