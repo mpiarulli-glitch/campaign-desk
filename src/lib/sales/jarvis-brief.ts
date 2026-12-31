@@ -59,6 +59,27 @@ function wonValue(row: SalesRow, fullContract: boolean) {
   return fullContract ? row.current.wonContractValue : row.current.wonValue;
 }
 
+export function winCallout(input: {
+  name: string;
+  value: number;
+  months: number | null;
+  fullContract: boolean;
+  preview?: boolean;
+}) {
+  const amount =
+    input.fullContract && input.months ? input.value * input.months : input.value;
+  const money = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(amount);
+  const who = input.name || "The team";
+  const deal = input.preview
+    ? `Celebration preview. ${who} closes a deal for ${money}.`
+    : `${who} just closed a deal for ${money}.`;
+  return `${deal} One step closer to ten million.`;
+}
+
 export function isWakePhrase(text: string) {
   const said = text.toLowerCase().replace(/[^a-z\s]/g, " ");
   return (

@@ -4,6 +4,7 @@ import {
   answerSalesQuestion,
   buildSalesBriefing,
   isWakePhrase,
+  winCallout,
   type SalesBriefInput,
 } from "../src/lib/sales/jarvis-brief";
 import { ROSTER, type Metrics } from "../src/lib/sales/model";
@@ -90,6 +91,18 @@ test("briefing reads MEG sales figures and names the leading rep", () => {
   assert.match(lines, /\$180,000/);
   assert.match(lines, /120 dials/);
   assert.match(lines, /Luis Gomez leads/);
+});
+
+test("a closed deal gets a spoken win line", () => {
+  assert.equal(
+    winCallout({
+      name: "Luis Gomez",
+      value: 3000,
+      months: 12,
+      fullContract: true,
+    }),
+    "Luis Gomez just closed a deal for $36,000. One step closer to ten million.",
+  );
 });
 
 test("questions stay on the loaded sales figures", () => {

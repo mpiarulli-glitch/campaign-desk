@@ -20,6 +20,7 @@ import { RepGoals } from "./RepGoals";
 import { RepScorecard } from "./RepScorecard";
 import { SalesConnection } from "./SalesConnection";
 import { JarvisConsole } from "./JarvisConsole";
+import { winCallout } from "@/lib/sales/jarvis-brief";
 const money = (v: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -130,6 +131,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
   const [reloadKey, setReloadKey] = useState(0);
   const [previewSignal, setPreviewSignal] = useState(0);
   const [fullContract, setFullContract] = useState(true);
+  const [winCall, setWinCall] = useState<{ id: string; line: string } | null>(null);
   const [queue, setQueue] = useState<{
     tasks: Task[];
     syncedAt: string;
@@ -503,6 +505,18 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
         onWin={() => setReloadKey((n) => n + 1)}
         previewSignal={previewSignal}
         fullContract={fullContract}
+        onCelebrate={(win) =>
+          setWinCall({
+            id: win.key,
+            line: winCallout({
+              name: win.name,
+              value: win.value,
+              months: win.months,
+              fullContract,
+              preview: win.preview,
+            }),
+          })
+        }
       />
       <header className="sales-heading">
         <div>
@@ -1243,6 +1257,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
       )}
       <JarvisConsole
         shareToken={shareToken}
+        callout={winCall}
         snapshot={
           data
             ? {

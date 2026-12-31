@@ -58,9 +58,11 @@ function loadVoices() {
 export function JarvisConsole({
   snapshot,
   shareToken,
+  callout,
 }: {
   snapshot: SalesBriefInput | null;
   shareToken?: string;
+  callout?: { id: string; line: string } | null;
 }) {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<"idle" | "boot" | "speak" | "listen">("idle");
@@ -78,6 +80,7 @@ export function JarvisConsole({
   shareRef.current = shareToken;
   const openRef = useRef(false);
   openRef.current = open;
+  const spokenCallout = useRef<string | null>(null);
 
   useEffect(() => {
     void loadVoices().then(() => {
@@ -226,6 +229,16 @@ export function JarvisConsole({
       if (openRef.current) runBriefing();
     }, 1400);
   }
+
+  useEffect(() => {
+    if (!callout || spokenCallout.current === callout.id) return;
+    spokenCallout.current = callout.id;
+    setOpen(true);
+    setHeard("");
+    speakBeats([{ panel: "won", line: callout.line }]);
+    // speakBeats is recreated each render; the callout id is the signal that matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [callout]);
 
   function standDown() {
     speakToken.current += 1;
