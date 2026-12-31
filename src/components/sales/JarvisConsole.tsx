@@ -31,23 +31,60 @@ function recognition(): SpeechRec | null {
 function pickVoice() {
   const voices = window.speechSynthesis?.getVoices() || [];
   return (
+    voices.find((voice) => /UK English Male/i.test(voice.name)) ||
     voices.find((voice) => /en-GB/i.test(voice.lang) && /male|daniel|george|ryan/i.test(voice.name)) ||
     voices.find((voice) => /en-GB/i.test(voice.lang)) ||
-    voices.find((voice) => /^en/i.test(voice.lang)) ||
+    voices.find((voice) => /^en[-_]/i.test(voice.lang)) ||
+    voices[0] ||
     null
   );
 }
 
-export function JarvisConsole({ snapshot }: { snapshot: SalesBriefInput | null }) {
+function loadVoices() {
+  const synth = window.speechSynthesis;
+  if (!synth) return Promise.resolve([] as SpeechSynthesisVoice[]);
+  const ready = synth.getVoices();
+  if (ready.length) return Promise.resolve(ready);
+  return new Promise<SpeechSynthesisVoice[]>((resolve) => {
+    const done = () => {
+      synth.removeEventListener("voiceschanged", done);
+      resolve(synth.getVoices());
+    };
+    synth.addEventListener("voiceschanged", done);
+    window.setTimeout(done, 700);
+  });
+}
+
+export function JarvisConsole({
+  snapshot,
+  shareToken,
+}: {
+  snapshot: SalesBriefInput | null;
+  shareToken?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<"idle" | "boot" | "speak" | "listen">("idle");
-  const [caption, setCaption] = useState("Say wake up, or tap JARVIS.");
+  const [caption, setCaption] = useState("Tap JARVIS for a spoken sales briefing.");
   const [heard, setHeard] = useState("");
+  const [voiceName, setVoiceName] = useState("");
+  const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
+  mutedRef.current = muted;
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   const speakToken = useRef(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const shareRef = useRef(shareToken);
+  shareRef.current = shareToken;
   const openRef = useRef(false);
   openRef.current = open;
+
+  useEffect(() => {
+    void loadVoices().then(() => {
+      const voice = pickVoice();
+      if (voice) setVoiceName(voice.name);
+    });
+  }, []);
 
   useEffect(() => {
     const mark = (panel: string | null) => {
@@ -76,7 +113,6 @@ export function JarvisConsole({ snapshot }: { snapshot: SalesBriefInput | null }
       if (!beat) {
         light(null);
         setPhase("listen");
-        setCaption("How can I help with the sales desk?");
         return;
       }
       light(beat.panel);
@@ -93,21 +129,74 @@ export function JarvisConsole({ snapshot }: { snapshot: SalesBriefInput | null }
           next();
         }, wait);
       };
-      const voice = window.speechSynthesis ? pickVoice() : null;
-      if (!window.speechSynthesis || !voice) {
+      if (mutedRef.current) {
         window.setTimeout(finish, minMs);
         return;
       }
-      const utterance = new SpeechSynthesisUtterance(beat.line);
-      utterance.rate = 1.02;
-      utterance.pitch = 0.92;
-      utterance.voice = voice;
-      utterance.onend = finish;
-      utterance.onerror = finish;
-      window.speechSynthesis.speak(utterance);
-      window.setTimeout(finish, minMs + 5000);
+      void playLine(beat.line, finish);
     };
     next();
+  }
+
+  function stopAudio() {
+    window.speechSynthesis?.cancel();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+  }
+
+  async function playLine(line: string, finish: () => void) {
+    const voices = await loadVoices();
+    if (voices.length && window.speechSynthesis) {
+      const voice = pickVoice();
+      if (voice) setVoiceName(voice.name);
+      const utterance = new SpeechSynthesisUtterance(line);
+      utterance.lang = "en-GB";
+      utterance.rate = 0.96;
+      utterance.pitch = 0.85;
+      utterance.volume = 1;
+      if (voice) utterance.voice = voice;
+      utterance.onstart = () => setPhase("speak");
+      utterance.onend = finish;
+      utterance.onerror = () => {
+        void playServerVoice(line, finish);
+      };
+      window.speechSynthesis.speak(utterance);
+      return;
+    }
+    await playServerVoice(line, finish);
+  }
+
+  async function playServerVoice(line: string, finish: () => void) {
+    try {
+      const res = await fetch("/api/sales/voice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: line, shareToken: shareRef.current }),
+      });
+      if (!res.ok) {
+        finish();
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      setVoiceName("JARVIS UK");
+      setPhase("speak");
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        finish();
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        finish();
+      };
+      await audio.play();
+    } catch {
+      finish();
+    }
   }
 
   function runBriefing() {
@@ -121,6 +210,15 @@ export function JarvisConsole({ snapshot }: { snapshot: SalesBriefInput | null }
   }
 
   function wake() {
+    if (window.speechSynthesis) {
+      const unlock = new SpeechSynthesisUtterance(" ");
+      unlock.volume = 0;
+      window.speechSynthesis.speak(unlock);
+    }
+    const silent = new Audio(
+      "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=",
+    );
+    void silent.play().catch(() => undefined);
     setOpen(true);
     setPhase("boot");
     setCaption("Bringing the sales desk online.");
@@ -131,11 +229,11 @@ export function JarvisConsole({ snapshot }: { snapshot: SalesBriefInput | null }
 
   function standDown() {
     speakToken.current += 1;
-    window.speechSynthesis?.cancel();
+    stopAudio();
     light(null);
     setOpen(false);
     setPhase("idle");
-    setCaption("Say wake up, or tap JARVIS.");
+    setCaption("Tap JARVIS for a spoken sales briefing.");
   }
 
   function ask(text: string) {
@@ -183,6 +281,10 @@ export function JarvisConsole({ snapshot }: { snapshot: SalesBriefInput | null }
           <p className="jarvis-kicker">MEG sales desk</p>
           <h2>JARVIS</h2>
           <p className="jarvis-caption">{caption}</p>
+          <p className="jarvis-voice">
+            {muted ? "Voice off" : phase === "speak" ? "Speaking" : "Voice on"}
+            {voiceName && !muted ? ` · ${voiceName}` : ""}
+          </p>
           {heard ? <p className="jarvis-heard">Heard: {heard}</p> : null}
           <form
             className="jarvis-ask"
@@ -204,6 +306,19 @@ export function JarvisConsole({ snapshot }: { snapshot: SalesBriefInput | null }
             </button>
             <button type="button" onClick={runBriefing}>
               Brief me
+            </button>
+            <button
+              type="button"
+              aria-pressed={muted}
+              onClick={() => {
+                setMuted((value) => {
+                  const next = !value;
+                  if (next) stopAudio();
+                  return next;
+                });
+              }}
+            >
+              {muted ? "Unmute" : "Mute"}
             </button>
             <button type="button" onClick={standDown}>
               Stand down

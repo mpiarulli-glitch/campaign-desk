@@ -1242,6 +1242,7 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
         </>
       )}
       <JarvisConsole
+        shareToken={shareToken}
         snapshot={
           data
             ? {

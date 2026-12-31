@@ -2991,7 +2991,8 @@
   line-height: 1.45;
   min-height: 3.2em;
 }
-.jarvis-heard {
+.jarvis-heard,
+.jarvis-voice {
   margin: 0 0 10px;
   color: #9ec9d0;
   font-size: 13px;
