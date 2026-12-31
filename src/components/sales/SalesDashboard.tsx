@@ -559,7 +559,10 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
                 <button
                   type="button"
                   className="sales-celebrate-preview"
-                  onClick={() => setPreviewSignal((n) => n + 1)}
+                  onClick={(event) => {
+                    setPreviewSignal((n) => n + 1);
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                  }}
                 >
                   Preview win celebration
                 </button>

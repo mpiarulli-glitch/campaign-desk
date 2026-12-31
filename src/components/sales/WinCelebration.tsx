@@ -273,6 +273,10 @@ export function WinCelebration({
 
   const current = queue[0];
   useEffect(() => {
+    document.body.classList.toggle("sales-win-open", Boolean(current));
+    return () => document.body.classList.remove("sales-win-open");
+  }, [current]);
+  useEffect(() => {
     if (!current) return;
     onCelebrateRef.current?.(current);
     setUntil(Date.now() + SHOW_MS);

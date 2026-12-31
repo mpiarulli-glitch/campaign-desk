@@ -1870,9 +1870,26 @@
     display: none;
   }
   .sales-connection-settings > summary {
-    width: 30px;
-    height: 30px;
-    font-size: 15px;
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+  .sales-heading-actions {
+    position: relative;
+  }
+  .sales-connection-settings {
+    position: static;
+  }
+  .sales-connection-settings[open] .sales-connection-popover {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 10px);
+    width: auto;
+    max-width: none;
+    max-height: min(70dvh, 560px);
+    overflow: auto;
+    z-index: 80;
   }
   .sales-eyebrow {
     padding-right: 32px;
@@ -2186,7 +2203,7 @@
   z-index: 1000;
   display: grid;
   place-items: center;
-  padding: 24px 24px 280px;
+  padding: 24px 24px 340px;
   background: radial-gradient(
     circle at 50% 40%,
     rgba(10, 18, 30, 0.55),
@@ -2273,8 +2290,19 @@
   }
 }
 @media (max-width: 700px) {
+  .win-celebration {
+    padding: 20px 16px 300px;
+    align-items: start;
+  }
   .win-banner {
     padding: 28px 20px;
+    margin-top: 8px;
+  }
+  .win-banner strong {
+    font-size: clamp(42px, 14vw, 64px);
+  }
+  .win-banner em {
+    font-size: clamp(48px, 16vw, 72px);
   }
 }
 
@@ -2909,6 +2937,9 @@
   .goal-months-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .goal-months {
+    padding-bottom: 58px;
+  }
   .sales-dashboard h1 {
     font-size: clamp(52px, 16vw, 84px);
   }
@@ -3054,4 +3085,88 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .jarvis-core.is-booting { animation: none; }
+}
+
+@media (max-width: 700px) {
+  .sales-dashboard {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  .jarvis {
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    display: flex;
+    justify-content: flex-end;
+  }
+  .jarvis.is-open {
+    justify-content: stretch;
+  }
+  .jarvis-stage {
+    width: 100%;
+  }
+  .jarvis-stage h2 {
+    font-size: 44px;
+  }
+  .jarvis-ask input,
+  .jarvis-ask button,
+  .sales-dashboard .jarvis-ask button {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .jarvis-ask input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 380px) {
+  .sales-dashboard .sales-heading h1 {
+    font-size: clamp(42px, 13.5vw, 54px);
+  }
+  .sales-dashboard .jarvis-orb {
+    padding: 8px;
+    gap: 0;
+    font-size: 0;
+    letter-spacing: 0;
+  }
+  .jarvis:not(.is-open) {
+    justify-content: flex-end;
+  }
+  .goal-progress {
+    margin-bottom: 18px;
+  }
+}
+
+@media (max-width: 700px), (max-height: 740px) {
+  body.sales-win-open .win-celebration {
+    align-content: start;
+    padding-top: calc(18px + env(safe-area-inset-top, 0px));
+    padding-bottom: 220px;
+  }
+  body.sales-win-open .jarvis.is-open {
+    position: fixed;
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    margin: 0;
+    z-index: 1100;
+  }
+  body.sales-win-open .jarvis-core,
+  body.sales-win-open .jarvis-kicker,
+  body.sales-win-open .jarvis-ask,
+  body.sales-win-open .jarvis-heard {
+    display: none;
+  }
+  body.sales-win-open .jarvis-stage {
+    padding: 12px 14px;
+  }
+  body.sales-win-open .jarvis-stage h2 {
+    font-size: 28px;
+    margin: 0 0 6px;
+  }
+  body.sales-win-open .jarvis-caption {
+    min-height: 0;
+    margin-bottom: 6px;
+    font-size: 15px;
+  }
+  body.sales-win-open .jarvis-voice {
+    margin: 0;
+  }
 }
