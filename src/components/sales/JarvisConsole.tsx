@@ -31,11 +31,8 @@ function recognition(): SpeechRec | null {
 function pickVoice() {
   const voices = window.speechSynthesis?.getVoices() || [];
   return (
-    voices.find((voice) => /UK English Male/i.test(voice.name)) ||
-    voices.find((voice) => /en-GB/i.test(voice.lang) && /male|daniel|george|ryan/i.test(voice.name)) ||
-    voices.find((voice) => /en-GB/i.test(voice.lang)) ||
-    voices.find((voice) => /^en[-_]/i.test(voice.lang)) ||
-    voices[0] ||
+    voices.find((voice) => /UK English Male|Daniel|Google UK English Male/i.test(voice.name)) ||
+    voices.find((voice) => /en-GB/i.test(voice.lang) && /male|daniel|george|ryan|arthur/i.test(voice.name)) ||
     null
   );
 }
@@ -150,25 +147,25 @@ export function JarvisConsole({
   }
 
   async function playLine(line: string, finish: () => void) {
-    const voices = await loadVoices();
-    if (voices.length && window.speechSynthesis) {
-      const voice = pickVoice();
-      if (voice) setVoiceName(voice.name);
+    const played = await playServerVoice(line, finish);
+    if (played) return;
+    await loadVoices();
+    const voice = pickVoice();
+    if (voice && window.speechSynthesis) {
+      setVoiceName(voice.name);
       const utterance = new SpeechSynthesisUtterance(line);
       utterance.lang = "en-GB";
-      utterance.rate = 0.96;
-      utterance.pitch = 0.85;
+      utterance.rate = 0.98;
+      utterance.pitch = 1;
       utterance.volume = 1;
-      if (voice) utterance.voice = voice;
+      utterance.voice = voice;
       utterance.onstart = () => setPhase("speak");
       utterance.onend = finish;
-      utterance.onerror = () => {
-        void playServerVoice(line, finish);
-      };
+      utterance.onerror = finish;
       window.speechSynthesis.speak(utterance);
       return;
     }
-    await playServerVoice(line, finish);
+    finish();
   }
 
   async function playServerVoice(line: string, finish: () => void) {
@@ -178,15 +175,13 @@ export function JarvisConsole({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: line, shareToken: shareRef.current }),
       });
-      if (!res.ok) {
-        finish();
-        return;
-      }
+      if (!res.ok) return false;
       const blob = await res.blob();
+      if (!blob.size) return false;
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       audioRef.current = audio;
-      setVoiceName("JARVIS UK");
+      setVoiceName(res.headers.get("X-Jarvis-Voice") || "JARVIS");
       setPhase("speak");
       audio.onended = () => {
         URL.revokeObjectURL(url);
@@ -197,8 +192,9 @@ export function JarvisConsole({
         finish();
       };
       await audio.play();
+      return true;
     } catch {
-      finish();
+      return false;
     }
   }
 

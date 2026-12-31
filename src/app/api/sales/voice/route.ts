@@ -1,28 +1,11 @@
-import { spawn } from "node:child_process";
 import { NextRequest, NextResponse } from "next/server";
 import { can } from "@/lib/auth";
 import { clipVoiceLine } from "@/lib/sales/jarvis-voice";
+import { speakJarvisLine } from "@/lib/sales/jarvis-speak";
 import { validSalesShare } from "@/lib/sales/sharing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function speakWav(text: string) {
-  return new Promise<Buffer>((resolve, reject) => {
-    const child = spawn(
-      "espeak-ng",
-      ["-v", "en-gb", "-s", "148", "-p", "38", "--stdout", text],
-      { stdio: ["ignore", "pipe", "pipe"] },
-    );
-    const chunks: Buffer[] = [];
-    child.stdout.on("data", (chunk) => chunks.push(chunk as Buffer));
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(chunks));
-      else reject(new Error("JARVIS voice failed."));
-    });
-  });
-}
 
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as {
@@ -39,11 +22,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Nothing to say." }, { status: 400 });
   }
   try {
-    const wav = await speakWav(text);
-    return new NextResponse(new Uint8Array(wav), {
+    const spoken = await speakJarvisLine(text);
+    return new NextResponse(new Uint8Array(spoken.bytes), {
       headers: {
-        "Content-Type": "audio/wav",
+        "Content-Type": spoken.contentType,
         "Cache-Control": "private, no-store",
+        "X-Jarvis-Voice": spoken.voice,
       },
     });
   } catch {
