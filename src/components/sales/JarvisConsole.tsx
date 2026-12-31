@@ -73,11 +73,15 @@ export function JarvisConsole({
   snapshotRef.current = snapshot;
   const speakToken = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lineFinish = useRef<(() => void) | null>(null);
+  const clipCache = useRef(new Map<string, Promise<Blob | null>>());
   const shareRef = useRef(shareToken);
   shareRef.current = shareToken;
   const openRef = useRef(false);
   openRef.current = open;
   const spokenCallout = useRef<string | null>(null);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
 
   useEffect(() => {
     void loadVoices().then(() => {
@@ -117,18 +121,22 @@ export function JarvisConsole({
       }
       light(beat.panel);
       setCaption(beat.line);
+      const upcoming = beats[index + 1];
+      if (upcoming && !mutedRef.current) void loadClip(upcoming.line);
       const started = Date.now();
       const minMs = Math.min(7000, Math.max(1800, beat.line.split(/\s+/).length * 280));
       let finished = false;
       const finish = () => {
         if (finished || token !== speakToken.current) return;
         finished = true;
+        if (lineFinish.current === finish) lineFinish.current = null;
         const wait = Math.max(0, minMs - (Date.now() - started));
         window.setTimeout(() => {
           index += 1;
           next();
         }, wait);
       };
+      lineFinish.current = finish;
       if (mutedRef.current) {
         window.setTimeout(finish, minMs);
         return;
@@ -144,6 +152,26 @@ export function JarvisConsole({
       audioRef.current.pause();
       audioRef.current = null;
     }
+  }
+
+  function loadClip(line: string) {
+    const cached = clipCache.current.get(line);
+    if (cached) return cached;
+    const pending = fetch("/api/sales/voice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: line, shareToken: shareRef.current }),
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const voice = res.headers.get("X-Jarvis-Voice");
+        if (voice) setVoiceName(voice);
+        const blob = await res.blob();
+        return blob.size ? blob : null;
+      })
+      .catch(() => null);
+    clipCache.current.set(line, pending);
+    return pending;
   }
 
   async function playLine(line: string, finish: () => void) {
@@ -170,18 +198,12 @@ export function JarvisConsole({
 
   async function playServerVoice(line: string, finish: () => void) {
     try {
-      const res = await fetch("/api/sales/voice", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: line, shareToken: shareRef.current }),
-      });
-      if (!res.ok) return false;
-      const blob = await res.blob();
-      if (!blob.size) return false;
+      const blob = await loadClip(line);
+      if (!blob) return false;
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       audioRef.current = audio;
-      setVoiceName(res.headers.get("X-Jarvis-Voice") || "JARVIS");
+      setVoiceName((name) => name || "JARVIS");
       setPhase("speak");
       audio.onended = () => {
         URL.revokeObjectURL(url);
@@ -221,6 +243,11 @@ export function JarvisConsole({
     setOpen(true);
     setPhase("boot");
     setCaption("Bringing the sales desk online.");
+    const current = snapshotRef.current;
+    if (current) {
+      const first = buildSalesBriefing(current)[0];
+      if (first) void loadClip(first.line);
+    }
     window.setTimeout(() => {
       if (openRef.current) runBriefing();
     }, 1400);
@@ -261,6 +288,10 @@ export function JarvisConsole({
       setCaption("Voice input is not available in this browser. Type a question instead.");
       return;
     }
+    speakToken.current += 1;
+    stopAudio();
+    lineFinish.current = null;
+    light(null);
     setPhase("listen");
     setCaption("Listening.");
     rec.lang = "en-US";
@@ -272,9 +303,21 @@ export function JarvisConsole({
     };
     rec.onerror = () => setCaption("I missed that. Try again, or type the question.");
     rec.onend = () => {
-      if (phase === "listen") setCaption((line) => (line === "Listening." ? "How can I help with the sales desk?" : line));
+      if (phaseRef.current === "listen") {
+        setCaption((line) => (line === "Listening." ? "How can I help with the sales desk?" : line));
+      }
     };
     rec.start();
+    window.setTimeout(() => {
+      if (phaseRef.current !== "listen") return;
+      try {
+        rec.stop();
+      } catch {
+        // The browser may already have ended the listen session.
+      }
+      setCaption((line) => (line === "Listening." ? "I missed that. Try again, or type the question." : line));
+      setPhase("listen");
+    }, 8000);
   }
 
   return (
@@ -322,7 +365,10 @@ export function JarvisConsole({
               onClick={() => {
                 setMuted((value) => {
                   const next = !value;
-                  if (next) stopAudio();
+                  if (next) {
+                    stopAudio();
+                    lineFinish.current?.();
+                  }
                   return next;
                 });
               }}
