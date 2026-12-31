@@ -19,6 +19,7 @@ import { GoalProgress } from "./GoalProgress";
 import { RepGoals } from "./RepGoals";
 import { RepScorecard } from "./RepScorecard";
 import { SalesConnection } from "./SalesConnection";
+import { JarvisConsole } from "./JarvisConsole";
 const money = (v: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -566,17 +567,19 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
           )}
         </div>
       </header>
-      <GoalProgress
-        ytd={data?.yearToDate}
-        fullContract={fullContract}
-        loading={loading}
-        periodWon={
-          data && available?.opportunities && mapped ? current.wonValue : null
-        }
-        openPipeline={
-          data && available?.opportunities && mapped ? current.openValue : null
-        }
-      />
+      <div data-jarvis-panel="pace">
+        <GoalProgress
+          ytd={data?.yearToDate}
+          fullContract={fullContract}
+          loading={loading}
+          periodWon={
+            data && available?.opportunities && mapped ? current.wonValue : null
+          }
+          openPipeline={
+            data && available?.opportunities && mapped ? current.openValue : null
+          }
+        />
+      </div>
       <section className="sales-controls" aria-label="Dashboard filters">
         <div className="sales-filter">
           <label htmlFor="sales-range">Reporting period</label>
@@ -725,7 +728,19 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
             aria-label="Key performance indicators"
           >
             {cards.map((c) => (
-              <article className="sales-card" key={c.label}>
+              <article
+                className="sales-card"
+                key={c.label}
+                data-jarvis-panel={
+                  c.key === "wonValue"
+                    ? "won"
+                    : c.key === "openValue"
+                      ? "pipeline"
+                      : c.key === "booked"
+                        ? "discovery"
+                        : "dials"
+                }
+              >
                 <div className="sales-card-label">
                   {c.label}
                   <Help label={c.label} />
@@ -757,7 +772,9 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
               </article>
             ))}
           </section>
-          <WinnerBoard data={data} rows={rows} fullContract={fullContract} />
+          <div data-jarvis-panel="reps">
+            <WinnerBoard data={data} rows={rows} fullContract={fullContract} />
+          </div>
           <div className="sales-performance-toolbar">
             <div
               className="arena-metric-switch"
@@ -1224,6 +1241,27 @@ export function SalesDashboard({ shareToken }: { shareToken?: string } = {}) {
           </footer>
         </>
       )}
+      <JarvisConsole
+        snapshot={
+          data
+            ? {
+                rangeLabel: range,
+                viewLabel:
+                  view === "team"
+                    ? "the full team"
+                    : rows[0]?.rep.name || "this rep",
+                fullContract,
+                current,
+                previous,
+                rows,
+                yearToDate: data.yearToDate,
+                callsReady: Boolean((available?.calls || observed) && mapped),
+                dealsReady: Boolean(available?.opportunities && mapped),
+                meetingsReady: Boolean(available?.appointments && meetingsMapped),
+              }
+            : null
+        }
+      />
     </main>
   );
 }
